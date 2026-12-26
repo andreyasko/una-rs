@@ -12,7 +12,7 @@ use una_kernel::roles;
 
 use crate::fields::{Raw, raw};
 use crate::map::{self, Entity, Held};
-use crate::source::{clip, int, text, time};
+use crate::source::{clip, int, rows_if_installed, text, time};
 use crate::{BATCH, Import};
 
 pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
@@ -496,13 +496,13 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
         .filter(|(_, l)| l.level == 6)
         .map(|(profile, _)| *profile)
         .collect();
-    for row in sqlx::query(
+    let groups = sqlx::query(
         "SELECT p.id, d.allow_view_to FROM sys_profiles p JOIN bx_groups_data d ON d.id = p.content_id
          WHERE p.type = 'bx_groups'",
     )
     .fetch_all(&import.source)
-    .await?
-    {
+    .await;
+    for row in rows_if_installed(groups)? {
         import.groups.insert(
             int(&row, "id"),
             map::group_visibility(&text(&row, "allow_view_to")),
@@ -659,7 +659,13 @@ async fn profile_batch(
         .bind(after)
         .bind(BATCH)
         .fetch_all(&import.source)
-        .await?;
+        .await;
+    // Every site has people; organizations and groups are modules.
+    let rows = if table.module == "bx_persons" {
+        rows?
+    } else {
+        rows_if_installed(rows)?
+    };
     let Some(last) = rows.last().map(|r| int(r, "una_profile_id")) else {
         return Ok(None);
     };
@@ -2107,7 +2113,8 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
          WHERE p.type = 'bx_groups'",
     )
     .fetch_all(&import.source)
-    .await?;
+    .await;
+    let owners = rows_if_installed(owners)?;
     let roles: HashMap<(i64, i64), i64> =
         sqlx::query("SELECT group_profile_id, fan_id, role FROM bx_groups_admins")
             .fetch_all(&import.source)
@@ -2123,7 +2130,8 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
             .collect();
     let fans = sqlx::query("SELECT initiator, content, mutual, added FROM bx_groups_fans")
         .fetch_all(&import.source)
-        .await?;
+        .await;
+    let fans = rows_if_installed(fans)?;
     let mut tx = import.state.db().rw().begin().await?;
     for row in &owners {
         let (Some(group), Some(owner)) = (

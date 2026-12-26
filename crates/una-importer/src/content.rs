@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use anyhow::Context as _;
 use sqlx::PgConnection;
 use sqlx::mysql::MySqlRow;
 use una_content::html::sanitize;
@@ -12,7 +13,7 @@ use una_core::Id;
 use crate::map::{self, Entity, Privacy};
 use crate::marks;
 use crate::picks;
-use crate::source::{clip, int, text, time};
+use crate::source::{clip, int, rows_if_installed, text, time};
 use crate::{BATCH, Import};
 
 /// Category names in the site's first language, by language key.
@@ -272,7 +273,7 @@ pub(crate) async fn posts(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mut newest = since;
     let mut after = 0_i64;
     loop {
-        let rows = sqlx::query(
+        let rows = rows_if_installed(sqlx::query(
             "SELECT id, author, added, changed, published, title, cat, abstract, text, views, featured,
                     allow_view_to, allow_comments, status, status_admin
              FROM bx_posts_posts WHERE changed >= ? AND id > ? ORDER BY id LIMIT ?",
@@ -281,7 +282,7 @@ pub(crate) async fn posts(import: &mut Import<'_>) -> anyhow::Result<()> {
         .bind(after)
         .bind(BATCH)
         .fetch_all(&import.source)
-        .await?;
+        .await)?;
         let Some(last) = rows.last().map(|r| int(r, "id")) else {
             break;
         };
@@ -451,7 +452,7 @@ pub(crate) async fn discussions(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mut newest = since;
     let mut after = 0_i64;
     loop {
-        let rows = sqlx::query(
+        let rows = rows_if_installed(sqlx::query(
             "SELECT id, author, added, changed, title, cat, text, views, featured, stick, `lock`, resolvable, resolved,
                     allow_view_to, status, status_admin
              FROM bx_forum_discussions WHERE changed >= ? AND id > ? ORDER BY id LIMIT ?",
@@ -460,7 +461,7 @@ pub(crate) async fn discussions(import: &mut Import<'_>) -> anyhow::Result<()> {
         .bind(after)
         .bind(BATCH)
         .fetch_all(&import.source)
-        .await?;
+        .await)?;
         let Some(last) = rows.last().map(|r| int(r, "id")) else {
             break;
         };
@@ -617,13 +618,15 @@ async fn write_discussion(
     Ok(())
 }
 
-/// On a full run, items the source no longer has are deleted.
+/// On a full run, items the source no longer has are deleted. A site without
+/// the module has no table to read, which is right only when nothing of it was
+/// brought: otherwise the run stops here and deletes nothing.
 pub(crate) async fn remove_missing(
     import: &mut Import<'_>,
     entity: Entity,
     sql: &str,
 ) -> anyhow::Result<()> {
-    if !import.full {
+    if !import.full || import.legacy_ids(entity).is_empty() {
         return Ok(());
     }
     // `sql` is a fixed query from this crate.
@@ -631,7 +634,8 @@ pub(crate) async fn remove_missing(
         "SELECT CAST(id AS SIGNED) FROM ({sql}) s"
     )))
     .fetch_all(&import.source)
-    .await?
+    .await
+    .with_context(|| format!("reading which of `{}` UNA still has", entity.name()))?
     .into_iter()
     .collect();
     let gone: Vec<(i64, Id)> = import
@@ -687,9 +691,7 @@ pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
         }
         import.set_mark(&mark, after).await?;
         let sql = format!("SELECT cmt_id AS id FROM {table}");
-        if !import.legacy_ids(entity).is_empty() {
-            remove_missing(import, entity, &sql).await?;
-        }
+        remove_missing(import, entity, &sql).await?;
     }
     Ok(())
 }

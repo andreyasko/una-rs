@@ -1,6 +1,7 @@
 //! `discussions.json` in a member's export: the whole of each discussion
 //! the account's profiles started (their replies are comments, in
-//! `content.json`), and the discussions they follow.
+//! `content.json`), the discussions they follow, and how far they have read
+//! in each they opened.
 
 use futures::future::BoxFuture;
 use una_core::Result;
@@ -44,8 +45,23 @@ impl ExportSource for DiscussionsExport {
             )
             .fetch_one(db)
             .await?;
+            // As their conversations say what they have read up to.
+            let read = sqlx::query_scalar!(
+                r#"SELECT coalesce(jsonb_agg(jsonb_build_object(
+                       'profile', profile_id::text, 'discussion', discussion_id::text,
+                       'up_to', nullif(last_read_id, 0)::text, 'at', read_at
+                   ) ORDER BY read_at), '[]') AS "rows!"
+                   FROM discussion_reads WHERE profile_id = ANY($1)"#,
+                &profiles,
+            )
+            .fetch_one(db)
+            .await?;
             Ok(ExportPart {
-                data: serde_json::json!({ "discussions": started, "following": following }),
+                data: serde_json::json!({
+                    "discussions": started,
+                    "following": following,
+                    "read": read,
+                }),
                 people: Vec::new(),
                 files: Vec::new(),
             })

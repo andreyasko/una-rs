@@ -107,7 +107,7 @@ use una_identity::{FieldAudience, FieldValue};
 use una_kernel::SiteSettings;
 
 use crate::map::{self, Entity, Privacy};
-use crate::source::{int, text};
+use crate::source::{int, rows_if_installed, text};
 use crate::{BATCH, Import};
 
 const FIELD: &str = "field";
@@ -1870,7 +1870,9 @@ async fn values(
             .bind(after)
             .bind(BATCH)
             .fetch_all(&import.source)
-            .await?;
+            .await;
+        // The form's inputs can outlast the module's own tables.
+        let rows = rows_if_installed(rows)?;
         let Some(last) = rows.last().map(|r| int(r, "una_profile_id")) else {
             break;
         };

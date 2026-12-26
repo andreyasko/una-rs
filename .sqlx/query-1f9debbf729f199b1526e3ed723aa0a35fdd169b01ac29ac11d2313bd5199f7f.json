@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'profile', profile_id::text, 'discussion', discussion_id::text,\n                       'up_to', nullif(last_read_id, 0)::text, 'at', read_at\n                   ) ORDER BY read_at), '[]') AS \"rows!\"\n                   FROM discussion_reads WHERE profile_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1f9debbf729f199b1526e3ed723aa0a35fdd169b01ac29ac11d2313bd5199f7f"
+}

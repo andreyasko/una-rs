@@ -2078,6 +2078,15 @@ before, and by reading the commits between them.
   once.
 - Fixed: friends made by an invitation follow each other and are in both
   friend counts.
+- Changed: an export of one's data also has the fields filled in on items of
+  custom types (`type_items.json`), the earlier versions of one's posts
+  (`earlier_versions` in `posts.json`), how far each discussion opened was
+  read (`read` in `discussions.json`) and the Studio apps kept at hand
+  (`studio.json`).
+- Module API (sites built outside this repository):
+  `una_testkit::guardrails::export_is_declared` fails for a table that keeps
+  something of a member and is neither in their export nor left out on
+  purpose.
 - Changed: a deleted profile, alone or with its account, no longer answers
   what it was called where it is still named, as the author of what it wrote:
   `handle` is `null`, `about` is empty and `display_name` says that it was

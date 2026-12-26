@@ -2,7 +2,7 @@
 
 How a site moves from UNA to una-rs in one go, how to go back, and how a una-rs site is backed up and restored.
 
-**What has been tried.** `scripts/rehearse-cutover.sh` ran everything marked *rehearsed* below, end to end, on 24 December 2026: on the importer's made-up site (seven accounts, ten posts, a few dozen files) in MariaDB 12, with Postgres 18 and files on a local disk. No real site has moved by this page yet. Only what is marked *rehearsed* was run. Everything else, marked *not rehearsed* or not marked at all, is what the code and the other documents say.
+**What has been tried.** `scripts/rehearse-cutover.sh` ran everything marked *rehearsed* below, end to end, on 24 December 2026: on the importer's made-up site (seven accounts, ten posts, a few dozen files) in MariaDB 12, with Postgres 18 and files on a local disk. On 26 December it also ran on a copy of a real site with little content, after two fixes: the import no longer needs Groups, Organizations, Discussions and Posts to be installed, and two triggers now say the same after a restore. A site with a lot of content has not been rehearsed. No real site has moved by this page yet. Only what is marked *rehearsed* was run. Everything else, marked *not rehearsed* or not marked at all, is what the code and the other documents say.
 
 ## Before anything else: rehearse it on the site's own data
 

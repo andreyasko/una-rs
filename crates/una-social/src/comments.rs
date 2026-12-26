@@ -551,20 +551,28 @@ async fn edit_comment(
         return Err(Error::not_found("comment").into());
     }
     let mut tx = state.db().rw().begin().await?;
-    let edited = sqlx::query!(
-        "UPDATE comments SET body = $2, edited_at = now() WHERE id = $1 AND erased_at IS NULL",
+    // Its own row and then its shared one, as a delete takes them, both
+    // before the words are written: that notes the item's page to be purged,
+    // which a group being closed does while it holds the shared row.
+    let there = sqlx::query_scalar!(
+        "SELECT id FROM comments WHERE id = $1 AND erased_at IS NULL FOR NO KEY UPDATE",
+        id.get()
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if there.is_none() {
+        // Deleted since it was read, and kept as a placeholder.
+        return Err(Error::not_found("comment").into());
+    }
+    // Deleted since with no placeholder.
+    una_content::hold(&mut tx, id).await?;
+    sqlx::query!(
+        "UPDATE comments SET body = $2, edited_at = now() WHERE id = $1",
         id.get(),
         body
     )
     .execute(&mut *tx)
     .await?;
-    if edited.rows_affected() == 0 {
-        // Deleted since it was read, and kept as a placeholder.
-        return Err(Error::not_found("comment").into());
-    }
-    // Deleted since with no placeholder. After the comment's own row, as a
-    // delete takes them.
-    una_content::hold(&mut tx, id).await?;
     crate::check_edit(
         &mut tx,
         &state,

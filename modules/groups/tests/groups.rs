@@ -2404,3 +2404,51 @@ async fn a_group_deleted_as_the_last_reply_in_a_thread_goes(pool: PgPool) {
         .unwrap();
     assert_eq!(left, 0);
 }
+
+/// A comment is edited as the group it is in is closed, on a site with a
+/// CDN: each holds the comment's shared row before it notes that the page
+/// the comment is on is to be purged.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_comment_edited_while_its_group_is_closed(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let posted = post(&app, &ana, &club, "Hello").await;
+    let on = posted.body["id"].as_str().unwrap();
+    let said = comment(&app, &ana, on, None).await;
+    app.kernel.run_pending().await.unwrap();
+    for sql in [
+        "UPDATE web_cdn SET enabled = true",
+        "DELETE FROM web_purge_queue",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    let mut gate = pool.begin().await.unwrap();
+    let held = sqlx::query("SELECT 1 FROM groups WHERE id = $1 FOR UPDATE")
+        .bind(club.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    assert_eq!(held.rows_affected(), 1);
+    let edited = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        let path = format!("/api/v1/comments/{said}");
+        let edit = app.patch(&path, &ana.auth, json!({ "body": "Again" }));
+        futures::join!(edit, release).0
+    };
+    let path = format!("/api/v1/groups/{club}");
+    let close = app.patch(&path, &ana.auth, json!({ "visibility": "closed" }));
+    let (closed, edited) = futures::join!(close, edited);
+    closed.assert_ok();
+    assert_eq!(edited.assert_ok()["body"], "Again");
+    let queued: i64 = sqlx::query_scalar("SELECT count(*) FROM web_purge_queue WHERE tag = $1")
+        .bind(format!("content:{on}"))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(queued, 1);
+}

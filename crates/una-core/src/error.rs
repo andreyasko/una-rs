@@ -42,8 +42,7 @@ pub enum Error {
 
 /// A helper that answers `anyhow::Result` (recording an event, queueing an
 /// email) must not turn "try again in a moment" into a fault of the
-/// server's, nor a text the database can't hold: those are found again under
-/// whatever context they got.
+/// server's: that one kind is found again under whatever context it got.
 impl From<anyhow::Error> for Error {
     fn from(e: anyhow::Error) -> Self {
         for cause in e.chain() {
@@ -53,8 +52,8 @@ impl From<anyhow::Error> for Error {
             if let Some(no_id) = cause.downcast_ref::<crate::id::NoId>() {
                 return (*no_id).into();
             }
-            if let Some(known) = cause.downcast_ref::<sqlx::Error>().and_then(Self::known) {
-                return known;
+            if let Some(sqlx::Error::PoolTimedOut) = cause.downcast_ref::<sqlx::Error>() {
+                return Self::overloaded();
             }
         }
         Self::Internal(e)
@@ -94,19 +93,17 @@ impl Error {
         }
     }
 
-    /// A database error that isn't a fault of the server's.
-    fn known(e: &sqlx::Error) -> Option<Self> {
-        match e {
-            // Nothing is broken and nothing was done: the next try may
-            // find a connection free.
-            sqlx::Error::PoolTimedOut => Some(Self::overloaded()),
-            sqlx::Error::Database(db) if holds_nul(&**db) => Some(Self::invalid(
-                "text",
-                "invalid_characters",
-                "Text can't have a NUL character.",
-            )),
-            _ => None,
-        }
+    /// Whether Postgres refused a value for the NUL in it, which no text or
+    /// JSON of its can hold. In answer to a request that is the sender's
+    /// fault and not the server's; in a job it's an error like any other,
+    /// with its cause.
+    pub fn refused_a_nul(&self) -> bool {
+        let Self::Internal(e) = self else {
+            return false;
+        };
+        e.chain()
+            .filter_map(|cause| cause.downcast_ref::<sqlx::Error>()?.as_database_error())
+            .any(|e| matches!(e.code().as_deref(), Some("22021" | "22P05")))
     }
 
     /// Every database connection stayed busy for as long as the pool
@@ -137,15 +134,13 @@ impl From<crate::id::NoId> for Error {
 
 impl From<sqlx::Error> for Error {
     fn from(e: sqlx::Error) -> Self {
-        Self::known(&e).unwrap_or_else(|| Self::Internal(e.into()))
+        match e {
+            // Nothing is broken and nothing was done: the next try may
+            // find a connection free.
+            sqlx::Error::PoolTimedOut => Self::overloaded(),
+            e => Self::Internal(e.into()),
+        }
     }
-}
-
-/// Whether Postgres refused a value for the character no text or JSON of
-/// its can hold: what someone sent, whichever field it was in, and not a
-/// fault of the server's.
-fn holds_nul(e: &dyn sqlx::error::DatabaseError) -> bool {
-    matches!(e.code().as_deref(), Some("22021" | "22P05"))
 }
 
 /// One invalid input field.

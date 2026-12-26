@@ -503,6 +503,11 @@ async fn an_agents_comment_is_refused_while_comments_are_off(pool: PgPool) {
         FakeClaude::text("I couldn't."),
     ]);
     let chat = format!("/api/v1/agents/{}/chat", agent.body["id"].as_str().unwrap());
+    let nul = app
+        .post(&chat, &ana.auth, json!({ "message": "a\0b" }))
+        .await;
+    assert_eq!(nul.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(nul.body["errors"][0]["code"], "invalid_characters");
     let said = json!({ "message": "Comment on my post" });
     let (status, body) = app.post_text(&chat, &ana.auth, said).await;
     assert_eq!(status, StatusCode::OK, "{body}");

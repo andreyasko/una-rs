@@ -2136,7 +2136,9 @@ fn read_value(
     } else {
         def.audience_default
     };
-    read.wanted.insert(key, Want { stored, audience });
+    if read.wanted.insert(key, Want { stored, audience }).is_some() {
+        import.report.skip(VALUE, "second_value");
+    }
 }
 
 async fn stored_values(

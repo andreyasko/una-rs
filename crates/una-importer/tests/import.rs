@@ -12939,9 +12939,10 @@ async fn invitations_come_from_every_version(pool: PgPool) {
     }
 }
 
-/// Everything the import brings has a number for UNA, so what is lost
-/// shows: here, and left out for a reason, come to it on every run that
-/// reads everything, a second one too.
+/// What is lost of these kinds shows: here, and left out for a reason, come
+/// to UNA's number on every run that reads everything, a second one too.
+/// UNA's number is what was read for those that aren't rows of its by
+/// themselves (roles in a mask, fields' values and labels, list values).
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_loss_of_any_kind_shows(pool: PgPool) {
     let Some(fixture) = fixture() else { return };
@@ -12961,12 +12962,21 @@ async fn a_loss_of_any_kind_shows(pool: PgPool) {
         "INSERT INTO bx_posts_links2content (id, content_id, link_id) VALUES (902, 1, 999)",
         "INSERT INTO bx_groups_fans (initiator, content, mutual, added) VALUES (8, 4, 0, 1750004400)",
         "INSERT INTO sys_std_roles (id, name, title) VALUES (20, '9', 'Nine')",
-        "UPDATE sys_std_roles_members SET role = role | (1 << 19) LIMIT 1",
+        "UPDATE sys_std_roles_members SET role = role | (1 << 19) | 4",
     ] {
         source.run(sql).await;
     }
     source
         .copy_page("custom_nowhere", "layout_id", "9999")
+        .await;
+    // A date no calendar has, which is no value, and a column whose type
+    // isn't read.
+    source
+        .alter(
+            "SET SESSION sql_mode = '';
+             UPDATE bx_persons_data SET birthday = '0000-00-00' WHERE id = 1;
+             ALTER TABLE bx_persons_data MODIFY boat_length DECIMAL(10, 2) NOT NULL DEFAULT 0",
+        )
         .await;
     let held = |report: &Report, name: &str| {
         for kind in COUNTED {
@@ -12986,6 +12996,7 @@ async fn a_loss_of_any_kind_shows(pool: PgPool) {
         ("page_block", "page_not_brought"),
         ("studio_role", "unnamed"),
         ("account_studio_role", "role_not_brought"),
+        ("field_value", "unreadable"),
     ] {
         assert!(
             counts(&report, kind).skipped.contains_key(reason),
@@ -13046,7 +13057,7 @@ async fn a_deleted_members_choices_are_not_brought(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    // Ada turns another email off in UNA: about comments on posts.
+    // Ada switches push about reposts on in UNA, which is off by default.
     source
         .run("INSERT INTO bx_notifications_settings2users (user_id, setting_id, active) VALUES (1, 45, 1)")
         .await;

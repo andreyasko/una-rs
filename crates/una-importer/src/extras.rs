@@ -239,29 +239,24 @@ async fn votes(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()> {
                 continue;
             };
             // One vote per voter and poll, as una-rs counts them.
-            let added = sqlx::query!(
-                "INSERT INTO poll_votes (poll_id, profile_id, option_id, created_at)
-                 SELECT poll_id, $2, id, COALESCE($3, now()) FROM poll_options WHERE id = $1
-                 ON CONFLICT DO NOTHING",
+            // `held`: this very vote was here before.
+            let vote = sqlx::query!(
+                r#"WITH added AS (
+                     INSERT INTO poll_votes (poll_id, profile_id, option_id, created_at)
+                     SELECT poll_id, $2, id, COALESCE($3, now()) FROM poll_options WHERE id = $1
+                     ON CONFLICT DO NOTHING RETURNING 1)
+                   SELECT EXISTS (SELECT 1 FROM added) AS "added!",
+                          EXISTS (SELECT 1 FROM poll_votes WHERE option_id = $1 AND profile_id = $2) AS "held!""#,
                 option.get(),
                 voter.get(),
                 time(int(row, "date")),
             )
-            .execute(&mut *tx)
-            .await?;
-            if added.rows_affected() > 0 {
-                import.report.counts(VOTE).imported += 1;
-                seen.insert((option, voter));
-                continue;
-            }
-            let held = sqlx::query_scalar!(
-                r#"SELECT EXISTS (SELECT 1 FROM poll_votes WHERE option_id = $1 AND profile_id = $2) AS "held!""#,
-                option.get(),
-                voter.get(),
-            )
             .fetch_one(&mut *tx)
             .await?;
-            if !held || !seen.insert((option, voter)) {
+            if vote.added {
+                import.report.counts(VOTE).imported += 1;
+                seen.insert((option, voter));
+            } else if !vote.held || !seen.insert((option, voter)) {
                 import.report.skip(VOTE, "already_voted");
             }
         }

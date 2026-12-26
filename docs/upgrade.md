@@ -628,6 +628,13 @@ No module in this repository has a workflow, so this is for sites with modules o
 - **The rows left before are deleted afterwards, and it can't be undone.** `social.sweep_comment_rows` starts within the hour and goes over `content` up to the newest row there was at the upgrade, a thousand at a time and a minute a run, hourly, until it has seen them all; then `comment_rows_sweep` is empty. Reports of such comments leave the moderation queue with them.
 - `20261226000148` replaces the function that takes a deleted subject's reports along (`reports_forget`), in the order moderators resolve them. It locks no table.
 
+## From 0.6: what an import counts, and when it stops
+
+- **A run stops on a table it can't read.** 0.6 took some failed reads for an empty table: a run with `--full` could then delete polls, and any run could open a category to everyone or make a group's admins members. Now the run stops, and what it had not come to stays as it was. A table the site doesn't have is still an empty one.
+- **Invitations of a UNA before 15 arrive.** 0.6 brought none of them and didn't say so; the next run does.
+- **The report has a number for UNA for every kind but pictures inside texts**, so what is lost shows ([cutover.md](cutover.md)). `group_member`, `poll_vote`, `link`, `page_block` and `studio_role` are counted in UNA's tables; roles, Studio grants and profile fields' values, choices and labels are held against what was read. `role_removed_in_una_rs`, `studio_role_not_ours_not_granted` and a field value that is `unreadable` are now under `skipped` in the JSON report, no longer under `notes`.
+- **A member deleted here gets no notification choices back.** One they made in UNA afterwards was written for the deleted profile; the next run removes those (`deleted_in_una_rs`).
+
 ## From 0.6: Rust functions that are gone
 
 This is for sites with modules of their own; nothing changes in the database or the API. Two public functions that nothing in una-rs called are removed, and a module that calls one doesn't build until it is changed:

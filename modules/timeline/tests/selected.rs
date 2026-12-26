@@ -28,19 +28,6 @@ async fn app(pool: &PgPool) -> TestApp {
     .await
 }
 
-async fn befriend(app: &TestApp, a: &Member, b: &Member) {
-    for (who, whom) in [(a, b), (b, a)] {
-        let reply = app
-            .post(
-                &format!("/api/v1/profiles/{}/friend", whom.profile_id),
-                &who.auth,
-                json!({}),
-            )
-            .await;
-        assert!(reply.status.is_success(), "{}", reply.body);
-    }
-}
-
 async fn unfriend(app: &TestApp, a: &Member, b: &Member) {
     let reply = app
         .delete(
@@ -53,28 +40,6 @@ async fn unfriend(app: &TestApp, a: &Member, b: &Member) {
 
 fn ids(members: &[&Member]) -> Vec<String> {
     members.iter().map(|m| m.profile_id.to_string()).collect()
-}
-
-async fn selected_post(
-    app: &TestApp,
-    author: &Member,
-    picked: &[&Member],
-    roles: &[&str],
-    extra: Value,
-) -> Value {
-    let mut body = json!({
-        "title": "For a few",
-        "body_html": "<p>Only some of you.</p>",
-        "audience": "selected",
-        "selected_profiles": ids(picked),
-        "selected_roles": roles,
-    });
-    body.as_object_mut()
-        .unwrap()
-        .extend(extra.as_object().unwrap().clone());
-    let reply = app.post("/api/v1/posts", &author.auth, body).await;
-    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
-    reply.body
 }
 
 async fn sees(app: &TestApp, auth: &Auth, post: &Value) -> bool {
@@ -123,18 +88,17 @@ async fn picked_friends_and_holders_of_picked_roles_see_it(pool: PgPool) {
         mod_.await,
     );
     for friend in [&bob, &cyd, &dee, &fay, &gus] {
-        befriend(&app, &ana, friend).await;
+        app.befriend(&ana, friend).await;
     }
     app.grant(&eve, "premium").await;
     app.grant(&mod_, "moderator").await;
-    let post = selected_post(
-        &app,
-        &ana,
-        &[&bob, &dee, &fay, &gus],
-        &["premium"],
-        json!({}),
-    )
-    .await;
+    let post = app
+        .post_by(&ana)
+        .selected(&[&bob, &dee, &fay, &gus])
+        .set("selected_roles", ["premium"])
+        .create()
+        .await
+        .body;
     assert_eq!(post["audience"], "selected");
     assert_eq!(picked_ids(&post), sorted(ids(&[&bob, &dee, &fay, &gus])));
     assert_eq!(post["selected"]["roles"], json!(["premium"]));
@@ -220,19 +184,12 @@ async fn picked_friends_and_holders_of_picked_roles_see_it(pool: PgPool) {
     // friendship too, and sees it again as a friend again.
     unfriend(&app, &dee, &ana).await;
     assert!(!sees(&app, &dee.auth, &post).await);
-    befriend(&app, &ana, &dee).await;
+    app.befriend(&ana, &dee).await;
     assert!(sees(&app, &dee.auth, &post).await);
 
     // A block either way hides it.
     for (blocker, blocked) in [(&fay, &ana), (&ana, &gus)] {
-        let reply = app
-            .post(
-                &format!("/api/v1/profiles/{}/block", blocked.profile_id),
-                &blocker.auth,
-                json!({}),
-            )
-            .await;
-        assert!(reply.status.is_success(), "{}", reply.body);
+        app.block(blocker, blocked).await;
     }
     assert!(!sees(&app, &fay.auth, &post).await);
     assert!(!sees(&app, &gus.auth, &post).await);
@@ -262,7 +219,7 @@ async fn picks_are_checked_when_written(pool: PgPool) {
         app.member("bob").await,
         app.member("cyd").await,
     );
-    befriend(&app, &ana, &bob).await;
+    app.befriend(&ana, &bob).await;
     let write = |body: Value| {
         let app = &app;
         let auth = ana.auth.clone();
@@ -375,16 +332,11 @@ async fn an_edit_of_the_picks_takes_access_away_at_once(pool: PgPool) {
         app.member("bob").await,
         app.member("cyd").await,
     );
-    befriend(&app, &ana, &bob).await;
-    befriend(&app, &ana, &cyd).await;
+    app.befriend(&ana, &bob).await;
+    app.befriend(&ana, &cyd).await;
     // Bob follows Ana, so the post reaches his home feed.
-    app.post(
-        &format!("/api/v1/profiles/{}/follow", ana.profile_id),
-        &bob.auth,
-        json!({}),
-    )
-    .await;
-    let post = selected_post(&app, &ana, &[&bob], &[], json!({})).await;
+    app.follow(&bob, &ana).await;
+    let post = app.post_by(&ana).selected(&[&bob]).create().await.body;
     let id = post["id"].as_str().unwrap();
     app.kernel.run_pending().await.unwrap();
     let home = app.get("/api/v1/feeds/home", &bob.auth).await.body;
@@ -486,28 +438,17 @@ async fn only_picked_people_get_it_at_home_or_hear_of_it(pool: PgPool) {
         app.member("cyd").await,
     );
     for who in [&bob, &cyd] {
-        befriend(&app, &ana, who).await;
-        app.post(
-            &format!("/api/v1/profiles/{}/follow", ana.profile_id),
-            &who.auth,
-            json!({}),
-        )
-        .await;
+        app.befriend(&ana, who).await;
+        app.follow(who, &ana).await;
     }
-    let reply = app
-        .post(
-            "/api/v1/feed-posts",
-            &ana.auth,
-            json!({
-                "body_html": "<p>Lunch, @bob and @cyd?</p>",
-                "audience": "selected",
-                "selected_profiles": ids(&[&bob]),
-            }),
-        )
+    let said = app
+        .feed_post_by(&ana)
+        .text("<p>Lunch, @bob and @cyd?</p>")
+        .selected(&[&bob])
+        .create()
         .await;
-    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
-    assert_eq!(picked_ids(&reply.body["object"]), ids(&[&bob]));
-    let item = reply.body["object"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(picked_ids(&said.body["object"]), ids(&[&bob]));
+    let item = said.id;
     app.kernel.run_pending().await.unwrap();
 
     let inboxes: Vec<i64> = sqlx::query_scalar(
@@ -560,41 +501,17 @@ async fn in_a_group_only_picked_members_see_it(pool: PgPool) {
         app.member("bob").await,
         app.member("cyd").await,
     );
-    befriend(&app, &ana, &bob).await;
-    befriend(&app, &ana, &cyd).await;
-    let group = |visibility: &str| {
-        let app = &app;
-        let auth = ana.auth.clone();
-        let visibility = visibility.to_owned();
-        async move {
-            let reply = app
-                .post(
-                    "/api/v1/groups",
-                    &auth,
-                    json!({ "display_name": format!("{visibility} club"), "visibility": visibility }),
-                )
-                .await;
-            assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
-            reply.body["id"].as_str().unwrap().to_owned()
-        }
-    };
-    let open = group("public").await;
-    let joined = app
-        .post(
-            &format!("/api/v1/groups/{open}/membership"),
-            &bob.auth,
-            json!({}),
-        )
-        .await;
-    assert!(joined.status.is_success(), "{}", joined.body);
-    let post = selected_post(
-        &app,
-        &ana,
-        &[&bob, &cyd],
-        &[],
-        json!({ "context_id": open }),
-    )
-    .await;
+    app.befriend(&ana, &bob).await;
+    app.befriend(&ana, &cyd).await;
+    let open = app.group_by(&ana).create().await;
+    assert_eq!(app.join(&bob, &open).await, "active");
+    let post = app
+        .post_by(&ana)
+        .in_group(&open)
+        .selected(&[&bob, &cyd])
+        .create()
+        .await
+        .body;
     assert_eq!(post["audience"], "selected");
     assert!(sees(&app, &bob.auth, &post).await);
     assert!(
@@ -604,8 +521,18 @@ async fn in_a_group_only_picked_members_see_it(pool: PgPool) {
 
     // A closed group's items are its members', except picked ones, which
     // stay for the picked members.
-    let closed = group("closed").await;
-    let post = selected_post(&app, &ana, &[&bob], &[], json!({ "context_id": closed })).await;
+    let closed = app
+        .group_by(&ana)
+        .set("visibility", "closed")
+        .create()
+        .await;
+    let post = app
+        .post_by(&ana)
+        .in_group(&closed)
+        .selected(&[&bob])
+        .create()
+        .await
+        .body;
     assert_eq!(post["audience"], "selected");
     assert!(!sees(&app, &bob.auth, &post).await);
 }
@@ -618,9 +545,9 @@ async fn a_friend_picked_later_gets_it_at_home(pool: PgPool) {
         app.member("bob").await,
         app.member("cyd").await,
     );
-    befriend(&app, &ana, &bob).await;
-    befriend(&app, &ana, &cyd).await;
-    let post = selected_post(&app, &ana, &[&bob], &[], json!({})).await;
+    app.befriend(&ana, &bob).await;
+    app.befriend(&ana, &cyd).await;
+    let post = app.post_by(&ana).selected(&[&bob]).create().await.body;
     let id = post["id"].as_str().unwrap();
     app.kernel.run_pending().await.unwrap();
     let home = |who: &Member| {
@@ -666,7 +593,13 @@ async fn a_deleted_role_is_no_longer_picked(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    let post = selected_post(&app, &ana, &[], &["crew", "patron"], json!({})).await;
+    let post = app
+        .post_by(&ana)
+        .audience("selected")
+        .set("selected_roles", ["crew", "patron"])
+        .create()
+        .await
+        .body;
     assert_eq!(post["selected"]["roles"], json!(["crew", "patron"]));
     // The same statement that deletes the role takes it off the item.
     sqlx::query("DELETE FROM roles WHERE key = 'patron'")
@@ -701,7 +634,13 @@ async fn a_deleted_role_takes_its_items_in_order(pool: PgPool) {
         .unwrap();
     let mut posts = Vec::new();
     for _ in 0..3 {
-        let post = selected_post(&app, &ana, &[], &["patron"], json!({})).await;
+        let post = app
+            .post_by(&ana)
+            .audience("selected")
+            .set("selected_roles", ["patron"])
+            .create()
+            .await
+            .body;
         posts.push(post["id"].as_str().unwrap().parse::<i64>().unwrap());
     }
     // The table has the first one last, as it has any row changed since it

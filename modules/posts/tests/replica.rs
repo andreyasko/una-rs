@@ -9,7 +9,7 @@ use std::sync::Arc;
 use axum::http::{Method, StatusCode};
 use serde_json::json;
 use sqlx::PgPool;
-use una_testkit::{Member, Replica, TestApp};
+use una_testkit::{Replica, TestApp};
 
 async fn app(pool: &PgPool) -> (TestApp, Replica) {
     TestApp::with_replica(
@@ -63,14 +63,7 @@ async fn a_new_post_is_answered_with_itself_while_the_replica_is_behind(pool: Pg
 async fn an_edit_answers_with_the_post_as_edited_while_the_replica_is_behind(pool: PgPool) {
     let (app, replica) = app(&pool).await;
     let ana = app.member("ana").await;
-    let created = app
-        .post(
-            "/api/v1/posts",
-            &ana.auth,
-            json!({ "title": "A post", "body_html": "<p>long</p>" }),
-        )
-        .await;
-    let id = created.body["id"].as_str().unwrap().to_owned();
+    let id = app.post_by(&ana).create().await.id;
 
     replica.hold().await;
     let edited = app
@@ -95,14 +88,7 @@ async fn an_edit_answers_with_the_post_as_edited_while_the_replica_is_behind(poo
 async fn two_edits_while_the_replica_is_behind_keep_both(pool: PgPool) {
     let (app, replica) = app(&pool).await;
     let ana = app.member("ana").await;
-    let created = app
-        .post(
-            "/api/v1/posts",
-            &ana.auth,
-            json!({ "title": "A post", "body_html": "<p>long</p>" }),
-        )
-        .await;
-    let uri = format!("/api/v1/posts/{}", created.body["id"].as_str().unwrap());
+    let uri = format!("/api/v1/posts/{}", app.post_by(&ana).create().await);
 
     replica.hold().await;
     let first = app
@@ -131,38 +117,15 @@ async fn two_edits_while_the_replica_is_behind_keep_both(pool: PgPool) {
     );
 }
 
-async fn befriend(app: &TestApp, one: &Member, other: &Member) {
-    for (from, to) in [(one, other), (other, one)] {
-        let asked = app
-            .post(
-                &format!("/api/v1/profiles/{}/friend", to.profile_id),
-                &from.auth,
-                json!({}),
-            )
-            .await;
-        assert!(asked.status.is_success(), "{}", asked.body);
-    }
-}
-
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_friendship_ended_on_the_primary_stops_comments_while_the_replica_is_behind(
     pool: PgPool,
 ) {
     let (app, replica) = app(&pool).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
-    befriend(&app, &ana, &bob).await;
-    let created = app
-        .post(
-            "/api/v1/posts",
-            &ana.auth,
-            json!({ "title": "For friends", "body_html": "<p>long</p>", "audience": "friends" }),
-        )
-        .await;
-    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
-    let comments = format!(
-        "/api/v1/content/{}/comments",
-        created.body["id"].as_str().unwrap()
-    );
+    app.befriend(&ana, &bob).await;
+    let post = app.post_by(&ana).audience("friends").create().await;
+    let comments = format!("/api/v1/content/{post}/comments");
     let comment = || app.post(&comments, &bob.auth, json!({ "body": "Nice" }));
     assert_eq!(comment().await.status, StatusCode::CREATED);
 

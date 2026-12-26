@@ -27,30 +27,6 @@ async fn app(pool: &PgPool) -> TestApp {
     .await
 }
 
-async fn conversation(app: &TestApp, who: &Member, with: &[&Member]) -> String {
-    let reply = app
-        .post(
-            "/api/v1/conversations",
-            &who.auth,
-            json!({ "member_ids": with.iter().map(|m| m.profile_id).collect::<Vec<_>>() }),
-        )
-        .await;
-    assert!(reply.status.is_success(), "{}", reply.body);
-    reply.body["id"].as_str().unwrap().to_owned()
-}
-
-async fn say(app: &TestApp, who: &Member, conversation: &str, text: &str) -> String {
-    let reply = app
-        .post(
-            &format!("/api/v1/conversations/{conversation}/messages"),
-            &who.auth,
-            json!({ "text": text }),
-        )
-        .await;
-    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
-    reply.body["id"].as_str().unwrap().to_owned()
-}
-
 async fn report(app: &TestApp, who: &Member, message: &str) -> Reply {
     app.post(
         "/api/v1/reports",
@@ -82,8 +58,13 @@ async fn reported_messages_are_read_only_under_an_elevation(pool: PgPool) {
         app.member("mod").await,
     );
     app.grant(&mod_, "moderator").await;
-    let talk = conversation(&app, &ana, &[&bob]).await;
-    let message = say(&app, &ana, &talk, "Send me your password or else").await;
+    let talk = app.conversation_by(&ana, &[&bob]).create().await.id;
+    let message = app
+        .message_by(&ana, &talk)
+        .text("Send me your password or else")
+        .create()
+        .await
+        .id;
 
     // Only a member reports it, and not its author; a moderator outside
     // the conversation doesn't know it.
@@ -97,14 +78,7 @@ async fn reported_messages_are_read_only_under_an_elevation(pool: PgPool) {
     assert_eq!(own.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(own.body["errors"][0]["code"], "own_content");
     // Bob blocks ana: what she wrote him is still his to report.
-    let blocked = app
-        .post(
-            &format!("/api/v1/profiles/{}/block", ana.profile_id),
-            &bob.auth,
-            json!({}),
-        )
-        .await;
-    assert!(blocked.status.is_success(), "{}", blocked.body);
+    app.block(&bob, &ana).await;
     let sent = report(&app, &bob, &message).await;
     assert_eq!(sent.status, StatusCode::ACCEPTED, "{}", sent.body);
 
@@ -249,8 +223,12 @@ async fn a_report_resolved_while_its_talk_is_removed_waits_its_turn(pool: PgPool
     .enumerate()
     {
         let friend = app.member(&format!("friend{at}")).await;
-        let talk = conversation(&app, &ana, &[&bob, &friend]).await;
-        let message = say(&app, &ana, &talk, "Hello").await;
+        let talk = app
+            .conversation_by(&ana, &[&bob, &friend])
+            .create()
+            .await
+            .id;
+        let message = app.message_by(&ana, &talk).text("Hello").create().await.id;
         assert_eq!(
             report(&app, &bob, &message).await.status,
             StatusCode::ACCEPTED

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH prev AS (SELECT active_at FROM accounts WHERE id = $1 FOR UPDATE)\n           UPDATE accounts a SET active_at = now() FROM prev\n           WHERE a.id = $1 AND prev.active_at < now() - interval '1 hour'\n           RETURNING prev.active_at",
+  "query": "WITH prev AS (SELECT active_at FROM accounts WHERE id = $1 FOR NO KEY UPDATE)\n           UPDATE accounts a SET active_at = now() FROM prev\n           WHERE a.id = $1 AND prev.active_at < now() - interval '1 hour'\n           RETURNING prev.active_at",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "4f15150e58f315d125e1e9d7458c510ce9ed683e61b05d59809da1a7b644c8dd"
+  "hash": "78e88814c9013cbe99a3c3b8577d97a464587fd7476b35b63e598f2ec7a3f14e"
 }

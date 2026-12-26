@@ -375,13 +375,17 @@ pub(crate) async fn create_session(
 
 /// Records that the account is in use, at most once an hour, and announces
 /// its return when it had been away longer than `dormant_days`.
+///
+/// The row is locked `FOR NO KEY UPDATE`: other sign-ins' new sessions hold
+/// the account's key until they commit, and wait for this row themselves, so
+/// a lock that waited for them would never be granted.
 pub(crate) async fn mark_active(
     conn: &mut PgConnection,
     state: &AppState,
     account_id: Id,
 ) -> Result<()> {
     let previous = sqlx::query_scalar!(
-        r#"WITH prev AS (SELECT active_at FROM accounts WHERE id = $1 FOR UPDATE)
+        r#"WITH prev AS (SELECT active_at FROM accounts WHERE id = $1 FOR NO KEY UPDATE)
            UPDATE accounts a SET active_at = now() FROM prev
            WHERE a.id = $1 AND prev.active_at < now() - interval '1 hour'
            RETURNING prev.active_at"#,

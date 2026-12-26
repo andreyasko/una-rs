@@ -13013,3 +13013,49 @@ async fn a_loss_of_any_kind_shows(pool: PgPool) {
         );
     }
 }
+
+/// A member deleted here has no choices of what to be told of: what they
+/// change in UNA afterwards brings none back.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_members_choices_are_not_brought(pool: PgPool) {
+    let Some(fixture) = fixture() else { return };
+    let source = Scratch::new(&fixture, "deleted_choices", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = profile(ADA, 1_750_000_000);
+    let held = || async {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT (SELECT count(*) FROM notification_prefs WHERE profile_id = $1),
+                    (SELECT count(*) FROM import_ids WHERE entity = 'notification_pref' AND id = $1)",
+        )
+        .bind(ada)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = held().await;
+    assert!(before.0 > 0 && before.1 > 0, "{before:?}");
+    // As `POST /me/delete` and its cleanup leave an account.
+    sqlx::query("UPDATE accounts SET status = 'deleted' WHERE id = $1")
+        .bind(account_of(ADA))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM notification_prefs WHERE profile_id = $1")
+        .bind(ada)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Ada turns another email off in UNA: about comments on posts.
+    source
+        .run("INSERT INTO bx_notifications_settings2users (user_id, setting_id, active) VALUES (1, 45, 1)")
+        .await;
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        assert_eq!(held().await, (0, 0), "full {full}: {report}");
+        assert_eq!(
+            report.notification_settings.choices_left_out["deleted_in_una_rs"], 5,
+            "full {full}: {report}"
+        );
+    }
+}

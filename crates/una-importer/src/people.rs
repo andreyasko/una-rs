@@ -68,6 +68,27 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Of `profiles`, those deleted here, alone (`DELETE /profiles/{id}`) or
+/// with their account. The importer itself only suspends a profile, so
+/// `deleted` is always someone's doing; a group outlives the account that
+/// made it. Asked of the database a batch at a time, as a profile may go
+/// while a run is on.
+pub(crate) async fn gone(
+    conn: impl sqlx::PgExecutor<'_>,
+    profiles: &[i64],
+) -> anyhow::Result<HashSet<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT p.id AS "id: Id" FROM profiles p JOIN accounts a ON a.id = p.account_id
+           WHERE p.id = ANY($1)
+             AND (p.status = 'deleted' OR (p.kind <> 'group' AND a.status = 'deleted'))"#,
+        profiles,
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .collect())
+}
+
 /// What a batch of accounts is written against.
 struct AccountBatch<'a> {
     languages: &'a HashMap<i64, String>,

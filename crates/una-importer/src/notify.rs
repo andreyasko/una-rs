@@ -47,7 +47,7 @@
 //!   una-rs stays, and a row they removed isn't brought back. A row one of
 //!   them made first is left alone. A row whose settings or choices the
 //!   source no longer has is removed, on any run, if it still is what was
-//!   written. A source that has lost the whole module is taken for a
+//!   written. A member deleted here gets none (`deleted_in_una_rs`). A source that has lost the whole module is taken for a
 //!   mistake: the step leaves everything.
 //! - **The report.** `notification_default` and `notification_pref` count
 //!   rows of una-rs: `read` (and `source`) is the kinds' channels the source
@@ -878,9 +878,21 @@ async fn prefs_window(
     window: &[(i64, i64)],
     first: i64,
 ) -> anyhow::Result<u64> {
-    let (chosen, matched) = read_choices(import, c, window, first).await?;
+    let (mut chosen, matched) = read_choices(import, c, window, first).await?;
     let ids: Vec<i64> = window.iter().map(|p| p.1).collect();
     let mut tx = import.state.db().rw().begin().await?;
+    // Someone deleted here has no choices: UNA's are left out, and what is
+    // remembered of those brought before goes, below.
+    for profile in crate::people::gone(&mut *tx, &ids).await? {
+        if let Some(own) = chosen.remove(&profile.get()) {
+            *import
+                .report
+                .notification_settings
+                .choices_left_out
+                .entry("deleted_in_una_rs")
+                .or_default() += own.len() as u64;
+        }
+    }
     let written = written_prefs(&mut tx, &ids).await?;
     if chosen.is_empty() && written.is_empty() {
         return Ok(matched);

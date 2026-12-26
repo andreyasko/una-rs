@@ -34,9 +34,10 @@ refused paths. It prints the rest: the crates the workspace still lacks, the
 registration, and the list's budget, items and export for the site's
 guardrails. Run it with the site's own binary (`cargo run -p site -- make
 kind recipes recipe`), which knows the names the site has and refuses them.
-The web app has no page for the kind: feeds show an item without a link, and
-a link from outside, as an email's, goes to `/recipes/<id>`. It is a start to change: a kind that needs no code of its own can be a runtime
-type instead, made in Studio without a build.
+The web app has no page for the kind, so nothing links to an item until the
+module's `KindSpec::path` names one. It is a start to change: a kind that
+needs no code of its own can be a runtime type instead, made in Studio
+without a build.
 
 **These need the release after 0.6.** `v0.6.0` has the commands `serve`,
 `worker`, `migrate`, `openapi` and `admin`, and no Cargo features on

@@ -71,7 +71,7 @@ pub(crate) fn run(modules: &[Arc<dyn Module>], args: &Kind) -> anyhow::Result<()
 }
 
 /// The names a site has already, which a new module's would clash with.
-struct Taken {
+pub(crate) struct Taken {
     modules: HashSet<String>,
     paths: Vec<String>,
     operations: HashSet<String>,
@@ -82,10 +82,14 @@ struct Taken {
 
 impl Taken {
     /// Those of a server that runs `modules`.
-    fn by(modules: &[Arc<dyn Module>]) -> anyhow::Result<Self> {
+    pub(crate) fn by(modules: &[Arc<dyn Module>]) -> anyhow::Result<Self> {
         let registry = Registry::build(modules)?;
         let names = registry.manifests().iter().map(|m| m.name.to_owned());
         let settings = registry.settings_keys().map(str::to_owned);
+        let sections = registry.config_sections().iter().map(|s| s.name.to_owned());
+        let config = serde_json::to_value(una_kernel::Config::default())?;
+        let core = config.as_object().into_iter().flatten();
+        let core = core.map(|(key, _)| key.clone());
         let sql = registry.migrator().iter().map(|m| m.sql.as_str());
         let mut messages = HashSet::new();
         for (_, json) in registry.catalogs() {
@@ -93,8 +97,8 @@ impl Taken {
             messages.extend(catalog.into_iter().map(|(key, _)| key));
         }
         let mut taken = Self {
-            // The module's settings group has its name too.
-            modules: names.chain(settings).collect(),
+            // Its settings group and configuration section have its name too.
+            modules: names.chain(settings).chain(sections).chain(core).collect(),
             tables: sql.flat_map(created_tables).collect(),
             messages,
             ..Self::in_document(&serde_json::to_value(crate::openapi(modules)?)?)
@@ -126,17 +130,9 @@ impl Taken {
         }
     }
 
-    fn refuse(&self, module: &str, kind: &str) -> anyhow::Result<()> {
+    /// What any new module's name must not be, with or without a kind.
+    fn refuse_module(&self, module: &str) -> anyhow::Result<()> {
         validate_crate_name(module)?;
-        validate_module_name(kind).map_err(|_| {
-            anyhow::anyhow!("invalid kind `{kind}`: use lowercase ASCII letters, digits and single underscores, starting with a letter, and no Rust keyword")
-        })?;
-        if kind.len() > MAX_KIND {
-            bail!("`{kind}` is longer than {MAX_KIND} characters");
-        }
-        if module == kind {
-            bail!("name the module for several and the kind for one, for example `recipes recipe`");
-        }
         let base = format!("/{module}");
         let under = format!("{base}/");
         let routed = |path: &String| *path == base || path.starts_with(&under);
@@ -147,10 +143,42 @@ impl Taken {
         if self.tables.contains(&table) {
             bail!("this site has a table `{table}` already: choose another name for the module");
         }
-        let operations = operation_ids(&filled(API, module, kind));
-        if let Some(id) = operations.iter().find(|id| self.operations.contains(*id)) {
-            bail!("this site's API has an operation `{id}` already: choose other names");
+        Ok(())
+    }
+
+    fn refuse_operations(&self, api: &str) -> anyhow::Result<()> {
+        let ids = operation_ids(api);
+        if let Some(id) = ids.iter().find(|id| self.operations.contains(*id)) {
+            bail!("this site's API has an operation `{id}` already: choose another name");
         }
+        Ok(())
+    }
+
+    /// For `una make module`, whose routes are `api`.
+    pub(crate) fn refuse_plain(&self, module: &str, api: &str) -> anyhow::Result<()> {
+        self.refuse_module(module)?;
+        self.refuse_operations(api)?;
+        let item = format!("{}Item", to_pascal_case(module));
+        for name in [format!("New{item}"), item] {
+            if self.schemas.contains(&name) {
+                bail!("there is a type `{name}` already: choose another name for the module");
+            }
+        }
+        Ok(())
+    }
+
+    fn refuse(&self, module: &str, kind: &str) -> anyhow::Result<()> {
+        self.refuse_module(module)?;
+        validate_module_name(kind).map_err(|_| {
+            anyhow::anyhow!("invalid kind `{kind}`: use lowercase ASCII letters, digits and single underscores, starting with a letter, and no Rust keyword")
+        })?;
+        if kind.len() > MAX_KIND {
+            bail!("`{kind}` is longer than {MAX_KIND} characters");
+        }
+        if module == kind {
+            bail!("name the module for several and the kind for one, for example `recipes recipe`");
+        }
+        self.refuse_operations(&filled(API, module, kind))?;
         let pascal = to_pascal_case(kind);
         let types = [
             pascal.clone(),
@@ -329,11 +357,28 @@ fn print_steps(module: &str, kind: &str, missing: &[String]) {
     println!(
         "  4. In site/tests/guardrails.rs give its list a budget and three items, and say what exports them:"
     );
-    println!("{}", filled(BUDGET, module, kind));
+    println!("{}", budget(module, kind));
     println!("  5. `scripts/sqlx-prepare.sh`, and commit .sqlx/ with it");
     println!("  6. Word it in i18n/: ru.json has \"{title}\" in English still");
-    println!("The web app has no page for it: its feeds show an item without a link, and what");
-    println!("links to one from outside, as an email does, goes to /{module}/<id>.");
+    println!("The web app has no page for it, so nothing links to an item. With one, name it");
+    println!("in `path` in src/lib.rs, and notifications and emails link to it.");
+}
+
+/// What step 4 adds, in the words of this site's guardrails: one made by an
+/// earlier version may have no `exported`.
+fn budget(module: &str, kind: &str) -> String {
+    let guardrails = fs::read_to_string("site/tests/guardrails.rs").unwrap_or_default();
+    let lines = filled(BUDGET, module, kind);
+    if guardrails.contains("fn exported()") {
+        return lines;
+    }
+    lines
+        .replace(
+            "// in exported()",
+            "// in what a test gives `guardrails::export_is_declared`, as\n       \
+             // docs/modules-outside-the-tree.md has it under \"The guardrails\"",
+        )
+        .replace("Exported::", "guardrails::Exported::")
 }
 
 #[cfg(test)]

@@ -918,4 +918,14 @@ async fn the_platforms_parts_are_the_ones_una_make_knows(pool: PgPool) {
     parts.extend(["files", "manifest", "people"]);
     parts.sort_unstable();
     assert_eq!(parts, una_server::PLATFORM_EXPORTS);
+    for (column, whereabouts) in una_testkit::guardrails::PLATFORM_EXPORT {
+        match whereabouts {
+            una_testkit::guardrails::Exported::In(part) => {
+                assert!(parts.contains(part), "{column}: no part `{part}`");
+            }
+            una_testkit::guardrails::Exported::Out(why) => {
+                assert!(!why.is_empty(), "{column} needs a word on why");
+            }
+        }
+    }
 }

@@ -78,6 +78,36 @@ fn names_the_site_has_are_refused() {
     }
 }
 
+/// `una make module` and `una new site --with-module` too.
+#[test]
+fn a_plain_modules_name_is_checked_as_well() {
+    let taken = Taken::by(&crate::standard_modules()).unwrap();
+    let refused = |module: &str| {
+        let api = include_str!("templates/module_api.rs.tmpl")
+            .replace("__NAME__", module)
+            .replace("__PASCAL__", &to_pascal_case(module));
+        taken
+            .refuse_plain(module, &api)
+            .err()
+            .map(|e| e.to_string())
+    };
+    for module in ["bookmarks", "job_board", "offers"] {
+        assert_eq!(refused(module), None);
+    }
+    for (module, why) in [
+        ("timeline", "`timeline` already"),
+        ("menu", "`menu_items`"),
+        // A configuration section, a module's and the server's.
+        ("sign_in", "`sign_in` already"),
+        ("database", "`database` already"),
+        ("pending", "`PendingItem`"),
+        ("una_core", "the platform's"),
+    ] {
+        let refused = refused(module).unwrap_or_default();
+        assert!(refused.contains(why), "{module}: {refused}");
+    }
+}
+
 /// The platform's kinds and settings that no name in its API tells of.
 #[test]
 fn names_the_site_words_are_refused() {

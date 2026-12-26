@@ -12,7 +12,6 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use anyhow::{Context as _, bail};
-use chrono::{Timelike as _, Utc};
 use clap::Subcommand;
 
 use una_kernel::Module;
@@ -70,7 +69,7 @@ pub(crate) enum MakeCommand {
     Kind(generate_kind::Kind),
 }
 
-pub(crate) fn run_new(cmd: NewCommand) -> anyhow::Result<()> {
+pub(crate) fn run_new(modules: &[Arc<dyn Module>], cmd: NewCommand) -> anyhow::Result<()> {
     match cmd {
         NewCommand::Site {
             dir,
@@ -81,6 +80,9 @@ pub(crate) fn run_new(cmd: NewCommand) -> anyhow::Result<()> {
             force,
         } => {
             let tag = una_tag.unwrap_or_else(this_tag);
+            if let Some(module) = &with_module {
+                refuse_taken(modules, module)?;
+            }
             let dep = match una_path {
                 Some(path) => PlatformDep::Path(path),
                 None => PlatformDep::Git { url: una_git, tag },
@@ -90,9 +92,18 @@ pub(crate) fn run_new(cmd: NewCommand) -> anyhow::Result<()> {
     }
 }
 
+fn refuse_taken(modules: &[Arc<dyn Module>], name: &str) -> anyhow::Result<()> {
+    let api = module_api_rs(name, &to_pascal_case(name));
+    generate_kind::Taken::by(modules)?.refuse_plain(name, &api)
+}
+
 pub(crate) fn run_make(modules: &[Arc<dyn Module>], cmd: MakeCommand) -> anyhow::Result<()> {
     match cmd {
         MakeCommand::Module { name, dir, force } => {
+            // One that is there is written again only where it was asked for.
+            if !(force && dir.join(&name).exists()) {
+                refuse_taken(modules, &name)?;
+            }
             let created = scaffold_module(&name, &dir, force)?;
             let pascal = to_pascal_case(&name);
             println!("Created module `{name}` at {}", created.display());
@@ -106,9 +117,11 @@ pub(crate) fn run_make(modules: &[Arc<dyn Module>], cmd: MakeCommand) -> anyhow:
             println!("  3. Register `Arc::new({name}::{pascal}Module)` in site/src/modules.rs");
             println!("  4. Run `scripts/sqlx-prepare.sh` to prepare checked SQL queries");
             println!(
-                "  5. In site/tests/guardrails.rs give `list{pascal}Items` a budget and items, and add to"
+                "  5. In site/tests/guardrails.rs give `list{pascal}Items` a budget and items, and tell"
             );
-            println!("     `erased` and `exported` what becomes of `{name}_items.profile_id`");
+            println!(
+                "     `erasure_is_declared` and `export_is_declared` what becomes of `{name}_items.profile_id`"
+            );
             Ok(())
         }
         MakeCommand::Migration(args) => generate::migration(&args),
@@ -200,6 +213,9 @@ pub(crate) fn validate_crate_name(name: &str) -> anyhow::Result<()> {
     if PLATFORM_EXPORTS.contains(&name) {
         bail!("`{name}` is a part of the platform's export already: choose another name");
     }
+    if name.starts_with("una_") {
+        bail!("`{name}`: names that start with `una_` are the platform's");
+    }
     if CRATES.contains(&name) {
         bail!("`{name}` is a crate a module uses: choose another name");
     }
@@ -218,19 +234,6 @@ pub(crate) fn to_pascal_case(snake: &str) -> String {
             }
         })
         .collect()
-}
-
-/// UTC migration timestamp guaranteed outside the platform's reserved hour `00`.
-pub(crate) fn migration_timestamp() -> String {
-    let now = Utc::now();
-    let hour = if now.hour() == 0 { 1 } else { now.hour() };
-    format!(
-        "{}{:02}{:02}{:02}",
-        now.format("%Y%m%d"),
-        hour,
-        now.minute(),
-        now.second()
-    )
 }
 
 fn ensure_writable_dir(dir: &Path, force: bool) -> anyhow::Result<()> {
@@ -527,7 +530,7 @@ pub(crate) fn scaffold_module(
     let root = modules_dir.join(name);
     ensure_writable_dir(&root, force)?;
     let pascal = to_pascal_case(name);
-    let ts = migration_timestamp();
+    let ts = generate::next_version(modules_dir)?;
     write_file(&root.join("Cargo.toml"), &module_cargo_toml(name))?;
     write_file(&root.join("build.rs"), MODULE_BUILD_RS)?;
     write_file(
@@ -670,6 +673,8 @@ cargo sqlx prepare --workspace "$@" -- --all-targets
 
 #[cfg(test)]
 mod tests {
+    use chrono::Utc;
+
     use super::*;
 
     #[test]
@@ -685,13 +690,6 @@ mod tests {
         assert!(validate_module_name("match").is_err());
         assert!(validate_module_name("site").is_err());
         assert_eq!(to_pascal_case("job_board"), "JobBoard");
-    }
-
-    #[test]
-    fn migration_timestamp_never_uses_reserved_platform_hour_00() {
-        let ts = migration_timestamp();
-        assert_eq!(ts.len(), 14);
-        assert_ne!(&ts[8..10], "00");
     }
 
     #[test]

@@ -21,7 +21,7 @@ use una_kernel::{
     AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
 };
 use una_social::ModerationRegistry;
-use una_social::kind::{self, AuthoredTile, KindSpec};
+use una_social::kind::{self, KindSpec};
 use utoipa::ToSchema;
 
 pub use api::{New__KIND_PASCAL__, __KIND_PASCAL__Changes};
@@ -46,7 +46,9 @@ pub(crate) const SPEC: KindSpec = KindSpec {
     delete_any: permissions::DELETE_ANY,
     spam_kind: "blog-post",
     review_exempt: una_social::permissions::MODERATE,
-    path: "/__MODULE__/{id}",
+    // The web app has no page for these. With one, "/__MODULE__/{id}" here
+    // has notifications and emails link to it.
+    path: "",
 };
 
 pub struct __MODULE_PASCAL__Module;
@@ -109,17 +111,6 @@ fn install(state: &AppState) -> anyhow::Result<()> {
     state
         .ext::<ModerationRegistry>()
         .install(KIND, Arc::new(una_social::Announced));
-    kind::install_authored_tile(
-        state,
-        AuthoredTile {
-            module: "__MODULE__",
-            kind: KIND,
-            key: "__MODULE__",
-            title_key: "dashboard.__MODULE__",
-            icon: "file-text",
-            path: "/__MODULE__",
-        },
-    );
     state
         .ext::<ExportSources>()
         .install(Arc::new(export::ItemsExport))

@@ -3675,7 +3675,8 @@ pub const PLATFORM_EXPORT: &[(&str, Exported)] = &[
 /// of every table that holds a content kind's items (one that is also a
 /// foreign key to `content`), is in [`PLATFORM_EXPORT`] or, for a site's own
 /// tables, in `declared` (`table.column` and where the export has it). A
-/// part it names is one that the app's modules install.
+/// part `declared` names is one that the app's modules install; one of the
+/// platform's may be of a module the site leaves out.
 pub async fn export_is_declared(app: &TestApp, declared: &[(&str, Exported)]) {
     let pool = app.state().db().rw();
     let mut columns = person_columns(pool).await;
@@ -3700,7 +3701,7 @@ pub async fn export_is_declared(app: &TestApp, declared: &[(&str, Exported)]) {
         .iter()
         .map(|source| source.name())
         .collect();
-    for (key, whereabouts) in &known {
+    for (key, whereabouts) in declared {
         match whereabouts {
             In(part) => assert!(
                 parts.contains(part),

@@ -26,6 +26,15 @@ add one file each and print what has it used. `una dev` runs the site,
 builds it again as its files change (those of a local una-rs checkout too)
 and restarts it.
 
+For content of the site's own, `una make kind recipes recipe` writes a module
+with a kind: items with a title and rich text, an audience, groups, comments,
+reactions, moderation and spam checks, a card in feeds with the triggers that
+keep it current, a part of a member's export, both catalogs and tests of the
+refused paths. It prints the rest: the crates the workspace still lacks, the
+registration, and the list's budget and items for the site's guardrails. It
+is a start to change: a kind that needs no code of its own can be a runtime
+type instead, made in Studio without a build.
+
 **These need the release after 0.6.** `v0.6.0` has the commands `serve`,
 `worker`, `migrate`, `openapi` and `admin`, and no Cargo features on
 `una-server`, `ModuleSet`, `una_kernel::http::Ext`, `Registrar::requires` or

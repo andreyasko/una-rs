@@ -1,0 +1,38 @@
+//! `__MODULE__.json` in a member's export: the whole text of what their
+//! profiles wrote (`content.json` has the start of it).
+
+use futures::future::BoxFuture;
+use una_core::Result;
+use una_identity::export::{ExportPart, ExportScope, ExportSource};
+use una_kernel::AppState;
+
+pub(crate) struct ItemsExport;
+
+impl ExportSource for ItemsExport {
+    fn name(&self) -> &'static str {
+        "__MODULE__"
+    }
+
+    fn export<'a>(
+        &'a self,
+        state: &'a AppState,
+        scope: &'a ExportScope,
+    ) -> BoxFuture<'a, Result<ExportPart>> {
+        Box::pin(async move {
+            let items = sqlx::query_scalar!(
+                r#"SELECT coalesce(jsonb_agg(jsonb_build_object(
+                       'id', i.id::text, 'title', i.title, 'text_html', i.text_html
+                   ) ORDER BY i.id), '[]') AS "rows!"
+                   FROM __MODULE___items i JOIN content c ON c.id = i.id
+                   WHERE c.author_id = ANY($1)"#,
+                &scope.profile_ids(),
+            )
+            .fetch_one(state.db().rw())
+            .await?;
+            Ok(ExportPart {
+                data: serde_json::json!({ "items": items }),
+                ..ExportPart::default()
+            })
+        })
+    }
+}

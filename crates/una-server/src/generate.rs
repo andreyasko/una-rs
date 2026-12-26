@@ -153,7 +153,13 @@ fn make_migration(
         (dir, version)
     } else {
         let dir = workspace.module(module)?.join("migrations");
-        (dir, site_version(&site_versions(workspace)?, now))
+        (
+            dir,
+            site_version(
+                &site_versions(&workspace.root.join(workspace.modules))?,
+                now,
+            ),
+        )
     };
     let text = match index {
         Some(on) => index_sql(&format!("{module}_{what}_idx"), on)?,
@@ -250,11 +256,18 @@ fn names(dir: &Path) -> anyhow::Result<Vec<String>> {
         .collect()
 }
 
+/// The version of the next migration of a site with its modules in `modules`.
+pub(crate) fn next_version(modules: &Path) -> anyhow::Result<u64> {
+    Ok(site_version(
+        &site_versions(modules)?,
+        Utc::now().naive_utc(),
+    ))
+}
+
 /// The versions of every module of a site.
-fn site_versions(workspace: Workspace<'_>) -> anyhow::Result<BTreeSet<u64>> {
-    let modules = workspace.root.join(workspace.modules);
+fn site_versions(modules: &Path) -> anyhow::Result<BTreeSet<u64>> {
     let mut taken = BTreeSet::new();
-    for entry in fs::read_dir(&modules).with_context(|| format!("reading {}", modules.display()))? {
+    for entry in fs::read_dir(modules).with_context(|| format!("reading {}", modules.display()))? {
         taken.extend(versions(&entry?.path().join("migrations"))?);
     }
     Ok(taken)
@@ -272,16 +285,17 @@ const IMPORTED: &[&str] = &[
 /// The crates the templates use.
 const USED: &[&str] = &["anyhow", "serde", "una-core", "una-kernel"];
 
+/// The key a line of a manifest sets: `serde` in `serde.workspace = true`.
+pub(crate) fn key_of(line: &str) -> Option<&str> {
+    line.split([' ', '.', '=']).next()
+}
+
 /// Says which crates the module made of `src` still has to depend on.
 fn print_missing_crates(src: &Path) -> anyhow::Result<()> {
     let manifest = src.join("../Cargo.toml");
     let text =
         fs::read_to_string(&manifest).with_context(|| format!("reading {}", manifest.display()))?;
-    let has = |name: &&&str| {
-        text.lines()
-            .filter_map(|line| line.split([' ', '.', '=']).next())
-            .any(|key| key == **name)
-    };
+    let has = |name: &&&str| text.lines().any(|line| key_of(line) == Some(**name));
     let missing: Vec<_> = USED.iter().filter(|name| !has(name)).copied().collect();
     if !missing.is_empty() {
         println!(
@@ -314,7 +328,7 @@ fn make_part(
 }
 
 /// A file's, and with it a Rust module's, name.
-fn validate_name(name: &str) -> anyhow::Result<()> {
+pub(crate) fn validate_name(name: &str) -> anyhow::Result<()> {
     validate_module_name(name).map_err(|_| {
         anyhow::anyhow!(
             "invalid name `{name}`: use 2 to 32 lowercase ASCII letters, digits and single underscores starting with a letter, and no Rust keyword"

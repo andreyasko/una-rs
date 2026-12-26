@@ -17,6 +17,7 @@ mod dev_cmd;
 mod dev_watch;
 mod docs_cmd;
 mod generate;
+mod generate_kind;
 mod jobs;
 mod listen;
 mod modules;
@@ -384,7 +385,7 @@ pub async fn main<C: Commands>(site: Site<C>) -> anyhow::Result<()> {
         }
         Command::Dev(args) => dev_cmd::run(&modules, cli.config, args).await,
         Command::New(cmd) => scaffold::run_new(cmd),
-        Command::Make(cmd) => scaffold::run_make(cmd),
+        Command::Make(cmd) => scaffold::run_make(&modules, cmd),
         Command::Skills(cmd) => skills_cmd::run(cmd),
         Command::Docs { topic } => docs_cmd::run(topic.as_deref()),
         Command::Admin(command) => run_admin(cli.config.as_deref(), &modules, command).await,
@@ -1110,10 +1111,13 @@ async fn unlink_provider(
     Ok(())
 }
 
+/// The API document of a server that runs `modules`.
+fn openapi(modules: &[Arc<dyn Module>]) -> anyhow::Result<impl serde::Serialize + use<>> {
+    Ok(una_api::openapi(Registry::build(modules)?))
+}
+
 fn write_openapi(modules: &[Arc<dyn Module>], out: &std::path::Path) -> anyhow::Result<()> {
-    let registry = Registry::build(modules)?;
-    let doc = una_api::openapi(registry);
-    let mut json = serde_json::to_string_pretty(&doc)?;
+    let mut json = serde_json::to_string_pretty(&openapi(modules)?)?;
     json.push('\n');
     std::fs::write(out, json).with_context(|| format!("writing {}", out.display()))?;
     println!("wrote {}", out.display());
@@ -1238,6 +1242,7 @@ mod tests {
             &["migration", "notes", "titles", "--index", "notes (title)"],
             &["job", "notes", "send_reminder"],
             &["event", "notes", "item_shared"],
+            &["kind", "recipes", "recipe"],
         ] {
             let line = ["una", "make"].iter().chain(made);
             assert!(Cli::<NoCommands>::try_parse_from(line).is_ok(), "{made:?}");

@@ -6,13 +6,18 @@
 //! migrations, typed config, OpenAPI annotations, and `una_testkit` guardrails).
 
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
 
 use anyhow::{Context as _, bail};
 use chrono::{Timelike as _, Utc};
 use clap::Subcommand;
 
-use crate::generate;
+use una_kernel::Module;
+
+use crate::{generate, generate_kind};
 
 const DEFAULT_GIT_URL: &str = "https://github.com/andreyasko/una-rs.git";
 
@@ -60,6 +65,9 @@ pub(crate) enum MakeCommand {
     Job(generate::Part),
     /// Add a domain event to a module.
     Event(generate::Part),
+    /// Add a module with a content kind: items with an audience, comments,
+    /// reactions, moderation and a card in feeds.
+    Kind(generate_kind::Kind),
 }
 
 pub(crate) fn run_new(cmd: NewCommand) -> anyhow::Result<()> {
@@ -82,7 +90,7 @@ pub(crate) fn run_new(cmd: NewCommand) -> anyhow::Result<()> {
     }
 }
 
-pub(crate) fn run_make(cmd: MakeCommand) -> anyhow::Result<()> {
+pub(crate) fn run_make(modules: &[Arc<dyn Module>], cmd: MakeCommand) -> anyhow::Result<()> {
     match cmd {
         MakeCommand::Module { name, dir, force } => {
             let created = scaffold_module(&name, &dir, force)?;
@@ -102,6 +110,7 @@ pub(crate) fn run_make(cmd: MakeCommand) -> anyhow::Result<()> {
         MakeCommand::Migration(args) => generate::migration(&args),
         MakeCommand::Job(args) => generate::job(&args),
         MakeCommand::Event(args) => generate::event(&args),
+        MakeCommand::Kind(args) => generate_kind::run(modules, &args),
     }
 }
 
@@ -188,7 +197,7 @@ pub(crate) fn migration_timestamp() -> String {
     )
 }
 
-fn ensure_writable_dir(dir: &Path, force: bool) -> anyhow::Result<()> {
+pub(crate) fn ensure_writable_dir(dir: &Path, force: bool) -> anyhow::Result<()> {
     if dir.exists() {
         let non_empty = fs::read_dir(dir)
             .with_context(|| format!("reading {}", dir.display()))?
@@ -208,7 +217,30 @@ pub(crate) fn write_file(path: &Path, content: &str) -> anyhow::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     }
-    fs::write(path, content).with_context(|| format!("writing {}", path.display()))
+    let rust = path.extension().is_some_and(|e| e == "rs");
+    let formatted = rust.then(|| rustfmt(content)).flatten();
+    fs::write(path, formatted.as_deref().unwrap_or(content))
+        .with_context(|| format!("writing {}", path.display()))
+}
+
+/// `source` as `cargo fmt` leaves it: how a template's lines break and sort
+/// depends on the names put in it. `None` where there is no rustfmt.
+fn rustfmt(source: &str) -> Option<String> {
+    let mut child = Command::new("rustfmt")
+        .args(["--edition", "2024"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut input = child.stdin.take()?;
+    let source = source.to_owned();
+    // On its own, so that a full pipe on either side holds up neither.
+    let writer = std::thread::spawn(move || input.write_all(source.as_bytes()));
+    let output = child.wait_with_output().ok()?;
+    writer.join().ok()?.ok()?;
+    let formatted = String::from_utf8(output.stdout).ok()?;
+    (output.status.success() && !formatted.is_empty()).then_some(formatted)
 }
 
 #[cfg(unix)]
@@ -320,7 +352,7 @@ fn write_site_root_files(
     mark_executable(&prepare)?;
     write_file(
         &dir.join("README.md"),
-        "# UNA Site\n\nGenerated with `una new site`.\n\n- Run locally, built and restarted as you edit: `cargo run -p site -- dev`\n- Inspect routes: `cargo run -p site -- routes`\n- Add a module: `cargo run -p site -- make module <name>`, and to one `make migration`, `make job` or `make event`\n- Run guardrails: `cargo test -p site --test guardrails`\n- Read una-rs's guides offline: `cargo run -p site -- docs`\n- After moving the una-rs tag, refresh the agent skills and rules: `cargo run -p site -- skills sync`\n",
+        "# UNA Site\n\nGenerated with `una new site`.\n\n- Run locally, built and restarted as you edit: `cargo run -p site -- dev`\n- Inspect routes: `cargo run -p site -- routes`\n- Add a module: `cargo run -p site -- make module <name>`, and to one `make migration`, `make job` or `make event`\n- Add a kind of content: `cargo run -p site -- make kind <module> <kind>`, for example `recipes recipe`\n- Run guardrails: `cargo test -p site --test guardrails`\n- Read una-rs's guides offline: `cargo run -p site -- docs`\n- After moving the una-rs tag, refresh the agent skills and rules: `cargo run -p site -- skills sync`\n",
     )
 }
 
@@ -465,10 +497,21 @@ fn problem_codes_are_listed() {{
 }}
 
 #[sqlx::test(migrator = "MIGRATOR")]
-async fn list_routes_cost_a_fixed_number_of_queries(pool: PgPool) {{
+async fn list_routes_cost_a_fixed_number_of_queries_with_caches(pool: PgPool) {{
     let app = TestApp::with_modules(&pool, site::modules(), |_| {{}}).await;
     seed(&app).await;
     guardrails::budgets_hold(&app, &budgets(), true).await;
+}}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn list_routes_cost_a_fixed_number_of_queries_without_caches(pool: PgPool) {{
+    let app = TestApp::with_modules(&pool, site::modules(), |config| {{
+        config.cache.sessions_seconds = 0;
+        config.cache.items_seconds = 0;
+    }})
+    .await;
+    seed(&app).await;
+    guardrails::budgets_hold(&app, &budgets(), false).await;
 }}
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -476,9 +519,24 @@ async fn documented_security_matches_what_routes_require(pool: PgPool) {{
     let app = TestApp::with_modules(&pool, site::modules(), |_| {{}}).await;
     checks().documented_security_holds(&app).await;
 }}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn kept_cards_have_the_triggers_that_keep_them_current(pool: PgPool) {{
+    let app = TestApp::with_modules(&pool, site::modules(), |_| {{}}).await;
+    guardrails::kept_cards_have_triggers(&app).await;
+}}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn foreign_keys_to_deleted_rows_are_indexed(pool: PgPool) {{
+    guardrails::foreign_keys_are_indexed(&pool, &[]).await;
+}}
 "#
     )
 }
+
+/// Without it, stable Rust leaves a new migration out of the binary.
+pub(crate) const MODULE_BUILD_RS: &str =
+    "fn main() {\n    println!(\"cargo:rerun-if-changed=migrations\");\n}\n";
 
 pub(crate) fn scaffold_module(
     name: &str,
@@ -491,10 +549,7 @@ pub(crate) fn scaffold_module(
     let pascal = to_pascal_case(name);
     let ts = migration_timestamp();
     write_file(&root.join("Cargo.toml"), &module_cargo_toml(name))?;
-    write_file(
-        &root.join("build.rs"),
-        "fn main() {\n    println!(\"cargo:rerun-if-changed=migrations\");\n}\n",
-    )?;
+    write_file(&root.join("build.rs"), MODULE_BUILD_RS)?;
     write_file(
         &root.join(format!("migrations/{ts}_{name}_items.sql")),
         &module_migration_sql(name),

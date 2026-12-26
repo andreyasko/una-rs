@@ -138,6 +138,11 @@ before, and by reading the commits between them.
   result is recorded; deciding again meanwhile is `409 approval_not_pending`.
 - New: `AgentApprovalInfo.run_error`, why the run an approval belongs to
   failed or was stopped, `null` when it didn't.
+- Fixed: a photo whose EXIF says it is to be turned, as most phones' portrait
+  photos do, has upright copies (`Media.variants`, `getImage` with a `size`,
+  a link preview's picture), and `Media.width` and `height` are the upright
+  picture's. They were stored on their side. `Media.url` is still the file as
+  it was uploaded, EXIF included. Pictures already stored are not changed.
 - Fixed: `listDiscussions` left out discussions pinned past the site's
   `max_pinned`. They keep their own place in the list now, and only those put
   first are left out further down.

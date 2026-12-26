@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use anyhow::Context;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use image::{DynamicImage, ImageFormat, ImageReader, Limits};
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 use object_store::ObjectStoreExt;
 use object_store::path::Path as StorePath;
 use serde::{Deserialize, Serialize};
@@ -142,19 +143,30 @@ fn render(original: &[u8]) -> anyhow::Result<(u32, u32, Rendered)> {
     Ok((width, height, out))
 }
 
-/// Decodes any supported image with dimension and memory limits.
+/// Decodes any supported image with dimension and memory limits, and turns it
+/// upright: cameras store a photo as the sensor saw it and say in its EXIF how
+/// to turn it, which re-encoding drops. An orientation that can't be read
+/// turns nothing. A quarter turn holds a second copy of the pixels for a
+/// moment, which `max_bytes` doesn't count.
 fn decode(original: &[u8], max_bytes: u64) -> anyhow::Result<DynamicImage> {
     let mut reader = ImageReader::new(Cursor::new(original)).with_guessed_format()?;
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_DIMENSION);
     limits.max_image_height = Some(MAX_DIMENSION);
     limits.max_alloc = Some(max_bytes);
-    reader.limits(limits);
-    Ok(reader.decode()?)
+    reader.limits(limits.clone());
+    let mut decoder = reader.into_decoder()?;
+    // `ImageReader::decode` checks this, and `into_decoder` doesn't.
+    limits.reserve(decoder.total_bytes())?;
+    decoder.set_limits(limits)?;
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut image = DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation);
+    Ok(image)
 }
 
-/// An image re-encoded to fit `edge` (never upscaled), without metadata:
-/// the bytes, their type, width and height. One that takes more than
+/// An image re-encoded to fit `edge` (never upscaled), upright and without
+/// metadata: the bytes, their type, width and height. One that takes more than
 /// `max_decode_bytes` to decode is refused. CPU-bound; call it from a
 /// blocking task.
 pub fn thumbnail(
@@ -267,7 +279,149 @@ pub(crate) async fn remove(storage: &Storage, key: &str) -> object_store::Result
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use image::{Rgb, RgbImage};
+
     use super::*;
+
+    const RED: [u8; 3] = [255, 0, 0];
+    const GREEN: [u8; 3] = [0, 255, 0];
+    const BLUE: [u8; 3] = [0, 0, 255];
+    const YELLOW: [u8; 3] = [255, 255, 0];
+
+    /// 800 by 400, a colour in each quarter: red and green above blue and
+    /// yellow.
+    fn quarters() -> DynamicImage {
+        RgbImage::from_fn(800, 400, |x, y| {
+            Rgb(match (x < 400, y < 200) {
+                (true, true) => RED,
+                (false, true) => GREEN,
+                (true, false) => BLUE,
+                (false, false) => YELLOW,
+            })
+        })
+        .into()
+    }
+
+    /// The image as a camera held another way stores it: a JPEG whose EXIF
+    /// holds this orientation and nothing else.
+    fn jpeg(image: &DynamicImage, orientation: u8) -> Vec<u8> {
+        let mut exif = b"Exif\0\0MM\0\x2a\0\0\0\x08\0\x01".to_vec();
+        exif.extend([0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0]);
+        exif.extend([0; 4]);
+        with_exif(image, &exif)
+    }
+
+    /// The image as a JPEG with these bytes as its APP1 segment.
+    fn with_exif(image: &DynamicImage, exif: &[u8]) -> Vec<u8> {
+        let mut plain = Vec::new();
+        image
+            .write_to(&mut Cursor::new(&mut plain), ImageFormat::Jpeg)
+            .unwrap();
+        let length = u16::try_from(exif.len() + 2).unwrap();
+        let mut bytes = plain[..2].to_vec();
+        bytes.extend([0xff, 0xe1]);
+        bytes.extend(length.to_be_bytes());
+        bytes.extend(exif);
+        bytes.extend(&plain[2..]);
+        bytes
+    }
+
+    /// The colours in the middle of a picture's quarters, in reading order.
+    fn shown(bytes: &[u8]) -> [[u8; 3]; 4] {
+        let image = image::load_from_memory(bytes).unwrap().to_rgb8();
+        let (w, h) = image.dimensions();
+        [(1, 1), (3, 1), (1, 3), (3, 3)].map(|(x, y)| {
+            image
+                .get_pixel(w * x / 4, h * y / 4)
+                .0
+                .map(|c| if c > 127 { 255 } else { 0 })
+        })
+    }
+
+    #[test]
+    fn a_photo_is_turned_as_its_orientation_says() {
+        // What each value means is EXIF's: 6 has the stored top at the right.
+        for (orientation, turned, expected) in [
+            (1, false, [RED, GREEN, BLUE, YELLOW]),
+            (2, false, [GREEN, RED, YELLOW, BLUE]),
+            (3, false, [YELLOW, BLUE, GREEN, RED]),
+            (4, false, [BLUE, YELLOW, RED, GREEN]),
+            (5, true, [RED, BLUE, GREEN, YELLOW]),
+            (6, true, [BLUE, RED, YELLOW, GREEN]),
+            (7, true, [YELLOW, GREEN, BLUE, RED]),
+            (8, true, [GREEN, YELLOW, RED, BLUE]),
+        ] {
+            let photo = jpeg(&quarters(), orientation);
+            let mut decoder = ImageReader::new(Cursor::new(&photo))
+                .with_guessed_format()
+                .unwrap()
+                .into_decoder()
+                .unwrap();
+            assert_eq!(
+                decoder.orientation().unwrap(),
+                Orientation::from_exif(orientation).unwrap()
+            );
+            let size = |long: u32| {
+                if turned {
+                    (long / 2, long)
+                } else {
+                    (long, long / 2)
+                }
+            };
+
+            let (width, height, variants) = render(&photo).unwrap();
+            assert_eq!((width, height), size(800), "orientation {orientation}");
+            let sizes: Vec<_> = variants.iter().map(|v| (v.0.as_str(), v.3, v.4)).collect();
+            let (thumb, medium) = (size(320), size(800));
+            assert_eq!(
+                sizes,
+                [("thumb", thumb.0, thumb.1), ("medium", medium.0, medium.1)],
+                "orientation {orientation}"
+            );
+            for (name, bytes, ..) in &variants {
+                assert_eq!(shown(bytes), expected, "{name}, orientation {orientation}");
+            }
+
+            let (bytes, _, width, height) = thumbnail(&photo, 200, MAX_DECODE_BYTES).unwrap();
+            assert_eq!((width, height), size(200), "orientation {orientation}");
+            assert_eq!(shown(&bytes), expected, "orientation {orientation}");
+        }
+    }
+
+    #[test]
+    fn a_picture_without_a_readable_orientation_stays_as_it_is() {
+        let mut png = Vec::new();
+        quarters()
+            .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+            .unwrap();
+        for (what, bytes) in [
+            ("a PNG", png),
+            ("orientation 0", jpeg(&quarters(), 0)),
+            ("orientation 9", jpeg(&quarters(), 9)),
+            (
+                "EXIF cut short",
+                with_exif(&quarters(), b"Exif\0\0MM\0\x2a\0"),
+            ),
+        ] {
+            let (bytes, _, width, height) = thumbnail(&bytes, 200, MAX_DECODE_BYTES).unwrap();
+            assert_eq!((width, height), (200, 100), "{what}");
+            assert_eq!(shown(&bytes), [RED, GREEN, BLUE, YELLOW], "{what}");
+        }
+    }
+
+    #[test]
+    fn a_photo_is_decoded_within_the_limits_however_it_is_turned() {
+        let photo = quarters();
+        let decoded = photo.as_bytes().len() as u64;
+        let wide = DynamicImage::new_rgb8(MAX_DIMENSION + 1, 1);
+        for orientation in [1, 6] {
+            let bytes = jpeg(&photo, orientation);
+            assert!(thumbnail(&bytes, 320, decoded - 1).is_err());
+            // Turning takes a second copy, which isn't counted.
+            assert!(thumbnail(&bytes, 320, decoded).is_ok());
+            assert!(thumbnail(&jpeg(&wide, orientation), 320, MAX_DECODE_BYTES).is_err());
+        }
+    }
 
     #[test]
     fn a_thumbnail_is_decoded_within_the_limit_given() {

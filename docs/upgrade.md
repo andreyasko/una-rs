@@ -582,3 +582,9 @@ code `moved`; a draft revision that turns one on has to be made again, and
 rolling back an older revision leaves them out. `GET /configuration/client`
 still has both, and they now say what holds: whether an account needs an
 invitation, and whether the agents module is on and agents aren't stopped.
+
+## From 0.6: photos are turned upright
+
+Most phones store a portrait photo on its side and say in its EXIF how to turn it. The resized copies were made without reading that, so such a photo showed sideways. From this release the copies of a new upload, and the pictures of new link previews, are upright, and the upload's `width` and `height` are those of the upright picture. Originals are kept and served as they were uploaded, EXIF included.
+
+**Pictures already stored are not changed.** One that shows sideways is put right by uploading it again. No migration and no setting belongs to this.

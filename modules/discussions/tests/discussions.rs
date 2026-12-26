@@ -1803,3 +1803,46 @@ async fn an_edit_keeps_a_discussion_where_it_was_moved_meanwhile(pool: PgPool) {
         assert_eq!(placed(&pool, &id).await, after);
     }
 }
+
+/// A category deleted while one of its discussions is edited: each takes the
+/// discussion's shared row before its own, so both go through.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_and_the_delete_of_its_category_both_go_through(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let boss = owner(&app).await;
+    let old = category(&app, &boss, "old", json!({})).await;
+    let limited = category(&app, &boss, "limited", json!({ "visible_to": ["admin"] })).await;
+    let mut plan = simple("Plan");
+    plan["category_id"] = json!(old);
+    let id = start(&app, &ana, plan).await;
+
+    // Held for a moment, as a reply holds it: whatever either takes before
+    // the discussion's own row, it has taken when that is let go.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM discussions WHERE id = $1 FOR UPDATE")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let delete = format!("/api/v1/admin/discussions/categories/{old}?move_to={limited}");
+    let path = format!("/api/v1/discussions/{id}");
+    let edit = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        let edit = app.patch(&path, &ana.auth, json!({ "title": "Again" }));
+        futures::join!(edit, release).0
+    };
+    let (deleted, edited) = futures::join!(app.delete(&delete, &boss.auth), edit);
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    edited.assert_ok();
+    let after = (
+        "Again".into(),
+        Some("limited".into()),
+        Some(vec!["admin".into()]),
+    );
+    assert_eq!(placed(&pool, &id).await, after);
+}

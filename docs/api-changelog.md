@@ -64,6 +64,8 @@ before, and by reading the commits between them.
   the item was in, at the moment it is moved to another leave it where it was
   moved; they moved it back, a discussion without the limit of the category it
   was taken out of. One whose category is deleted meanwhile is no longer `500`.
+- Fixed: `deleteDiscussionCategory` with `move_to` at the moment one of its
+  discussions is edited or deleted waits for it; either could be `500`.
 - Fixed: `updateAlbum` at the moment the album is deleted or taken down
   waits for it, and is `404` for one deleted; either could be `500`.
 - Fixed: `deletePhoto`, `updatePhoto`, `deleteVideo`, `updateVideo`,

@@ -489,6 +489,14 @@ async fn delete_category(
             );
         }
         Some(target) => {
+            // Their shared rows before their own, as an edit takes them.
+            sqlx::query_scalar!(
+                "SELECT c.id FROM content c JOIN discussions d ON d.id = c.id
+                 WHERE d.category_id = $1 ORDER BY c.id FOR NO KEY UPDATE OF c",
+                id.get()
+            )
+            .fetch_all(&mut *tx)
+            .await?;
             sqlx::query!(
                 "UPDATE discussions SET category_id = $2 WHERE category_id = $1",
                 id.get(),

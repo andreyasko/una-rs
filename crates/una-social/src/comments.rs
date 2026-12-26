@@ -683,14 +683,17 @@ pub(crate) async fn mark_deleted(
 
 /// Locks comment `id`, which a reply being written takes too, and the
 /// placeholders above it that may go with it: before the item's counters,
-/// as a reply does, or the two would wait for each other. Answers whether
-/// the comment is there and isn't a placeholder.
+/// as a reply does, or the two would wait for each other. Then their shared
+/// rows, in the order of their ids as every change to many takes them (a
+/// group being closed). Answers whether the comment is there and isn't a
+/// placeholder.
 ///
 /// `NO KEY`, as another comment's delete may point its item at this one (a
 /// discussion's last reply), and that key's check would wait for more.
 pub(crate) async fn lock_up(conn: &mut sqlx::PgConnection, id: Id) -> Result<bool> {
     let mut next = Some(id);
     let mut whole = false;
+    let mut going = Vec::new();
     while let Some(at) = next {
         let row = sqlx::query!(
             r#"SELECT parent_id AS "parent_id: Id", erased_at IS NOT NULL AS "erased!"
@@ -706,8 +709,13 @@ pub(crate) async fn lock_up(conn: &mut sqlx::PgConnection, id: Id) -> Result<boo
             whole = !row.erased;
         }
         // Nothing above a comment that stays goes.
-        next = row.parent_id.filter(|_| at == id || row.erased);
+        if at != id && !row.erased {
+            break;
+        }
+        going.push(at.get());
+        next = row.parent_id;
     }
+    una_content::hold_all(conn, &going).await?;
     Ok(whole)
 }
 

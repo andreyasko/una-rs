@@ -411,10 +411,13 @@ impl Validate for GroupChanges {
 /// Holds the items of `group` that its members alone are to see, before the
 /// group's own row, as an edit of one of them takes the two
 /// (`groups_content_audience`). In the order every change to many takes
-/// them: an album before what is in it, and then by id.
+/// them: an album before what is in it, and then by id. Not the deleted ones,
+/// which nobody is shown and nothing brings back: a reply's row goes with the
+/// comment above it, in that one's turn.
 async fn hold_open_items(conn: &mut sqlx::PgConnection, group: Id) -> Result<()> {
     sqlx::query_scalar!(
-        "SELECT id FROM content WHERE context_id = $1 AND audience NOT IN ('context', 'selected')
+        "SELECT id FROM content
+         WHERE context_id = $1 AND audience NOT IN ('context', 'selected') AND state <> 'deleted'
          ORDER BY kind <> 'album', id FOR NO KEY UPDATE",
         group.get()
     )
@@ -500,9 +503,13 @@ async fn update_group(
     .await?;
     if visibility != Visibility::Public {
         // Picked members stay picked: that is narrower than all of them.
-        sqlx::query!("UPDATE content SET audience = 'context' WHERE context_id = $1 AND audience NOT IN ('context', 'selected')", id.get())
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query!(
+            "UPDATE content SET audience = 'context'
+             WHERE context_id = $1 AND audience NOT IN ('context', 'selected') AND state <> 'deleted'",
+            id.get(),
+        )
+        .execute(&mut *tx)
+        .await?;
     }
     let row = load_group(&mut tx, id)
         .await?

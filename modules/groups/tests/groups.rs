@@ -2194,3 +2194,89 @@ async fn a_group_closed_while_an_item_of_it_is_edited(pool: PgPool) {
     assert_eq!(after.assert_ok()["title"], "Again");
     assert_eq!(after.body["audience"], "context");
 }
+
+async fn comment(app: &TestApp, who: &Member, on: &str, parent: Option<&str>) -> String {
+    let path = format!("/api/v1/content/{on}/comments");
+    let body = json!({ "body": "hi", "parent_id": parent });
+    let reply = app.post(&path, &who.auth, body).await;
+    reply.assert_status(StatusCode::CREATED);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+async fn delete_comment(app: &TestApp, who: &Member, id: &str) {
+    let path = format!("/api/v1/comments/{id}");
+    let gone = app.delete(&path, &who.auth).await;
+    gone.assert_status(StatusCode::NO_CONTENT);
+}
+
+/// Closes `club` while `reply`, the last under a deleted comment on `post`,
+/// is being deleted: held up at the post's counters, as by another comment,
+/// until the group's change waits too.
+async fn close_while_deleting(app: &TestApp, ana: &Member, club: &str, post: &str, reply: &str) {
+    let pool = app.state().db().rw();
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE")
+        .bind(post.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let path = format!("/api/v1/groups/{club}");
+    let closed = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        let close = app.patch(&path, &ana.auth, json!({ "visibility": "closed" }));
+        futures::join!(close, release).0
+    };
+    let ((), closed) = futures::join!(delete_comment(app, ana, reply), closed);
+    closed.assert_ok();
+    let left: (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE kind = 'comment'), count(*) FILTER (WHERE audience <> 'context')
+         FROM content",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(left, (0, 0), "the comments are gone, the post is members'");
+}
+
+/// A group made closed while the last reply under a deleted comment is
+/// deleted, which takes that comment along: both take the two in the order
+/// of their ids.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_closed_while_a_thread_in_it_goes(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let posted = post(&app, &ana, &club, "Hello").await;
+    let on = posted.body["id"].as_str().unwrap();
+    let top = comment(&app, &ana, on, None).await;
+    let reply = comment(&app, &ana, on, Some(&top)).await;
+    delete_comment(&app, &ana, &top).await;
+    close_while_deleting(&app, &ana, &club, on, &reply).await;
+}
+
+/// The same with a reply deleted before, whose row goes with the comment
+/// above it, in a group closed once already: that comment is its members'
+/// since then, so the group's change doesn't wait for it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_closed_again_while_a_thread_in_it_goes(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let posted = post(&app, &ana, &club, "Hello").await;
+    let on = posted.body["id"].as_str().unwrap();
+    let top = comment(&app, &ana, on, None).await;
+    for visibility in ["closed", "public"] {
+        let path = format!("/api/v1/groups/{club}");
+        let change = json!({ "visibility": visibility });
+        app.patch(&path, &ana.auth, change).await.assert_ok();
+    }
+    let before = comment(&app, &ana, on, Some(&top)).await;
+    let reply = comment(&app, &ana, on, Some(&top)).await;
+    delete_comment(&app, &ana, &before).await;
+    delete_comment(&app, &ana, &top).await;
+    close_while_deleting(&app, &ana, &club, on, &reply).await;
+}

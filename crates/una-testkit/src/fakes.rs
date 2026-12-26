@@ -234,7 +234,7 @@ impl Answer {
         self
     }
 
-    async fn send(self) -> Response {
+    async fn delivered(self) -> Response {
         tokio::time::sleep(self.delay).await;
         if let Some(let_go) = self.held {
             let_go.notified().await;
@@ -492,7 +492,7 @@ async fn respond(State(kept): State<Kept>, request: Request) -> Response {
         }
     };
     match answer {
-        Ok(answer) => answer.send().await,
+        Ok(answer) => answer.delivered().await,
         Err(fault) => {
             kept.lock().faults.push(fault.clone());
             (StatusCode::NOT_IMPLEMENTED, fault).into_response()

@@ -473,6 +473,16 @@ jobs:
           env -u SQLX_OFFLINE cargo clippy --workspace --all-targets -- -D warnings
           # A generated kind keeps the shared rules and the guardrails.
           env -u SQLX_OFFLINE cargo test -p recipes -p site
+          # A site made without a module lints as it is, and takes a kind first.
+          cd "$GITHUB_WORKSPACE/examples/site"
+          cargo run --quiet --locked -p site -- new site "$RUNNER_TEMP/plain" --una-path "$GITHUB_WORKSPACE"
+          cp Cargo.lock "$RUNNER_TEMP/plain/"
+          cd "$RUNNER_TEMP/plain"
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo run --quiet -p site -- make kind recipes recipe > "$RUNNER_TEMP/kind.txt"
+          python3 "$GITHUB_WORKSPACE/scripts/follow-make-kind.py" "$RUNNER_TEMP/kind.txt"
+          cp -R "$RUNNER_TEMP/new-site/.sqlx" .
+          cargo clippy --workspace --all-targets -- -D warnings
 
   # Build and conformance-test the WASM sync core ONCE; upload sync.js +
   # sync_bg.wasm so web-app injects them without installing Rust/clang/binaryen.

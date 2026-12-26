@@ -264,9 +264,12 @@ pub(crate) fn next_version(modules: &Path) -> anyhow::Result<u64> {
     ))
 }
 
-/// The versions of every module of a site.
+/// The versions of every module of a site, which may have none yet.
 fn site_versions(modules: &Path) -> anyhow::Result<BTreeSet<u64>> {
     let mut taken = BTreeSet::new();
+    if !modules.exists() {
+        return Ok(taken);
+    }
     for entry in fs::read_dir(modules).with_context(|| format!("reading {}", modules.display()))? {
         taken.extend(versions(&entry?.path().join("migrations"))?);
     }
@@ -286,7 +289,7 @@ const IMPORTED: &[&str] = &[
 const USED: &[&str] = &["anyhow", "serde", "una-core", "una-kernel"];
 
 /// The key a line of a manifest sets: `serde` in `serde.workspace = true`.
-pub(crate) fn key_of(line: &str) -> Option<&str> {
+fn key_of(line: &str) -> Option<&str> {
     line.split([' ', '.', '=']).next()
 }
 
@@ -328,7 +331,7 @@ fn make_part(
 }
 
 /// A file's, and with it a Rust module's, name.
-pub(crate) fn validate_name(name: &str) -> anyhow::Result<()> {
+fn validate_name(name: &str) -> anyhow::Result<()> {
     validate_module_name(name).map_err(|_| {
         anyhow::anyhow!(
             "invalid name `{name}`: use 2 to 32 lowercase ASCII letters, digits and single underscores starting with a letter, and no Rust keyword"

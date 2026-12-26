@@ -3,6 +3,7 @@
 //! kind shares, a setting, a part of a member's export, both catalogs and
 //! tests, and what to add by hand to have it used.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,11 +11,12 @@ use std::sync::Arc;
 use anyhow::{Context as _, bail};
 use clap::Args;
 use serde_json::Value;
-use una_kernel::Module;
+use toml::Table;
+use una_kernel::{Module, Registry};
 
 use crate::generate;
 use crate::scaffold::{
-    MODULE_BUILD_RS, ensure_writable_dir, to_pascal_case, validate_module_name, write_file,
+    MODULE_BUILD_RS, to_pascal_case, validate_crate_name, validate_module_name, write_file,
 };
 
 #[derive(Args)]
@@ -23,10 +25,14 @@ pub(crate) struct Kind {
     module: String,
     /// The kind, named for one (e.g. `recipe`).
     kind: String,
-    /// Parent directory of the site's modules.
-    #[arg(long, default_value = "modules")]
-    dir: PathBuf,
 }
+
+/// Where a site keeps its modules, which its scripts and guardrails read.
+const MODULES: &str = "modules";
+
+/// A kind's longest name: the guardrails' items are written by a member
+/// whose handle, of at most 30 characters, is `ana_` and the kind.
+const MAX_KIND: usize = 26;
 
 /// The platform's crates a kind's module uses.
 const CRATES: &[&str] = &[
@@ -40,40 +46,13 @@ const CRATES: &[&str] = &[
     "una-testkit",
 ];
 
-/// What the templates bring into scope or declare: a kind of one of these
-/// names wouldn't compile.
-const USED: &[&str] = &[
-    "Acl",
-    "Arc",
-    "Audience",
-    "Card",
-    "Cards",
-    "CheckedNew",
-    "Error",
-    "Ext",
-    "Id",
-    "Json",
-    "Module",
-    "Option",
-    "Page",
-    "Path",
-    "Problem",
-    "Query",
-    "Quota",
-    "Registrar",
-    "Result",
-    "Row",
-    "Selected",
-    "Some",
-    "State",
-    "String",
-    "Subject",
-    "Valid",
-    "Validate",
-    "Vec",
-    "Viewer",
-    "Written",
-];
+const API: &str = include_str!("templates/kind_api.rs.tmpl");
+const BUDGET: &str = include_str!("templates/kind_budget.rs.tmpl");
+const EN: &str = include_str!("templates/kind_en.json.tmpl");
+const EXPORT: &str = include_str!("templates/kind_export.rs.tmpl");
+const LIB: &str = include_str!("templates/kind_lib.rs.tmpl");
+const TEST: &str = include_str!("templates/kind_test.rs.tmpl");
+const VIEW: &str = include_str!("templates/kind_view.rs.tmpl");
 
 pub(crate) fn run(modules: &[Arc<dyn Module>], args: &Kind) -> anyhow::Result<()> {
     if Path::new("crates/una-kernel/Cargo.toml").is_file() {
@@ -81,44 +60,166 @@ pub(crate) fn run(modules: &[Arc<dyn Module>], args: &Kind) -> anyhow::Result<()
             "a kind of una-rs's own shares its `migrations/` and budgets: start from modules/posts"
         );
     }
-    let document = serde_json::to_value(crate::openapi(modules)?)?;
-    check_free(&document, &args.module, &args.kind)?;
-    let root = write(&args.module, &args.kind, &args.dir)?;
+    let (module, kind) = (&args.module, &args.kind);
+    let workspace = fs::read_to_string("Cargo.toml").unwrap_or_default();
+    let missing = missing_dependencies(&workspace)?;
+    Taken::by(modules)?.refuse(module, kind)?;
+    let root = write(module, kind, Path::new(MODULES))?;
     println!("Created {}", root.display());
-    let workspace = fs::read_to_string("Cargo.toml").context("reading Cargo.toml")?;
-    print_steps(&args.module, &args.kind, &args.dir, &workspace);
+    print_steps(module, kind, &missing);
     Ok(())
 }
 
-/// Refuses names that this binary's API has already.
-fn check_free(document: &Value, module: &str, kind: &str) -> anyhow::Result<()> {
-    validate_module_name(module)?;
-    generate::validate_name(kind)?;
-    if module == kind {
-        bail!("name the module for several and the kind for one, for example `recipes recipe`");
+/// The names a site has already, which a new module's would clash with.
+struct Taken {
+    modules: HashSet<String>,
+    paths: Vec<String>,
+    operations: HashSet<String>,
+    schemas: HashSet<String>,
+    tables: HashSet<String>,
+    messages: HashSet<String>,
+}
+
+impl Taken {
+    /// Those of a server that runs `modules`.
+    fn by(modules: &[Arc<dyn Module>]) -> anyhow::Result<Self> {
+        let registry = Registry::build(modules)?;
+        let names = registry.manifests().iter().map(|m| m.name.to_owned());
+        let settings = registry.settings_keys().map(str::to_owned);
+        let sql = registry.migrator().iter().map(|m| m.sql.as_str());
+        let mut messages = HashSet::new();
+        for (_, json) in registry.catalogs() {
+            let catalog: serde_json::Map<String, Value> = serde_json::from_str(json)?;
+            messages.extend(catalog.into_iter().map(|(key, _)| key));
+        }
+        let mut taken = Self {
+            // The module's settings group has its name too.
+            modules: names.chain(settings).collect(),
+            tables: sql.flat_map(created_tables).collect(),
+            messages,
+            ..Self::in_document(&serde_json::to_value(crate::openapi(modules)?)?)
+        };
+        taken.modules.insert("kernel".to_owned());
+        Ok(taken)
     }
-    let pascal = to_pascal_case(kind);
-    let base = format!("/{module}");
-    let paths = document["paths"].as_object().context("no paths")?;
-    let taken = |path: &String| *path == base || path.starts_with(&format!("{base}/"));
-    if paths.keys().any(taken) {
-        bail!("`{module}` has routes in this site already: choose another name");
+
+    /// Those of an API document alone.
+    fn in_document(document: &Value) -> Self {
+        let keys = |object: &Value| -> Vec<String> {
+            let object = object.as_object().into_iter().flatten();
+            object.map(|(key, _)| key.clone()).collect()
+        };
+        let items = document["paths"].as_object().into_iter().flatten();
+        let operations = items
+            .flat_map(|(_, item)| item.as_object().into_iter().flatten())
+            .filter_map(|(_, operation)| operation["operationId"].as_str())
+            .map(str::to_owned);
+        Self {
+            modules: HashSet::new(),
+            paths: keys(&document["paths"]),
+            operations: operations.collect(),
+            schemas: keys(&document["components"]["schemas"])
+                .into_iter()
+                .collect(),
+            tables: HashSet::new(),
+            messages: HashSet::new(),
+        }
     }
-    let schemas = &document["components"]["schemas"];
-    let types = [
-        pascal.clone(),
-        format!("New{pascal}"),
-        format!("{pascal}Changes"),
-    ];
-    if USED.contains(&&*pascal) || types.iter().any(|name| schemas.get(name).is_some()) {
-        bail!("`{kind}` would have the name of a type there is already: choose another");
+
+    fn refuse(&self, module: &str, kind: &str) -> anyhow::Result<()> {
+        validate_crate_name(module)?;
+        validate_module_name(kind).map_err(|_| {
+            anyhow::anyhow!("invalid kind `{kind}`: use lowercase ASCII letters, digits and single underscores, starting with a letter, and no Rust keyword")
+        })?;
+        if kind.len() > MAX_KIND {
+            bail!("`{kind}` is longer than {MAX_KIND} characters");
+        }
+        if module == kind {
+            bail!("name the module for several and the kind for one, for example `recipes recipe`");
+        }
+        let base = format!("/{module}");
+        let under = format!("{base}/");
+        let routed = |path: &String| *path == base || path.starts_with(&under);
+        if self.modules.contains(module) || self.paths.iter().any(routed) {
+            bail!("this site has a `{module}` already: choose another name for the module");
+        }
+        let table = format!("{module}_items");
+        if self.tables.contains(&table) {
+            bail!("this site has a table `{table}` already: choose another name for the module");
+        }
+        let operations = operation_ids(&filled(API, module, kind));
+        if let Some(id) = operations.iter().find(|id| self.operations.contains(*id)) {
+            bail!("this site's API has an operation `{id}` already: choose other names");
+        }
+        let pascal = to_pascal_case(kind);
+        let types = [
+            pascal.clone(),
+            format!("New{pascal}"),
+            format!("{pascal}Changes"),
+        ];
+        let used = used_names(module);
+        if let Some(name) = types
+            .iter()
+            .find(|name| self.schemas.contains(*name) || used.contains(*name))
+        {
+            bail!("there is a type `{name}` already: choose another name for the kind");
+        }
+        // The platform's own kinds are worded in its catalogs, as this one
+        // will be: a second kind of the same name would take its place.
+        let catalog: serde_json::Map<String, Value> =
+            serde_json::from_str(&filled(EN, module, kind))?;
+        if let Some(key) = catalog.keys().find(|key| self.messages.contains(*key)) {
+            bail!("this site words `{key}` already: choose other names");
+        }
+        Ok(())
     }
-    Ok(())
+}
+
+/// The tables `sql` creates.
+fn created_tables(sql: &str) -> Vec<String> {
+    let lower = sql.to_lowercase();
+    let mut tables = Vec::new();
+    for rest in lower.split("create table").skip(1) {
+        let rest = rest.trim_start();
+        let rest = rest.strip_prefix("if not exists").unwrap_or(rest);
+        let name = rest.trim_start().split(|c: char| !is_word(c)).next();
+        tables.extend(name.map(str::to_owned));
+    }
+    tables
+}
+
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn operation_ids(source: &str) -> Vec<String> {
+    let ids = source.split("operation_id = \"").skip(1);
+    ids.filter_map(|rest| Some(rest.split_once('"')?.0.to_owned()))
+        .collect()
+}
+
+/// Every word of the generated code but the kind's own names: a type of one
+/// of these would clash with what a file imports or declares.
+fn used_names(module: &str) -> HashSet<String> {
+    let mut names = HashSet::new();
+    for template in [LIB, API, VIEW, EXPORT, TEST] {
+        // Left as it is, a placeholder is part of the word it stands in.
+        let code = template
+            .replace("__MODULE_PASCAL__", &to_pascal_case(module))
+            .replace("__MODULE__", module);
+        let lines = code.lines().filter(|l| !l.trim_start().starts_with("//"));
+        for line in lines {
+            names.extend(line.split(|c| !is_word(c)).map(str::to_owned));
+        }
+    }
+    names
 }
 
 fn write(module: &str, kind: &str, modules: &Path) -> anyhow::Result<PathBuf> {
     let root = modules.join(module);
-    ensure_writable_dir(&root, false)?;
+    if root.exists() {
+        bail!("{} is there already", root.display());
+    }
     let version = generate::next_version(modules)?;
     let migration = format!("migrations/{version}_{module}_items.sql");
     let test = format!("tests/{module}.rs");
@@ -126,16 +227,13 @@ fn write(module: &str, kind: &str, modules: &Path) -> anyhow::Result<PathBuf> {
         ("Cargo.toml", include_str!("templates/kind_cargo.toml.tmpl")),
         ("build.rs", MODULE_BUILD_RS),
         (&migration, include_str!("templates/kind.sql.tmpl")),
-        ("src/lib.rs", include_str!("templates/kind_lib.rs.tmpl")),
-        ("src/api.rs", include_str!("templates/kind_api.rs.tmpl")),
-        ("src/view.rs", include_str!("templates/kind_view.rs.tmpl")),
-        (
-            "src/export.rs",
-            include_str!("templates/kind_export.rs.tmpl"),
-        ),
-        ("i18n/en.json", include_str!("templates/kind_en.json.tmpl")),
+        ("src/lib.rs", LIB),
+        ("src/api.rs", API),
+        ("src/view.rs", VIEW),
+        ("src/export.rs", EXPORT),
+        ("i18n/en.json", EN),
         ("i18n/ru.json", include_str!("templates/kind_ru.json.tmpl")),
-        (&test, include_str!("templates/kind_test.rs.tmpl")),
+        (&test, TEST),
     ];
     for (file, template) in files {
         write_file(&root.join(file), &filled(template, module, kind))?;
@@ -162,31 +260,66 @@ fn title(name: &str) -> String {
     format!("{}{rest}", first.to_uppercase())
 }
 
-/// The lines `workspace` still needs under `[workspace.dependencies]`, each
-/// platform crate from where the site takes `una-kernel`.
-fn missing_dependencies(workspace: &str) -> Vec<String> {
-    let line_of = |name: &str| {
-        let named = |line: &&str| generate::key_of(line) == Some(name);
-        workspace.lines().find(named)
+/// The lines the site's `workspace` manifest still needs under
+/// `[workspace.dependencies]`, each platform crate from where the site takes
+/// `una-kernel`.
+fn missing_dependencies(workspace: &str) -> anyhow::Result<Vec<String>> {
+    let manifest: Table = workspace.parse().context("reading Cargo.toml")?;
+    let dependencies = manifest
+        .get("workspace")
+        .and_then(|w| w.get("dependencies"))
+        .and_then(toml::Value::as_table);
+    let kernel = dependencies.and_then(|d| Some((d, source_of(d.get("una-kernel")?)?)));
+    let Some((dependencies, source)) = kernel else {
+        bail!(
+            "run this in the site's folder: no Cargo.toml here has `una-kernel` under [workspace.dependencies]"
+        );
     };
-    let kernel = line_of("una-kernel").unwrap_or("una-kernel = { version = \"*\" }");
-    let mut missing: Vec<String> = CRATES
-        .iter()
-        .filter(|name| line_of(name).is_none())
-        .map(|name| kernel.replace("una-kernel", name))
+    let lacks = |name: &str| !dependencies.contains_key(name);
+    let platform = CRATES.iter().filter(|name| lacks(name));
+    let mut missing: Vec<String> = platform
+        .map(|name| format!("{name} = {}", source.of(name)))
         .collect();
-    if line_of("futures").is_none() {
+    if lacks("futures") {
         missing.push("futures = \"0.3\"".to_owned());
     }
-    missing
+    Ok(missing)
 }
 
-fn print_steps(module: &str, kind: &str, dir: &Path, workspace: &str) {
+/// Where a dependency comes from, without the features one crate has and
+/// another may not. A path into una-rs's `crates/` is each crate's own.
+fn source_of(dependency: &toml::Value) -> Option<Source> {
+    const KEYS: &[&str] = &["path", "git", "tag", "branch", "rev", "version", "registry"];
+    if let Some(version) = dependency.as_str() {
+        return Some(Source(vec![("version", version.to_owned())]));
+    }
+    let table = dependency.as_table()?;
+    let given = |key: &&'static str| Some((*key, table.get(*key)?.as_str()?.to_owned()));
+    let source: Vec<_> = KEYS.iter().filter_map(given).collect();
+    (!source.is_empty()).then_some(Source(source))
+}
+
+struct Source(Vec<(&'static str, String)>);
+
+impl Source {
+    fn of(&self, name: &str) -> String {
+        let parts = self.0.iter().map(|(key, value)| {
+            let value = match *key {
+                "path" => value.replace("una-kernel", name),
+                _ => value.clone(),
+            };
+            format!("{key} = {}", toml::Value::String(value))
+        });
+        format!("{{ {} }}", parts.collect::<Vec<_>>().join(", "))
+    }
+}
+
+fn print_steps(module: &str, kind: &str, missing: &[String]) {
     let (pascal, title) = (to_pascal_case(module), title(kind));
     println!("\nNext steps:");
     println!("  1. Under [workspace.dependencies] in Cargo.toml add");
-    println!("       {module} = {{ path = {:?} }}", dir.join(module));
-    for line in missing_dependencies(workspace) {
+    println!("       {module} = {{ path = \"{MODULES}/{module}\" }}");
+    for line in missing {
         println!("       {line}");
     }
     println!(
@@ -194,15 +327,13 @@ fn print_steps(module: &str, kind: &str, dir: &Path, workspace: &str) {
     );
     println!("  3. Add `Arc::new({module}::{pascal}Module)` in site/src/modules.rs");
     println!("  4. In site/tests/guardrails.rs give its list a budget and three items to list:");
-    println!(
-        "{}",
-        filled(include_str!("templates/kind_budget.rs.tmpl"), module, kind)
-    );
+    println!("{}", filled(BUDGET, module, kind));
     println!("     and, where they are checked, say where the export has its items:");
     println!("       (\"{module}_items.id\", guardrails::Exported::In(\"{module}\"))");
     println!("  5. `scripts/sqlx-prepare.sh`, and commit .sqlx/ with it");
     println!("  6. Word it in i18n/: ru.json has \"{title}\" in English still");
-    println!("The web app has no page for it: links to /{module}/<id> need one.");
+    println!("The web app has no page for it: its feeds show an item without a link, and what");
+    println!("links to one from outside, as an email does, goes to /{module}/<id>.");
 }
 
 #[cfg(test)]

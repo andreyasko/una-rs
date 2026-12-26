@@ -1,7 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use serde_json::json;
-
 use super::*;
 
 /// Every file is filled in, and the catalogs have the same keys.
@@ -38,35 +36,77 @@ fn a_kinds_module_is_written_whole_and_once() {
 }
 
 #[test]
-fn names_the_api_has_are_refused() {
-    let document = json!({
-        "paths": { "/posts": {}, "/posts/{id}": {}, "/me/recipes": {} },
-        "components": { "schemas": { "Post": {}, "NewAlbum": {} } },
-    });
-    let free = |module, kind| check_free(&document, module, kind);
-    free("recipes", "recipe").unwrap();
-    free("post", "article").unwrap();
+fn names_the_site_has_are_refused() {
+    let taken = Taken::by(&crate::standard_modules()).unwrap();
     for (module, kind) in [
-        ("posts", "article"),
-        ("articles", "post"),
-        ("records", "album"),
-        ("records", "page"),
-        ("recipes", "recipes"),
-        ("recipes", "match"),
+        ("recipes", "recipe"),
+        ("job_ads", "job_ad"),
+        ("post", "article"),
     ] {
-        assert!(free(module, kind).is_err(), "{module} {kind}");
+        taken.refuse(module, kind).unwrap();
     }
+    for (module, kind, why) in [
+        ("posts", "article", "`posts` already"),
+        // A module without routes, and tables of modules that have others.
+        ("timeline", "milestone", "`timeline` already"),
+        ("kernel", "milestone", "`kernel` already"),
+        ("branding", "logo", "`branding` already"),
+        ("menu", "dish", "`menu_items`"),
+        ("file", "document", "`file_items`"),
+        ("articles", "post", "`createPost`"),
+        ("records", "album", "`createAlbum`"),
+        // Kinds without a type of their name.
+        ("snaps", "photo", "`getPhoto`"),
+        ("documents", "file", "`getFile`"),
+        ("jobs", "job", "`listJobs`"),
+        // What the files import or declare.
+        ("records", "audience", "`Audience`"),
+        ("shipments", "manifest", "`Manifest`"),
+        ("course", "course_module", "`CourseModule`"),
+        ("course", "course_settings", "`CourseSettings`"),
+        ("futures", "future", "`futures`"),
+        ("recipes", "recipes", "for several"),
+        ("recipes", "match", "keyword"),
+        ("notices", "neighbourhood_watch_announcement", "characters"),
+    ] {
+        let refused = taken.refuse(module, kind);
+        let refused = refused.map_or_else(|e| e.to_string(), |()| "nothing".into());
+        assert!(refused.contains(why), "{module} {kind}: {refused}");
+    }
+}
+
+/// The platform's kinds and settings that no name in its API tells of.
+#[test]
+fn names_the_site_words_are_refused() {
+    let mut taken = Taken::by(&crate::standard_modules()).unwrap();
+    taken.operations.clear();
+    let refused = taken.refuse("snaps", "photo").unwrap_err().to_string();
+    assert!(refused.contains("`web.kind.photo`"), "{refused}");
 }
 
 #[test]
 fn only_the_crates_a_site_lacks_are_named() {
-    let site = "una-kernel = { path = \"/una/crates/una-kernel\" }\nuna-acl.workspace = true\n\
-                una-core = \"1\"\nuna-identity = \"1\"\nuna-server = \"1\"\nuna-testkit = \"1\"\nfutures = \"0.3\"\n";
-    assert_eq!(
-        missing_dependencies(site),
-        [
+    let others = "una-acl.workspace = true\nuna-core = \"1\"\nuna-identity = \"1\"\n\
+                  una-server = \"1\"\nuna-testkit = \"1\"\nfutures = \"0.3\"\n";
+    for (kernel, content) in [
+        (
+            "una-kernel = { path = \"/una/crates/una-kernel\", features = [\"otel\"] }",
             "una-content = { path = \"/una/crates/una-content\" }",
-            "una-social = { path = \"/una/crates/una-social\" }",
-        ]
-    );
+        ),
+        (
+            "una-kernel.git = \"https://example.com/una\"\nuna-kernel.tag = \"v1\"",
+            "una-content = { git = \"https://example.com/una\", tag = \"v1\" }",
+        ),
+        ("una-kernel = \"1\"", "una-content = { version = \"1\" }"),
+    ] {
+        let site = format!("[workspace.dependencies]\n{kernel}\n{others}");
+        let missing = missing_dependencies(&site).unwrap();
+        assert_eq!(missing.len(), 2, "{missing:?}");
+        assert_eq!(missing[0], content);
+    }
+    let table = "[workspace.dependencies.una-kernel]\ngit = \"u\"\n";
+    assert!(missing_dependencies(table).unwrap()[0].starts_with("una-acl = { git = \"u\" }"));
+    for elsewhere in ["", "[dependencies]\nuna-kernel = { workspace = true }\n"] {
+        assert!(missing_dependencies(elsewhere).is_err(), "{elsewhere}");
+    }
 }

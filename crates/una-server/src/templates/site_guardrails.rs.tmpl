@@ -1,0 +1,79 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+__ALLOW__
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+use serde_json::json;
+use sqlx::PgPool;
+use sqlx::migrate::Migrator;
+use una_testkit::guardrails::{self, Budget, Guardrails};
+use una_testkit::{Auth, TestApp};
+
+static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| una_testkit::migrator(&site::modules()));
+
+fn checks() -> Guardrails {
+    Guardrails::added(&site::modules(), &una_server::standard_modules())
+}
+
+fn sources() -> Vec<PathBuf> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../modules");
+    if dir.exists() { vec![dir] } else { Vec::new() }
+}
+
+fn budgets() -> Vec<Budget> {
+    __BUDGETS__
+}
+
+async fn seed(app: &TestApp) {
+__SEED__
+}
+
+#[test]
+fn every_list_route_has_a_budget() {
+    checks().list_routes_have_budgets(budgets().iter().map(|b| b.operation));
+}
+
+#[test]
+fn every_bare_array_route_is_a_known_short_list() {
+    checks().bare_arrays_are_short_lists(&[]);
+}
+
+#[test]
+fn problem_codes_are_listed() {
+    checks().problem_codes_are_listed(&sources());
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn list_routes_cost_a_fixed_number_of_queries_with_caches(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, site::modules(), |_| {}).await;
+    seed(&app).await;
+    guardrails::budgets_hold(&app, &budgets(), true).await;
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn list_routes_cost_a_fixed_number_of_queries_without_caches(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, site::modules(), |config| {
+        config.cache.sessions_seconds = 0;
+        config.cache.items_seconds = 0;
+    })
+    .await;
+    seed(&app).await;
+    guardrails::budgets_hold(&app, &budgets(), false).await;
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn documented_security_matches_what_routes_require(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, site::modules(), |_| {}).await;
+    checks().documented_security_holds(&app).await;
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn kept_cards_have_the_triggers_that_keep_them_current(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, site::modules(), |_| {}).await;
+    guardrails::kept_cards_have_triggers(&app).await;
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn foreign_keys_to_deleted_rows_are_indexed(pool: PgPool) {
+    guardrails::foreign_keys_are_indexed(&pool, &[]).await;
+}

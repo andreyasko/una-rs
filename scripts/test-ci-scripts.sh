@@ -94,6 +94,8 @@ out="$(run_changes "examples/site/src/main.rs")"
 assert_eq "site-only rust" "$(val_of "$out" rust)" "false"
 assert_eq "site-only site" "$(val_of "$out" site)" "true"
 assert_eq "site-only web" "$(val_of "$out" web)" "false"
+out="$(run_changes "scripts/follow-make-kind.py")"
+assert_eq "the site job's script" "$(val_of "$out" site)" "true"
 
 # 7. --full turns every lane on.
 out="$(run_changes "README.md" --full)"

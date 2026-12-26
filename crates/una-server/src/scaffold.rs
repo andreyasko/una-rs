@@ -170,6 +170,35 @@ pub(crate) fn validate_module_name(name: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Crates a module's name would hide: Rust's own, and those a generated
+/// module depends on.
+const CRATES: &[&str] = &[
+    "alloc",
+    "anyhow",
+    "axum",
+    "chrono",
+    "core",
+    "futures",
+    "proc_macro",
+    "serde",
+    "serde_json",
+    "sqlx",
+    "std",
+    "test",
+    "tokio",
+    "utoipa",
+    "utoipa_axum",
+];
+
+/// A name a new module's crate can have.
+pub(crate) fn validate_crate_name(name: &str) -> anyhow::Result<()> {
+    validate_module_name(name)?;
+    if CRATES.contains(&name) {
+        bail!("`{name}` is a crate a module uses: choose another name");
+    }
+    Ok(())
+}
+
 pub(crate) fn to_pascal_case(snake: &str) -> String {
     snake
         .split('_')
@@ -197,7 +226,7 @@ pub(crate) fn migration_timestamp() -> String {
     )
 }
 
-pub(crate) fn ensure_writable_dir(dir: &Path, force: bool) -> anyhow::Result<()> {
+fn ensure_writable_dir(dir: &Path, force: bool) -> anyhow::Result<()> {
     if dir.exists() {
         let non_empty = fs::read_dir(dir)
             .with_context(|| format!("reading {}", dir.display()))?
@@ -218,15 +247,17 @@ pub(crate) fn write_file(path: &Path, content: &str) -> anyhow::Result<()> {
         fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     }
     let rust = path.extension().is_some_and(|e| e == "rs");
-    let formatted = rust.then(|| rustfmt(content)).flatten();
+    let formatted = rust.then(|| rustfmt(content, path.parent()?)).flatten();
     fs::write(path, formatted.as_deref().unwrap_or(content))
         .with_context(|| format!("writing {}", path.display()))
 }
 
 /// `source` as `cargo fmt` leaves it: how a template's lines break and sort
-/// depends on the names put in it. `None` where there is no rustfmt.
-fn rustfmt(source: &str) -> Option<String> {
+/// depends on the names put in it. By the settings that hold in `dir`, not
+/// where the command is run. `None` where there is no rustfmt.
+fn rustfmt(source: &str, dir: &Path) -> Option<String> {
     let mut child = Command::new("rustfmt")
+        .current_dir(dir)
         .args(["--edition", "2024"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -264,7 +295,7 @@ pub(crate) fn scaffold_site(
     force: bool,
 ) -> anyhow::Result<()> {
     if let Some(m) = with_module {
-        validate_module_name(m)?;
+        validate_crate_name(m)?;
     }
     ensure_writable_dir(dir, force)?;
     write_site_root_files(dir, dep, with_module)?;
@@ -401,12 +432,18 @@ workspace = true
             format!("    modules.push(Arc::new({m}::{pascal}Module));\n")
         })
         .unwrap_or_default();
+    let allow = match with_module {
+        Some(_) => "",
+        None => {
+            "#[allow(unused_mut, clippy::let_and_return, reason = \"until a module is pushed\")]\n"
+        }
+    };
     let modules_rs = format!(
         r#"use std::sync::Arc;
 
 use una_kernel::Module;
 
-pub fn all() -> Vec<Arc<dyn Module>> {{
+{allow}pub fn all() -> Vec<Arc<dyn Module>> {{
     let mut modules = una_server::standard_modules();
 {push_line}    modules
 }}
@@ -448,90 +485,17 @@ fn site_guardrails_rs(with_module: Option<&str>) -> String {
                 ),
             )
         }
-        None => ("Vec::new()".into(), "    let _ = app;".into()),
+        None => ("vec![]".into(), "    let _ = app;".into()),
     };
-    format!(
-        r#"#![allow(clippy::unwrap_used, clippy::expect_used)]
-
-use std::path::{{Path, PathBuf}};
-use std::sync::LazyLock;
-
-use serde_json::json;
-use sqlx::PgPool;
-use sqlx::migrate::Migrator;
-use una_testkit::guardrails::{{self, Budget, Guardrails}};
-use una_testkit::{{Auth, TestApp}};
-
-static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| una_testkit::migrator(&site::modules()));
-
-fn checks() -> Guardrails {{
-    Guardrails::added(&site::modules(), &una_server::standard_modules())
-}}
-
-fn sources() -> Vec<PathBuf> {{
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../modules");
-    if dir.exists() {{ vec![dir] }} else {{ Vec::new() }}
-}}
-
-fn budgets() -> Vec<Budget> {{
-    {budget_entries}
-}}
-
-async fn seed(app: &TestApp) {{
-{seed_body}
-}}
-
-#[test]
-fn every_list_route_has_a_budget() {{
-    checks().list_routes_have_budgets(budgets().iter().map(|b| b.operation));
-}}
-
-#[test]
-fn every_bare_array_route_is_a_known_short_list() {{
-    checks().bare_arrays_are_short_lists(&[]);
-}}
-
-#[test]
-fn problem_codes_are_listed() {{
-    checks().problem_codes_are_listed(&sources());
-}}
-
-#[sqlx::test(migrator = "MIGRATOR")]
-async fn list_routes_cost_a_fixed_number_of_queries_with_caches(pool: PgPool) {{
-    let app = TestApp::with_modules(&pool, site::modules(), |_| {{}}).await;
-    seed(&app).await;
-    guardrails::budgets_hold(&app, &budgets(), true).await;
-}}
-
-#[sqlx::test(migrator = "MIGRATOR")]
-async fn list_routes_cost_a_fixed_number_of_queries_without_caches(pool: PgPool) {{
-    let app = TestApp::with_modules(&pool, site::modules(), |config| {{
-        config.cache.sessions_seconds = 0;
-        config.cache.items_seconds = 0;
-    }})
-    .await;
-    seed(&app).await;
-    guardrails::budgets_hold(&app, &budgets(), false).await;
-}}
-
-#[sqlx::test(migrator = "MIGRATOR")]
-async fn documented_security_matches_what_routes_require(pool: PgPool) {{
-    let app = TestApp::with_modules(&pool, site::modules(), |_| {{}}).await;
-    checks().documented_security_holds(&app).await;
-}}
-
-#[sqlx::test(migrator = "MIGRATOR")]
-async fn kept_cards_have_the_triggers_that_keep_them_current(pool: PgPool) {{
-    let app = TestApp::with_modules(&pool, site::modules(), |_| {{}}).await;
-    guardrails::kept_cards_have_triggers(&app).await;
-}}
-
-#[sqlx::test(migrator = "MIGRATOR")]
-async fn foreign_keys_to_deleted_rows_are_indexed(pool: PgPool) {{
-    guardrails::foreign_keys_are_indexed(&pool, &[]).await;
-}}
-"#
-    )
+    // Those a list's budget and items need, for the site's first module.
+    let allow = match with_module {
+        Some(_) => "",
+        None => "#![allow(unused_imports, reason = \"until a module has a list\")]\n",
+    };
+    include_str!("templates/site_guardrails.rs.tmpl")
+        .replace("__ALLOW__", allow)
+        .replace("__BUDGETS__", &budget_entries)
+        .replace("__SEED__", &seed_body)
 }
 
 /// Without it, stable Rust leaves a new migration out of the binary.
@@ -543,7 +507,7 @@ pub(crate) fn scaffold_module(
     modules_dir: &Path,
     force: bool,
 ) -> anyhow::Result<PathBuf> {
-    validate_module_name(name)?;
+    validate_crate_name(name)?;
     let root = modules_dir.join(name);
     ensure_writable_dir(&root, force)?;
     let pascal = to_pascal_case(name);
@@ -692,6 +656,8 @@ mod tests {
         assert!(validate_module_name("notes").is_ok());
         assert!(validate_module_name("job_board_2").is_ok());
         assert!(validate_module_name("a").is_err());
+        assert!(validate_module_name("futures").is_ok(), "a job's name");
+        assert!(validate_crate_name("futures").is_err());
         assert!(validate_module_name("BadName").is_err());
         assert!(validate_module_name("bad-name").is_err());
         assert!(validate_module_name("bad__name").is_err());

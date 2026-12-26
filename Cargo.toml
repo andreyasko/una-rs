@@ -130,6 +130,7 @@ sqlx = { version = "0.9.1", default-features = false, features = [
     "tls-rustls",
 ] }
 thiserror = "2.0.21"
+toml = { version = "0.8.23", default-features = false, features = ["parse"] }
 tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = "0.7.20"
 tower = { version = "0.5.3", features = ["util"] }

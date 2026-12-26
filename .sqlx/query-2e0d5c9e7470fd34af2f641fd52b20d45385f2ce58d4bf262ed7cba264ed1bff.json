@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, type_key, version,\n                  status AS \"status: TypeManifestStatus\",\n                  label_en, label_ru, plural_en, plural_ru,\n                  description_en, description_ru, icon, fields, digest, disabled,\n                  created_by, published_by, created_at, updated_at, published_at\n           FROM type_manifests\n           WHERE ($1::type_manifest_status IS NULL OR status = $1)\n             AND ($2::text IS NULL OR type_key = $2)\n             AND ($3::bigint IS NULL OR id < $3)\n           ORDER BY id DESC\n           LIMIT $4",
+  "query": "SELECT id, type_key, version,\n                  status AS \"status: TypeManifestStatus\",\n                  label_en, label_ru, plural_en, plural_ru,\n                  description_en, description_ru, icon, fields, digest, disabled,\n                  created_by, published_by, created_at, updated_at, published_at\n           FROM type_manifests\n           WHERE ($1::type_manifest_status IS NULL OR status = $1)\n             AND ($2::text IS NULL OR type_key = $2)\n             AND id < COALESCE($3::bigint, 9223372036854775807)\n           ORDER BY id DESC\n           LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -267,5 +267,5 @@
       true
     ]
   },
-  "hash": "e755f102a8ce916a83d2ce4c7041a8b6f29f3d67045cbb66027782a79830cf75"
+  "hash": "2e0d5c9e7470fd34af2f641fd52b20d45385f2ce58d4bf262ed7cba264ed1bff"
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT blocked_id AS \"id: Id\", created_at FROM blocks\n           WHERE blocker_id = $1 AND ($2::timestamptz IS NULL OR (created_at, blocked_id) < ($2, $3))\n           ORDER BY created_at DESC, blocked_id DESC LIMIT $4",
+  "query": "SELECT r.from_id AS \"id: Id\", r.created_at FROM friend_requests r JOIN profiles p ON p.id = r.from_id\n           WHERE r.to_id = $1 AND p.status = 'active'\n             AND (r.created_at, r.from_id) < (COALESCE($2::timestamptz, 'infinity'), $3)\n           ORDER BY r.created_at DESC, r.from_id DESC LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -9,8 +9,8 @@
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "blocks",
-            "name": "blocked_id"
+            "table": "friend_requests",
+            "name": "from_id"
           }
         }
       },
@@ -20,7 +20,7 @@
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "blocks",
+            "table": "friend_requests",
             "name": "created_at"
           }
         }
@@ -39,5 +39,5 @@
       false
     ]
   },
-  "hash": "337607c78e64e94cb21154cc09bb5b7b3f3817e04f10f5e4beefdf2ff411bd7c"
+  "hash": "a92afa8b7f3aa9151c6200e924af542f215062ef0fd7e58c38f25b11904d8ad0"
 }

@@ -590,7 +590,7 @@ async fn list(
                   read_at IS NOT NULL AS "read!", created_at, updated_at
            FROM notifications
            WHERE recipient_id = $1 AND channels & 1 <> 0 AND (NOT $2 OR read_at IS NULL)
-             AND ($3::timestamptz IS NULL OR (updated_at, id) < ($3, $4))
+             AND (updated_at, id) < (COALESCE($3::timestamptz, 'infinity'), $4)
            ORDER BY updated_at DESC, id DESC LIMIT $5"#,
         recipient.get(),
         query.unread_only,

@@ -1,5 +1,59 @@
 # Load results
 
+## 2026-12-27: deep pages under a generic plan
+
+A database of 100,010 people (`una seed --people 100000 --follows 2 --posts 0
+--groups 10`) in which one person has about 100,000 followers, friends, friend
+requests, mutes, dismissed people and notifications, follows as many, and is in
+50,000 conversations; another blocks 100,000, and 33,000 others block one
+each. One group has 90,000 members, one item 100,000 reactions and one event
+as many replies; there are 50,000 groups, 50,000 featured people and 100,000
+workflows. M1 Max, Postgres 18 in a container, no tuning, other work running.
+Each figure is the handler's statement, prepared, with `force_generic_plan`,
+the second of two runs; the deep page starts nine tenths of the way down
+(the inbox, the groups and featured people nine tenths of their 50,000).
+
+| List | Blocks, first page before | Blocks, deep page | Deep page, ms |
+|---|---:|---:|---:|
+| Followers | 214 | 1,002 → 214 | 4.0 → 0.10 |
+| Following | 214 | 1,010 → 214 | 4.1 → 0.10 |
+| A post to followers | 9,010 | 9,801 → 9,013 | 10.6 → 6.7 |
+| Friends | 759 | 759 → 759 | 6.4 → 5.7 |
+| Friend requests | 262 | 705 → 88 | 4.3 → 0.06 |
+| Blocks | 4 | 447 → 4 | 3.7 → 0.03 |
+| Mutes | 4 | 447 → 4 | 3.7 → 0.05 |
+| Dismissed | 4 | 447 → 4 | 3.8 → 0.03 |
+| Notifications | 4 | 1,999 → 5 | 8.9 → 0.05 |
+| Notifications, export | 4 | 1,999 → 5 | 7.8 → 0.03 |
+| Group members | 13 | 2,794 → 11 | 7.4 → 0.05 |
+| Reacted people | 10 | 1,114 → 10 | 6.7 → 0.05 |
+| Attendees | 10 | 1,467 → 10 | 7.1 → 0.05 |
+| Inbox | 192 | 968 → 192 | 4.3 → 0.54 |
+| Groups to discover | 261 | 434 → 87 | 3.6 → 0.05 |
+| Featured people | 210 | 1,122 → 208 | 4.2 → 0.24 |
+| Workflows | 3 | 1,177 → 4 | 6.8 → 0.03 |
+| Sync, notifications | 11 | 1,655 → 13 | 19.6 → 0.61 |
+| Sync, conversations | 9 | 610 → 10 | 8.4 → 0.45 |
+
+- The cursor was `$2 IS NULL OR (created_at, id) < ($2, $3)`, which a custom
+  plan folds away and a generic one can't use as the index's condition: it
+  walked the index from the start and threw away what came before the cursor.
+  It is now a bound that is always there, `(created_at, id) <
+  (COALESCE($2::timestamptz, 'infinity'), $3)`. Custom plans read what they
+  did, and both forms gave the same rows, first and deep, under both plans.
+- Left to choose, Postgres took the generic plan after the usual five runs for
+  the followers, the following, the blocks and a post's fan-out, 7 of 12 runs
+  each, and kept to custom plans for the rest. Which it takes depends on the
+  data's statistics, so on another site's data it may be other lists.
+- Friends are read whole for each page under either plan, 23 ms of 100,000: no
+  index holds a person's friends in the order they were made.
+- With only one person blocking anyone, the planner expects every viewer to
+  block as many, and under a generic plan a page of a group's members reads
+  400,000 blocks before and after. With the blocks spread as above it reads 13.
+- The same change was made to the lists of manifests, packs, signals, agent
+  approvals and rules, and configuration revisions, which were not measured.
+  `cursors_stay_index_conditions` in the guardrails refuses the old form.
+
 ## 2026-12-26: notifications to many
 
 The same machine and database server as below (load average 9 to 10), a

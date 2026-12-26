@@ -602,7 +602,7 @@ async fn list_members(
     let rows = sqlx::query!(
         r#"SELECT profile_id AS "profile_id: Id", role AS "role: Role", status AS "status: Status", updated_at
            FROM group_members m
-           WHERE group_id = $1 AND status = $2 AND ($3::timestamptz IS NULL OR (updated_at, profile_id) < ($3, $4))
+           WHERE group_id = $1 AND status = $2 AND (updated_at, profile_id) < (COALESCE($3::timestamptz, 'infinity'), $4)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $6 AND b.blocked_id = m.profile_id)
                                                     OR (b.blocker_id = m.profile_id AND b.blocked_id = $6))
            ORDER BY updated_at DESC, profile_id DESC LIMIT $5"#,

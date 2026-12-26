@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.followee_id AS \"id: Id\", f.created_at FROM follows f JOIN profiles p ON p.id = f.followee_id\n           WHERE f.follower_id = $1 AND p.status = 'active'\n             AND ($2::timestamptz IS NULL OR (f.created_at, f.followee_id) < ($2, $3))\n             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.followee_id)\n                                                    OR (b.blocker_id = f.followee_id AND b.blocked_id = $5))\n           ORDER BY f.created_at DESC, f.followee_id DESC LIMIT $4",
+  "query": "SELECT f.followee_id AS \"id: Id\", f.created_at FROM follows f JOIN profiles p ON p.id = f.followee_id\n           WHERE f.follower_id = $1 AND p.status = 'active'\n             AND (f.created_at, f.followee_id) < (COALESCE($2::timestamptz, 'infinity'), $3)\n             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.followee_id)\n                                                    OR (b.blocker_id = f.followee_id AND b.blocked_id = $5))\n           ORDER BY f.created_at DESC, f.followee_id DESC LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -40,5 +40,5 @@
       false
     ]
   },
-  "hash": "cbdd9b9b33bf1bd58e1dabec202d043a5035cb794e8c886502b392c306d13e14"
+  "hash": "f71ede02f823e7e87699cbbddbb4b70be131fc8f050701d70fdc6c18aa73a5ed"
 }

@@ -135,7 +135,7 @@ impl SyncSource for ConversationsSync {
                        SELECT conversation_id, xact FROM conversation_members
                        WHERE profile_id = $1 AND xact >= pg_snapshot_xmin($2::text::pg_snapshot)
                          AND NOT pg_visible_in_snapshot(xact, $2::text::pg_snapshot)
-                         AND ($3::bigint IS NULL OR (xact, conversation_id) > ($3::bigint::text::xid8, $4::bigint))
+                         AND (xact, conversation_id) > (COALESCE($3::bigint::text::xid8, '0'::xid8), $4::bigint)
                        ORDER BY xact, conversation_id LIMIT $5
                    ) m ON true"#,
                 ctx.profile.get(),

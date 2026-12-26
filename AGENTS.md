@@ -85,6 +85,7 @@ una-rs is meant to stay fast as modules are added. These rules are enforced by t
 - **Every job and event handler is idempotent.** `run_pending` in tests delivers every job twice. Deduplicate with `Envelope::id`, a unique key or a recorded delivery (see `mail_deliveries`).
 - **Names are namespaced.** Job kinds, cron entries and permissions start with `<module>.`, for example `posts.publish_scheduled`; registration fails otherwise. Name event types the same way.
 - **Foreign keys are indexed.** A key to a row that can be deleted needs an index leading on its column, full or `WHERE <column> IS NOT NULL` (`foreign_keys_to_deleted_rows_are_indexed`).
+- **A cursor is always a bound.** Write `id < COALESCE($2::bigint, 9223372036854775807)` or `(created_at, id) < (COALESCE($2::timestamptz, 'infinity'), $3)`, never `$2 IS NULL OR ...`: a prepared statement may settle on a generic plan, where the second form is no index condition and a deep page reads every row before it. `cursors_stay_index_conditions` in the guardrails refuses it.
 - **Arrays are for short, fixed sets.** A GET route that answers a bare array must be listed in `SHORT_LISTS` in the guardrails with what bounds it; a list that grows with people or content is a `Page<T>`.
 - **Listeners have their own connection.** `LISTEN` uses `Db::listener_pool()`, never the shared pools. Anything else that holds a session, such as a session advisory lock, uses `Db::direct()`.
 - **Measure what you change.** Performance work records before-and-after numbers in `load/results.md` (method in `load/README.md`).

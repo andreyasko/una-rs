@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", kind, actor_id AS \"actor_id: Id\", actors, object_id AS \"object_id: Id\", data,\n                  read_at IS NOT NULL AS \"read!\", created_at, updated_at\n           FROM notifications\n           WHERE recipient_id = $1 AND channels & 1 <> 0 AND (NOT $2 OR read_at IS NULL)\n             AND ($3::timestamptz IS NULL OR (updated_at, id) < ($3, $4))\n           ORDER BY updated_at DESC, id DESC LIMIT $5",
+  "query": "SELECT id AS \"id: Id\", kind, actor_id AS \"actor_id: Id\", actors,\n                      object_id AS \"object_id: Id\", data, read_at, channels, created_at, updated_at\n               FROM notifications\n               WHERE recipient_id = $1\n                 AND (updated_at, id) < (COALESCE($2::timestamptz, 'infinity'), $3)\n               ORDER BY updated_at DESC, id DESC LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -71,12 +71,28 @@
       },
       {
         "ordinal": 6,
-        "name": "read!",
-        "type_info": "Bool",
-        "origin": "Expression"
+        "name": "read_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "read_at"
+          }
+        }
       },
       {
         "ordinal": 7,
+        "name": "channels",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "channels"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -87,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -101,7 +117,6 @@
     "parameters": {
       "Left": [
         "Int8",
-        "Bool",
         "Timestamptz",
         "Int8",
         "Int8"
@@ -114,10 +129,11 @@
       false,
       true,
       false,
-      null,
+      true,
+      false,
       false,
       false
     ]
   },
-  "hash": "8dbb8a037269c598864a82bc2fdd034c95eda1f597e87ab9f13d9e984a6c66e6"
+  "hash": "4150cf04dfdc38b812d0a6da1ce96f5eb7f7ee2d14c61277a9392332fce11827"
 }

@@ -1190,6 +1190,26 @@ pub fn calls_out_have_spans(root: &Path, dirs: &[&str], allowed: &[(&str, usize,
     );
 }
 
+/// A cursor that may be missing is a bound that is always there:
+/// `id < COALESCE($2::bigint, 9223372036854775807)`, `(created_at, id) <
+/// (COALESCE($2::timestamptz, 'infinity'), $3)`. As `$2 IS NULL OR id < $2`
+/// it is no index condition in the generic plan a prepared statement may
+/// settle on, and a deep page reads every row before it. This reads the
+/// strings of the Rust source under `dirs` for [`optional_bounds`] and fails
+/// as [`role_names_are_not_checked`] does, with `allowed` listing each file
+/// where the bound can't be an index's anyway, how many times and why.
+pub fn cursors_stay_index_conditions(root: &Path, dirs: &[&str], allowed: &[(&str, usize, &str)]) {
+    let faults = source_faults(read_sources(root, dirs), allowed, optional_bounds);
+    assert!(
+        faults.is_empty(),
+        "compare with the end a missing cursor stands for, as in \
+         `id < COALESCE($2::bigint, 9223372036854775807)`, so the bound stays the index's \
+         condition in a generic plan, or list the file with its number of uses and the \
+         reason:\n{}",
+        faults.join("\n")
+    );
+}
+
 /// The Rust source under `dirs`, as `(path relative to root, text)`.
 fn read_sources<'a>(
     root: &'a Path,
@@ -1376,6 +1396,43 @@ fn direct_sends(text: &str) -> Vec<(usize, String)> {
     .map(|(at, call)| (line_at(&code, at), format!("`{call}`")))
     .collect();
     found.sort();
+    found
+}
+
+/// Each `$n IS NULL OR x < ...` in a string: a bound a statement applies only
+/// when it is given. `x` is a column, a row or an expression, and the
+/// comparison `<` or `>`; a filter's `>=` and `<=` aren't a cursor's.
+fn optional_bounds(text: &str) -> Vec<(usize, String)> {
+    let Lexed { code, literals } = lex(text);
+    let (_, tests) = without_test_modules(&code);
+    let gate = "IS NULL OR ";
+    let mut found = Vec::new();
+    for (line, literal) in literals {
+        if tests.iter().any(|t| t.contains(&line)) {
+            continue;
+        }
+        // One space between words, so a condition may run over lines.
+        let sql = literal.split_whitespace().collect::<Vec<_>>().join(" ");
+        for (at, _) in sql.match_indices(gate) {
+            let param = sql[..at].trim_end().rsplit([' ', '(']).next().unwrap();
+            let bound = &sql[at + gate.len()..];
+            // The row in its parentheses, or the word before the comparison.
+            let left = if bound.starts_with('(') {
+                (closing(bound, 0) + 1).min(bound.len())
+            } else {
+                bound.find(' ').unwrap_or(bound.len())
+            };
+            let comparison = bound[left..].trim_start();
+            let strict = comparison.starts_with(['<', '>'])
+                && !comparison[1..].starts_with(['=', '>', '<', '@']);
+            if param.starts_with('$') && strict {
+                found.push((
+                    line,
+                    format!("`{param} {gate}{} {}`", &bound[..left], &comparison[..1]),
+                ));
+            }
+        }
+    }
     found
 }
 
@@ -2448,6 +2505,25 @@ mod tests {
              #[cfg(test)]\nmod tests {\n    fn t() { client.get(url).send(); }\n}\n";
         let lines: Vec<_> = direct_sends(text).into_iter().map(|(at, _)| at).collect();
         assert_eq!(lines, [3, 6, 7]);
+    }
+
+    #[test]
+    fn a_cursor_only_applied_when_given_is_seen() {
+        let text = "fn f() {\n    \
+             q(\"WHERE ($2::bigint IS NULL OR id < $2)\");\n    \
+             q(\"WHERE ($2::timestamptz IS NULL\n        OR (t, id) > ($2, $3))\");\n    \
+             q(\"AND ($1 IS NULL OR (lower(a), -b) < ($1, $2))\");\n    \
+             // q(\"$2 IS NULL OR id < $2\");\n    \
+             q(\"WHERE id < COALESCE($2::bigint, 9223372036854775807)\");\n    \
+             q(\"AND ($1::text IS NULL OR status = $1)\");\n    \
+             q(\"AND ($1::date IS NULL OR day >= $1)\");\n    \
+             q(\"AND (r.read_id IS NULL OR r.read_id < $1)\");\n}\n\
+             #[cfg(test)]\nmod tests {\n    fn t() { q(\"$2 IS NULL OR id < $2\"); }\n}\n";
+        let lines: Vec<_> = optional_bounds(text)
+            .into_iter()
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(lines, [2, 3, 5]);
     }
 
     #[test]

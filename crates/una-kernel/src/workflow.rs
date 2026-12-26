@@ -657,7 +657,8 @@ async fn finish_suspended(state: &AppState, id: Id, suspension: Suspension) -> a
     .rows_affected();
     if waits == 0 {
         // What this turn came to wait for has arrived since it began. The
-        // job that queued goes on from there, or, if it is gone, this one.
+        // job its arrival queued goes on from there, or this one if that is
+        // gone.
         return Ok(());
     }
     sqlx::query!(

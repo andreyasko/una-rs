@@ -320,10 +320,10 @@ async fn a_cron_entry_that_came_due_is_queued_once(pool: PgPool) {
 async fn a_cron_entry_that_came_due_between_two_travels_is_queued(pool: PgPool) {
     let app = TestApp::new(&pool, vec![Arc::new(Clockwork)]).await;
     let (now, _) = times(&app).await;
-    // To just before the start of a minute.
+    // To just before the start of a minute, however long travelling takes.
     let minute = now.timestamp() - now.timestamp() % 60 + 120;
     let minute = DateTime::from_timestamp(minute, 0).unwrap();
-    let ahead = minute - now - chrono::Duration::milliseconds(500);
+    let ahead = minute - now - chrono::Duration::seconds(2);
     app.travel(ahead.to_std().unwrap()).await;
     app.kernel.run_pending().await.unwrap();
     while times(&app).await.0 <= minute {

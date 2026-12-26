@@ -42,6 +42,8 @@ const picker = onPress(() => import('../ui/reaction-picker'));
 
 export function ReactButton(props: {
     size: 'mini' | 'small';
+    /** No reaction may be given: one's own can be taken back, and with none of one's own there is only the count. */
+    closed?: boolean;
     /** The site's kinds, its default first; null until they are known. */
     kinds: string[] | null;
     /** Asks for the kinds, while they aren't known. */
@@ -110,63 +112,65 @@ export function ReactButton(props: {
     return (
         <>
             <span class="button-group pill bordered" data-ui="react-group">
-                <button
-                    ref={(el: HTMLButtonElement) => (button = el)}
-                    type="button"
-                    class={`button ghost ${props.size} react-button`}
-                    data-ui="react"
-                    data-kind={props.given ?? ''}
-                    aria-label={kindName(props.given ?? first())}
-                    aria-pressed={props.given !== null ? 'true' : 'false'}
-                    aria-busy={props.busy ? 'true' : undefined}
-                    onPointerEnter={(e) => {
-                        warm();
-                        if (hovers(e)) later(OPEN_MS, () => show('pointer'));
-                    }}
-                    onPointerLeave={(e) => {
-                        if (hovers(e)) later(CLOSE_MS, () => open() === 'pointer' && close());
-                    }}
-                    onPointerDown={(e) => {
-                        landed();
-                        if (e.pointerType === 'mouse') return;
-                        warm();
-                        held = { x: e.clientX, y: e.clientY };
-                        later(HOLD_MS, () => {
-                            held = null;
-                            lifting = choice();
-                            show('touch');
-                        });
-                    }}
-                    onPointerMove={(e) => held && Math.hypot(e.clientX - held.x, e.clientY - held.y) > HOLD_SLACK && drop()}
-                    onPointerUp={() => {
-                        drop();
-                        if (lifting) lift = window.setTimeout(landed, LIFT_MS);
-                    }}
-                    onPointerCancel={() => {
-                        drop();
-                        landed();
-                    }}
-                    onContextMenu={(e) => (held || lifting) && e.preventDefault()}
-                    onFocus={warm}
-                    onKeyDown={(e) => {
-                        if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || !choice()) return;
-                        e.preventDefault();
-                        show('keyboard');
-                    }}
-                    onClick={() => {
-                        if (lifting) return landed();
-                        close();
-                        props.onReact(props.given === null ? first() : null);
-                    }}
-                >
-                    <Show when={props.given} fallback={<Icon name={first() === 'like' ? 'thumbs-up' : 'face-slightly-smiling-plus'} />}>
-                        {(kind) => (
-                            <span class="glyph" aria-hidden="true">
-                                {glyph(kind())}
-                            </span>
-                        )}
-                    </Show>
-                </button>
+                <Show when={!props.closed || props.given !== null}>
+                    <button
+                        ref={(el: HTMLButtonElement) => (button = el)}
+                        type="button"
+                        class={`button ghost ${props.size} react-button`}
+                        data-ui="react"
+                        data-kind={props.given ?? ''}
+                        aria-label={kindName(props.given ?? first())}
+                        aria-pressed={props.given !== null ? 'true' : 'false'}
+                        aria-busy={props.busy ? 'true' : undefined}
+                        onPointerEnter={(e) => {
+                            warm();
+                            if (hovers(e)) later(OPEN_MS, () => show('pointer'));
+                        }}
+                        onPointerLeave={(e) => {
+                            if (hovers(e)) later(CLOSE_MS, () => open() === 'pointer' && close());
+                        }}
+                        onPointerDown={(e) => {
+                            landed();
+                            if (e.pointerType === 'mouse') return;
+                            warm();
+                            held = { x: e.clientX, y: e.clientY };
+                            later(HOLD_MS, () => {
+                                held = null;
+                                lifting = choice();
+                                show('touch');
+                            });
+                        }}
+                        onPointerMove={(e) => held && Math.hypot(e.clientX - held.x, e.clientY - held.y) > HOLD_SLACK && drop()}
+                        onPointerUp={() => {
+                            drop();
+                            if (lifting) lift = window.setTimeout(landed, LIFT_MS);
+                        }}
+                        onPointerCancel={() => {
+                            drop();
+                            landed();
+                        }}
+                        onContextMenu={(e) => (held || lifting) && e.preventDefault()}
+                        onFocus={warm}
+                        onKeyDown={(e) => {
+                            if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || !choice()) return;
+                            e.preventDefault();
+                            show('keyboard');
+                        }}
+                        onClick={() => {
+                            if (lifting) return landed();
+                            close();
+                            props.onReact(props.given === null ? first() : null);
+                        }}
+                    >
+                        <Show when={props.given} fallback={<Icon name={first() === 'like' ? 'thumbs-up' : 'face-slightly-smiling-plus'} />}>
+                            {(kind) => (
+                                <span class="glyph" aria-hidden="true">
+                                    {glyph(kind())}
+                                </span>
+                            )}
+                        </Show>
+                    </button>
+                </Show>
                 <Show when={props.count > 0}>
                     <button
                         type="button"
@@ -177,6 +181,9 @@ export function ReactButton(props: {
                         aria-expanded={props.listing ? 'true' : 'false'}
                         onClick={() => props.onList()}
                     >
+                        <Show when={props.closed && props.given === null}>
+                            <Icon name="thumbs-up" />
+                        </Show>
                         <span class="social-count" data-ui="react-count" aria-hidden="true">
                             {props.count}
                         </span>

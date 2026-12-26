@@ -367,10 +367,12 @@ export function ItemBar(props: BarProps): JSX.Element {
 
     return (
         <div class="social-bar" role="group" aria-label={t('web.social.actions')} data-ui="item-bar" data-id={props.id} ref={(el: HTMLDivElement) => (bar = el)}>
-            {/* One's own reaction is taken back also where no new one may be given: the button stays for it, with no others to choose. */}
-            <Show when={props.viewer.can_react || social().reaction !== null}>
+            {/* One's own reaction is taken back also where no new one may be given: the button stays for it, with no others to choose.
+                Others' stay counted there, and who gave them is still said. */}
+            <Show when={props.viewer.can_react || social().reaction !== null || social().reactions > 0}>
                 <ReactButton
                     size={size()}
+                    closed={!props.viewer.can_react}
                     kinds={props.viewer.can_react ? kinds() : []}
                     ask={askKinds}
                     given={social().reaction}

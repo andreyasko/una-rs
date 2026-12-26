@@ -6,13 +6,15 @@
 //   longer see is a plain row with nothing of it;
 // - a poll is voted in on its page: answers as radio buttons and a Vote button, the results after, live as
 //   others vote, its author removing it;
-// - who reacted opens from the reaction count: a tab for all and one a kind, a page at a time.
+// - who reacted opens from the reaction count: a tab for all and one a kind, a page at a time;
+// - with reactions and uploads switched off in Studio, a page that is open follows: files aren't taken by a paste
+//   either, and an item keeps its count of reactions, which opens, with no way to add one.
 //
 // Words are compared with the catalog the server serves (`words`).
 
 export async function linksChecks(t) {
     const { api, js, until, go, key, clickOn, check, ui, sleep, words, fill, sent, requests, viewport, shot, alone, send, focused } = t;
-    const { nina, ninaId, other, editor, staff, posts, yuriPost, ninaComment } = t;
+    const { nina, ninaId, other, editor, staff, admin, posts, yuriPost, ninaComment } = t;
     const s = 'links';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const asNina = (path) => api('GET', path, undefined, nina.token);
@@ -245,4 +247,42 @@ export async function linksChecks(t) {
         restore();
         await viewport(1280, 800);
     }
+
+    // ---------- Reactions and uploads switched off while a page is open ----------
+    const SWITCHES = '/admin/settings/feature_switches';
+    const were = (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'feature_switches').value;
+    const paste = (text) =>
+        js(`(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'pasted.png', { type: 'image/png' })); if (${JSON.stringify(text)}) d.setData('text/plain', ${JSON.stringify(text)}); ${ui('editor-text')}.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: d })); })()`);
+    await go(`/people/${ninaId}`);
+    await until(ui('compose-open'), 8000);
+    await clickOn('[data-ui="compose-open"]');
+    const offered = await until(ui('compose-attach'), 8000);
+    try {
+        await api('PUT', SWITCHES, { ...were, reactions_enabled: false, uploads_enabled: false }, admin.token);
+        const followed = await until(`${ui('editor-text')} && !${ui('compose-attach')}`, 8000);
+        check(s, 'uploads switched off in Studio: the open composer stops offering Attach, with no reload', offered && followed, { offered, followed });
+        const uploads = () => sent.filter((r) => r.method === 'POST' && r.url.endsWith('/api/v1/uploads')).length;
+        const upBefore = uploads();
+        await js(`${ui('editor-text')}.focus()`);
+        await paste('');
+        const saysSo = await until(`[...document.querySelectorAll('[data-ui="toast"]')].some((e) => e.textContent.includes(${JSON.stringify(words['web.editor.no_files'])}))`, 6000);
+        await paste('Words copied with their picture');
+        const kept = await until(`${ui('editor-text')}.textContent.includes('Words copied with their picture')`, 3000);
+        check(s, 'a file pasted there is said not to be taken and nothing is sent; text copied with a picture of it is pasted as text', saysSo && kept && uploads() === upBefore, { saysSo, kept, sent: uploads() - upBefore });
+        await clickOn('[data-ui="compose-cancel"]');
+
+        await go(`/feed-posts/${reacted}`);
+        await until(q(opener), 10000);
+        const bar = await js(`({ count: ${q(opener)}?.textContent.trim(), icon: !!${q(`${opener} svg, ${opener} .icon`)}, react: !!${q('[data-ui="item-view"] [data-ui="react"]')} })`);
+        await clickOn(opener);
+        const listed = await until(`document.querySelectorAll('[data-ui="reactors"] [data-ui="reactor"]').length === 3`, 10000);
+        check(s, 'reactions switched off: an item keeps its count, which opens who reacted, and offers no reaction', bar.count === '3' && bar.icon && !bar.react && listed, { ...bar, listed });
+        await shot('reactions-off-1280-light');
+        await key('Escape');
+        await until(`!${ui('reactors')}`, 6000);
+    } finally {
+        await api('PUT', SWITCHES, were, admin.token);
+    }
+    await go(`/feed-posts/${reacted}`);
+    check(s, 'and on again, a reaction can be given', await until(q('[data-ui="item-view"] [data-ui="react"]'), 10000));
 }

@@ -4195,7 +4195,7 @@ if (group('notifications')) {
     await viewport(1280, 800);
 
     // Stage 4f, with Nina still signed in: links from these rows, a poll voted in, who reacted (scripts/e2e-links.mjs).
-    await linksChecks({ api, js, until, go, key, clickOn, check, ui, sleep, words, fill, sent, requests, viewport, shot, alone, send, focused, nina, ninaId, other, editor, staff, posts, yuriPost, ninaComment });
+    await linksChecks({ api, js, until, go, key, clickOn, check, ui, sleep, words, fill, sent, requests, viewport, shot, alone, send, focused, nina, ninaId, other, editor, staff, admin, posts, yuriPost, ninaComment });
 
     // A guest is asked to sign in, and brought back.
     await clearSession();

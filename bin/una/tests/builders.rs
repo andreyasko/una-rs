@@ -196,6 +196,7 @@ async fn members_join_and_tie(pool: PgPool) {
         app.member("cyd").await,
     );
     let open = app.group_by(&ana).create().await;
+    assert_eq!(open.body["visibility"], "public");
     assert_eq!(app.join(&bob, &open).await, "active");
     app.post_by(&bob).in_group(&open).create().await;
     let asks = app.group_by(&ana).set("join_policy", "approval");

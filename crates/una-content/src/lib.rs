@@ -538,6 +538,21 @@ pub async fn hold(conn: &mut PgConnection, id: Id) -> Result<ContentMeta> {
         .ok_or_else(|| Error::not_found("content"))
 }
 
+/// Holds the shared rows of items `ids` until the transaction ends, before
+/// a statement that changes many: in the order of their ids, whatever order
+/// that statement finds them in, so that two such changes, or one and an
+/// erasure, never wait for each other in a circle. An album's own row is
+/// held before those of what is in it ([`hold`]).
+pub async fn hold_all(conn: &mut PgConnection, ids: &[i64]) -> Result<()> {
+    sqlx::query_scalar!(
+        "SELECT id FROM content WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE",
+        ids
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(())
+}
+
 /// The rows of `content` among `ids` without visibility checks, in one
 /// query; ids with no row are left out.
 pub async fn load_all(conn: &mut PgConnection, ids: &[Id]) -> Result<Vec<ContentMeta>> {
@@ -775,6 +790,7 @@ pub async fn copy_shared(conn: &mut PgConnection, from: Id, ids: &[Id]) -> Resul
         return Ok(());
     }
     let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    hold_all(&mut *conn, &ids).await?;
     sqlx::query!(
         "UPDATE content c SET audience = f.audience, selected_roles = f.selected_roles, updated_at = now()
          FROM content f

@@ -662,3 +662,53 @@ async fn an_album_and_its_photos_go_in_one_order_whoever_deletes_them(pool: PgPo
         assert_eq!(left, 0, "{case:?}");
     }
 }
+
+/// A change to a whole album while something else changes many of its photos,
+/// which takes them in the order of their ids: it takes them in that order
+/// too, whatever order it finds them in.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_change_to_an_album_takes_its_photos_in_order(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let bob = app.member("bob").await;
+    let moderator = app.member("moe").await;
+    app.grant(&moderator, "moderator").await;
+    for change in ["edit", "reject", "delete"] {
+        let (id, photos) = album(&app, &ana).await;
+        let resolve = report(&app, &pool, &bob, &id).await;
+        let mut ids: Vec<i64> = photos
+            .iter()
+            .map(|p| p.rsplit('/').next().unwrap().parse().unwrap())
+            .collect();
+        ids.sort_unstable();
+        // The table has the first one last, as it has any row changed since
+        // it was written, and is read whole while it is small.
+        sqlx::query("UPDATE content SET updated_at = now() WHERE id = $1")
+            .bind(ids[0])
+            .execute(&pool)
+            .await
+            .unwrap();
+        let other = async {
+            let mut tx = pool.begin().await.unwrap();
+            let held = una_content::hold_all(&mut tx, &ids).await;
+            tx.commit().await.unwrap();
+            held
+        };
+        let path = format!("/api/v1/albums/{id}");
+        let changed = async {
+            match change {
+                "edit" => {
+                    let edit = json!({ "audience": "members" });
+                    app.patch(&path, &ana.auth, edit).await
+                }
+                _ => {
+                    let action = json!({ "action": change });
+                    app.post(&resolve, &moderator.auth, action).await
+                }
+            }
+        };
+        let (other, changed) = overlap(&pool, &ids[0].to_string(), other, changed).await;
+        assert!(changed.status.is_success(), "{change}: {}", changed.body);
+        other.unwrap();
+    }
+}

@@ -96,9 +96,10 @@ impl TestApp {
         .unwrap();
         // The database's clock may run a little behind this machine's, or
         // ahead of it, and either stamps what the other finds due: both go
-        // on from the later of the two.
+        // on from the later of the two, or from the app's own clock when a
+        // test has moved that further.
         let machine = Utc::now();
-        let to = from.max(self.clock.database_now()) + by;
+        let to = from.max(self.clock.database_now()).max(self.clock.now()) + by;
         let ahead = chrono::Duration::microseconds(ahead) + (to - from);
         let first = !shadowed(&mut conn).await;
         move_database(&mut conn, ahead, first).await;
@@ -112,7 +113,7 @@ impl TestApp {
                 reopen(pool).await;
             }
         }
-        self.clock.set((self.clock.now() + by).max(to));
+        self.clock.set(to);
         self.clock.set_database_ahead(to - machine);
         self.sync().await;
         let since = before.unwrap_or(from);

@@ -162,17 +162,15 @@ async fn travels_add_up_for_the_clock_and_the_database(pool: PgPool) {
     }
 }
 
-/// Triggers, functions with a search path of their own and what a pool
-/// opens later read the moved time too.
 /// A database's clock is seldom quite the machine's: a time stamped by the
 /// one and looked at by the other has come after the same travel.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_time_stamped_by_either_clock_has_come(pool: PgPool) {
     let app = app(&pool).await;
     for apart in [500, -500] {
-        app.clock
-            .set_database_ahead(chrono::Duration::milliseconds(apart));
         let (now, _) = times(&app).await;
+        let apart_now = now - Utc::now() + chrono::Duration::milliseconds(apart);
+        app.clock.set_database_ahead(apart_now);
         let due = now.max(app.clock.database_now()) + chrono::Duration::days(1);
         app.travel(DAY).await;
         let (now, _) = times(&app).await;
@@ -180,8 +178,16 @@ async fn a_time_stamped_by_either_clock_has_come(pool: PgPool) {
         let now = app.clock.database_now();
         assert!(now >= due, "the machine's, {apart} ms apart: {now} {due}");
     }
+    // The app's own clock, moved by itself since.
+    app.clock.advance(chrono::Duration::minutes(1));
+    let due = app.clock.now() + chrono::Duration::days(1);
+    app.travel(DAY).await;
+    let (now, _) = times(&app).await;
+    assert!(now >= due, "the app's, moved ahead: {now} {due}");
 }
 
+/// Triggers, functions with a search path of their own and what a pool
+/// opens later read the moved time too.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn what_the_database_runs_itself_reads_the_moved_time(pool: PgPool) {
     let app = app(&pool).await;

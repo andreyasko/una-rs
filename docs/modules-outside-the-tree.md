@@ -246,6 +246,25 @@ async fn members_greet(pool: PgPool) {
 list. Cover the denied paths: a guest, a member without the permission, the
 wrong owner.
 
+What a test starts from is made through the routes, as a member, and not
+with SQL. `item_by` takes a module's own route:
+
+```rust
+let greeting = app.item_by(&ana, "/api/v1/hello/greetings").set("body", "Hi");
+let greeting = greeting.create().await;
+app.delete(&format!("/api/v1/hello/greetings/{greeting}"), &ana.auth).await;
+```
+
+`create` panics unless the route answers `201` with an `id`, saying what it
+answered instead, and gives that id and the body. `create_many(3)` makes
+three, and `attempt` gives whatever was answered, for the denied paths. The
+platform's kinds have names of their own when their modules are in the app,
+each valid as it starts: `app.post_by(&ana)`, `group_by`, `event_by`,
+`comment_by(&bob, &post)`, and `app.join(&bob, &group)`. A setter says what
+matters to the test, as
+`app.post_by(&ana).title("Tides").in_group(&group).with_cover()` does. A
+member's quotas hold, such as 10 groups a day.
+
 What waits, expires or resets is tested by letting time pass, not by
 back-dating rows:
 

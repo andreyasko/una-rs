@@ -11,12 +11,16 @@
 //! - `Kernel::run_pending` delivers every job and event twice, so a
 //!   handler that isn't idempotent fails its module's tests.
 //!
+//! What a test starts from is made through the routes by `app.post_by(&ana)`
+//! and the like (`builders.rs`).
+//!
 //! [`guardrails`] holds the checks over a whole list of modules: query
 //! budgets, triggers, foreign-key indexes and what the document promises,
 //! for this repository and for a site that adds its own modules.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod builders;
 mod fakes;
 pub mod guardrails;
 mod letters;
@@ -25,6 +29,7 @@ mod replica;
 mod reply;
 mod travel;
 
+pub use builders::{Builder, Made};
 pub use fakes::{Answer, Asked, FakeHttp, fake_http};
 pub use letters::mailboxes;
 pub use recorded::Notified;

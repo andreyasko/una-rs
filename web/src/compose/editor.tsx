@@ -32,6 +32,7 @@ import { createSignal, For, Show, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, type Profile } from '../app/api';
 import { t } from '../app/i18n';
+import { notify } from '../app/notify';
 import { mentionAt, safeHref, serialize, WRITES } from './rich';
 
 export type EditorHandle = {
@@ -251,9 +252,11 @@ export function Editor(props: {
         if (!data) return;
         e.preventDefault();
         const files = Array.from(data.files);
-        if (files.length) props.onFiles?.(files);
         const text = data.getData('text/plain');
-        if (text && !files.length) {
+        if (files.length && props.onFiles) props.onFiles(files);
+        // What an office app copies is its text and a picture of it.
+        else if (files.length && !text) notify({ title: t('web.editor.no_files') });
+        else if (text) {
             box?.focus();
             document.execCommand('insertText', false, text);
             changed();

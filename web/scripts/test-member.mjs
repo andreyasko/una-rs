@@ -79,7 +79,8 @@ test('every address the app draws without the layout is in the list una-rs answe
     for (const [name, [at, paths]] of Object.entries(screens)) {
         for (const path of paths) {
             assert.ok(at(path), `${name} knows ${path}`);
-            assert.ok(answers(routes, path), `${path} is in MEMBER_ROUTES`);
+            // Itself, not by a pattern's place: `may_draw` takes only a number there, so `/messages/{id}` isn't `/messages/new`.
+            assert.ok(routes.includes(path.replace('7', '{id}')), `${path} is in MEMBER_ROUTES`);
         }
         // `{id}` is a number in every one of them, which `may_draw` counts on.
         for (const path of paths) if (path.includes('7')) assert.equal(at(path.replace('7', 'x')), null, `${name}: ${path} without a number`);

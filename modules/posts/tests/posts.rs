@@ -1165,3 +1165,21 @@ async fn a_category_is_deleted_after_the_post_that_goes_into_it(pool: PgPool) {
     let after = app.get(&path, &ana.auth).await;
     assert!(after.assert_ok()["category"].is_null(), "{}", after.body);
 }
+
+/// Postgres's text can't hold a NUL: the sender's fault, not the server's.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_nul_in_a_text_is_refused_as_invalid(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let kept = post(&app, &ana, simple("Kept")).await;
+    let path = format!("/api/v1/posts/{}", kept["id"].as_str().unwrap());
+    let title = json!({ "title": "a\0b" });
+    let replies = [
+        app.post("/api/v1/posts", &ana.auth, simple("a\0b")).await,
+        app.patch(&path, &ana.auth, title).await,
+    ];
+    for reply in replies {
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.body["errors"][0]["code"], "invalid_characters");
+    }
+}

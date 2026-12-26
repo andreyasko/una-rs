@@ -125,9 +125,21 @@ impl From<sqlx::Error> for Error {
             // Nothing is broken and nothing was done: the next try may
             // find a connection free.
             sqlx::Error::PoolTimedOut => Self::overloaded(),
+            sqlx::Error::Database(db) if holds_nul(&*db) => Self::invalid(
+                "text",
+                "invalid_characters",
+                "Text can't have a NUL character.",
+            ),
             e => Self::Internal(e.into()),
         }
     }
+}
+
+/// Whether Postgres refused a value for the character no text or JSON of
+/// its can hold: what someone sent, whichever field it was in, and not a
+/// fault of the server's.
+fn holds_nul(e: &dyn sqlx::error::DatabaseError) -> bool {
+    matches!(e.code().as_deref(), Some("22021" | "22P05"))
 }
 
 /// One invalid input field.

@@ -15,6 +15,9 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Fixed: text with a NUL character is `422 invalid_input` with the field code
+  `invalid_characters`, on every route that keeps text. Where a route didn't
+  check for one itself it was `500 internal`.
 - New: `ResolvedBlock.from_path`: whether a segment of the page's path is
   among the block's parameters, so that it is about what the address names. A
   person's, a group's or an item's own block that says so is what the page is

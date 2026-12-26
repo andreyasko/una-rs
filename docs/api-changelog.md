@@ -15,6 +15,11 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `ResolvedBlock.from_path`: whether a segment of the page's path is
+  among the block's parameters, so that it is about what the address names. A
+  person's, a group's or an item's own block that says so is what the page is
+  about, and its `404` is the page's; one an admin set to a certain group
+  beside it says nothing about the page.
 - Fixed: a workflow whose job is out of attempts is `failed`, with the job's
   error in `error` and a `finished_at`, and another may start under its key.
   It stayed `running` for good. `retryJob` and `retryDeadJobs` on that job

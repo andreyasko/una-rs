@@ -55830,6 +55830,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -55951,6 +55952,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -55964,6 +55969,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56085,6 +56091,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -56098,6 +56108,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56219,6 +56230,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -56232,6 +56247,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56353,6 +56369,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -56366,6 +56386,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56486,6 +56507,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -56499,6 +56524,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56620,6 +56646,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -56633,6 +56663,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56753,6 +56784,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -56766,6 +56801,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56887,6 +56923,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -56900,6 +56940,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57021,6 +57062,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57034,6 +57079,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57155,6 +57201,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57168,6 +57218,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57289,6 +57340,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57302,6 +57357,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57423,6 +57479,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57436,6 +57496,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57557,6 +57618,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57570,6 +57635,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57691,6 +57757,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57704,6 +57774,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57825,6 +57896,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57838,6 +57913,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57959,6 +58035,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57972,6 +58052,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -58092,6 +58173,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -58105,6 +58190,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -58226,6 +58312,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -58239,6 +58329,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -58360,6 +58451,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -58373,6 +58468,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -58493,6 +58589,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -58506,6 +58606,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -58627,6 +58728,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -58640,6 +58745,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -58761,6 +58867,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -58774,6 +58884,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -58895,6 +59006,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -58908,6 +59023,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59028,6 +59144,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59041,6 +59161,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59162,6 +59283,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59175,6 +59300,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59296,6 +59422,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59309,6 +59439,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59429,6 +59560,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59442,6 +59577,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59563,6 +59699,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59576,6 +59716,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59697,6 +59838,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59710,6 +59855,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59830,6 +59976,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59843,6 +59993,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59964,6 +60115,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59977,6 +60132,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -60098,6 +60254,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -60111,6 +60271,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -60232,6 +60393,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -60245,6 +60410,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -60365,6 +60531,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -60378,6 +60548,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -60499,6 +60670,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -60512,6 +60687,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -60633,6 +60809,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -60646,6 +60826,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -60767,6 +60948,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -60780,6 +60965,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -60901,6 +61087,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -60914,6 +61104,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -61035,6 +61226,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -61048,6 +61243,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -61169,6 +61365,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -61182,6 +61382,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -61303,6 +61504,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -61316,6 +61521,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -61437,6 +61643,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -61450,6 +61660,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -61571,6 +61782,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -61584,6 +61799,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -61705,6 +61921,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },

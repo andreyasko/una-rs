@@ -51,9 +51,11 @@ For a `GET` or `HEAD` outside the API, after the build's files
 - Blocks of the kinds in the table below are rendered; others (forms, a
   member's own lists, kinds no template renders yet) are left out of the HTML
   and stay in the page's data, which the app shows.
-- A page whose path names something (`/posts/{id}`) is about the first block
-  of a "subject" renderer (post, discussion, profile, group, activity, media,
-  album, event).
+- A page whose path names something (`/posts/{id}`) is about the block of a
+  "subject" renderer (post, discussion, profile, group, activity, media, album,
+  event) that takes a segment of the path (`ResolvedBlock.from_path`), the
+  first that answered when there are more. One an admin set to a certain group
+  or item beside it says nothing about the page.
   When that block failed for the guest (`404`, `403`), or is a profile that
   answers restricted (its `visible_to` doesn't reach guests), the page answers
   the shell, and the app asks again as the viewer: a private item, a
@@ -61,8 +63,9 @@ For a `GET` or `HEAD` outside the API, after the build's files
   that names nothing. When the block answered `404` the shell does too
   ("Addresses with no page"). The app then draws the not-found page when that block
   answered `404`, else what una-rs said (`refused` in
-  `web/src/blocks/refused.ts`, which a member's pages go by too). A page about something with no subject block
-  is the shell too. Other blocks that failed are left out.
+  `web/src/blocks/refused.ts`, which a member's pages go by too). A page whose
+  path names something and that has no such block of it is the shell too. Other
+  blocks that failed are left out.
 - A page with nothing to render is the shell.
 
 ### Addresses with no page
@@ -74,9 +77,9 @@ the guest or as the member, so it costs no request more:
 
 - `GET /layout/resolve` answered `404`: the layout has no page there, or one
   whose roles the viewer has none of, which it doesn't tell apart.
-- The block the page is about answered `404`: an item that never was, one
-  deleted, or one that isn't theirs to see, which the API doesn't tell apart
-  either. One that answered anything else (a profile closed to the public)
+- The block the page is about, as above, answered `404`: an item that never
+  was, one deleted, or one that isn't theirs to see, which the API doesn't
+  tell apart either. One that answered anything else (a profile closed to the public)
   is `200`, as the app says what it is. A page of one block, of a kind
   una-web draws nothing of (an agent's chat), is about what that block shows.
 

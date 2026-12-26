@@ -514,18 +514,8 @@ fn assert_no_page(answer: &Answer, path: &str) {
     assert!(answer.header("content-security-policy").is_some(), "{path}");
 }
 
-#[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn an_address_with_no_page_answers_404_with_the_shell(pool: PgPool) {
-    let app = app(&pool).await;
-    let ana = app.member("ana").await;
-    let friends = post(&app, &ana, "Friends only", "friends").await;
-    let deleted = post(&app, &ana, "Gone", "public").await;
-    let gone = app
-        .delete(&format!("/api/v1/posts/{deleted}"), &ana.auth)
-        .await;
-    assert_eq!(gone.status, StatusCode::NO_CONTENT);
-    // Pages an admin made: one for everyone, one for members. Tests' admins
-    // have no second factor.
+/// Makes `pages` as an admin does. Tests' admins have no second factor.
+async fn make_pages(app: &TestApp, pages: &[Value]) {
     let studio = una_admin::StudioSettings {
         require_two_factor: false,
         ..Default::default()
@@ -539,15 +529,31 @@ async fn an_address_with_no_page_answers_404_with_the_shell(pool: PgPool) {
     app.grant(&boss, "admin").await;
     app.grant_studio(&boss, "owner").await;
     app.confirm(&boss).await;
-    for (uri, roles) in [("/team", json!(null)), ("/crew", json!(["member"]))] {
-        let page = json!({
-            "uri": uri, "title": "Ours", "layout": "single", "visible_to": roles,
-            "blocks": [{ "cell": "main", "kind": "layout.text", "params": { "body_html": "<p>Hi</p>" } }],
-        });
-        app.post("/api/v1/admin/layout/pages", &boss.auth, page)
+    for page in pages {
+        app.post("/api/v1/admin/layout/pages", &boss.auth, page.clone())
             .await
             .assert_status(StatusCode::CREATED);
     }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_address_with_no_page_answers_404_with_the_shell(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let friends = post(&app, &ana, "Friends only", "friends").await;
+    let deleted = post(&app, &ana, "Gone", "public").await;
+    let gone = app
+        .delete(&format!("/api/v1/posts/{deleted}"), &ana.auth)
+        .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT);
+    // Pages an admin made: one for everyone, one for members.
+    let made = [("/team", json!(null)), ("/crew", json!(["member"]))].map(|(uri, roles)| {
+        json!({
+            "uri": uri, "title": "Ours", "layout": "single", "visible_to": roles,
+            "blocks": [{ "cell": "main", "kind": "layout.text", "params": { "body_html": "<p>Hi</p>" } }],
+        })
+    });
+    make_pages(&app, &made).await;
     let cookie = browser(&app, "bob").await;
 
     let nobodys = [
@@ -600,6 +606,43 @@ async fn an_address_with_no_page_answers_404_with_the_shell(pool: PgPool) {
     let crew = send(&app, "/crew", &[("cookie", &cookie)]).await;
     assert_eq!(crew.status, StatusCode::OK);
     assert_eq!(guest(&app, "/team").await.status, StatusCode::OK);
+}
+
+/// A page is about what its address names: a group an admin put on every
+/// person's page, before the person's own block, says neither that a person
+/// who is there isn't nor that one who isn't is.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_page_is_about_what_its_address_names(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = json!({ "display_name": "Club" });
+    let club = made(&app, &ana, "/api/v1/groups", club).await;
+    let beside = |uri: &str, group: &str| {
+        json!({
+            "uri": uri, "title": "Ours", "layout": "sidebar_left",
+            "blocks": [
+                { "cell": "side", "kind": "groups.view", "params": { "id": group } },
+                { "cell": "main", "kind": "identity.profile", "params": {} },
+            ],
+        })
+    };
+    let pages = [beside("/friends/{id}", &club), beside("/others/{id}", "1")];
+    make_pages(&app, &pages).await;
+    let cookie = browser(&app, "bob").await;
+    for page in ["friends", "others"] {
+        let there = format!("/{page}/{}", ana.profile_id);
+        let answer = guest(&app, &there).await;
+        assert_eq!(answer.status, StatusCode::OK, "{there}");
+        assert!(!answer.is_shell(), "{there}: {}", answer.body);
+        assert!(answer.body.contains("<title>ana "), "{}", answer.body);
+        let answer = send(&app, &there, &[("cookie", &cookie)]).await;
+        assert_eq!(answer.status, StatusCode::OK, "{there}");
+
+        let nobody = format!("/{page}/1");
+        assert_no_page(&guest(&app, &nobody).await, &nobody);
+        let answer = send(&app, &nobody, &[("cookie", &cookie)]).await;
+        assert_no_page(&answer, &nobody);
+    }
 }
 
 /// Every address the app draws a page at answers `200`, also where the

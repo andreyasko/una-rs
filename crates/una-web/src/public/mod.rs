@@ -44,7 +44,7 @@ use una_kernel::{AppState, SiteSettings};
 
 use self::render::{
     BlockView, FooterLinkView, FooterView, FrameLayout, HeaderActionView, HeaderCrumbView,
-    HeaderTabView, OWN_HEADING, PageHeaderView, Renderer, SPLASH, SUBJECTS, renderer,
+    HeaderTabView, OWN_HEADING, PageHeaderView, Renderer, SPLASH, renderer,
 };
 use crate::build::{Build, File};
 use crate::embed::json_script;
@@ -194,30 +194,7 @@ fn answered(answer: Option<(StatusCode, Value)>) -> Value {
 /// isn't theirs to see alike. The app draws its not-found page then
 /// (`refused` in `web/src/blocks/refused.ts`, by the same rule).
 fn no_subject(resolved: &Value) -> bool {
-    let named = resolved["params"]
-        .as_object()
-        .is_some_and(|p| !p.is_empty());
-    let blocks: Vec<&Value> = resolved["cells"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|cell| cell["blocks"].as_array())
-        .flatten()
-        .collect();
-    let drawn = |block: &Value| renderer(block["kind"].as_str().unwrap_or_default());
-    let about = blocks
-        .iter()
-        .find(|block| drawn(block).is_some_and(|renderer| SUBJECTS.contains(&renderer)));
-    // A page of one block, of a kind nothing here draws (an agent's chat),
-    // is about what that block shows.
-    let alone = match blocks.as_slice() {
-        [block] if drawn(block).is_none() => Some(block),
-        _ => None,
-    };
-    named
-        && about
-            .or(alone)
-            .is_some_and(|block| block["error"]["status"] == 404)
+    subject::about(resolved).is_some_and(|block| block["error"]["status"] == 404)
 }
 
 /// `404` with the app's shell, which draws its frame and says so. Nothing
@@ -945,10 +922,15 @@ fn public_blocks<'a>(
             },
         ));
     }
+    // What the page is about is the app's to show when a guest may not see
+    // it; any other block that failed is only left out.
+    let about = subject::about(resolved);
+    if about.is_some_and(|b| !subject::answered(b) || b["data"]["restricted"] == true) {
+        return None;
+    }
     let about_something = resolved["params"]
         .as_object()
         .is_some_and(|params| !params.is_empty());
-    let mut subject_seen = false;
     let head = subject::block(resolved);
     let tab = subject::tab(resolved);
     let hosted = hosted_list(resolved);
@@ -963,14 +945,7 @@ fn public_blocks<'a>(
                 let Some(renderer) = renderer(kind) else {
                     continue;
                 };
-                let subject = SUBJECTS.contains(&renderer);
-                let failed = !block["error"].is_null() || block["data"].is_null();
-                if subject && !subject_seen {
-                    subject_seen = true;
-                    if failed || block["data"]["restricted"] == true {
-                        return None;
-                    }
-                }
+                let failed = !subject::answered(block);
                 let main = !subject::beside(cell_name);
                 let headed = head
                     .filter(|(_, head)| std::ptr::eq(*head, block))
@@ -1004,7 +979,7 @@ fn public_blocks<'a>(
         };
         shown.insert(0, ("main", renderer, list));
     }
-    if about_something && !subject_seen {
+    if about_something && about.is_none() {
         return None;
     }
     if head.is_none() {

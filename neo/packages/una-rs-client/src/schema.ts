@@ -13814,6 +13814,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         AlbumsItemsBlock: {
             id: components["schemas"]["Id"];
@@ -13887,6 +13895,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         AlbumsListBlock: {
             id: components["schemas"]["Id"];
@@ -13960,6 +13976,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         AlbumsViewBlock: {
             id: components["schemas"]["Id"];
@@ -14033,6 +14057,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         DiscussionsCategoriesBlock: {
             id: components["schemas"]["Id"];
@@ -14106,6 +14138,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         DiscussionsListBlock: {
             id: components["schemas"]["Id"];
@@ -14179,6 +14219,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         DiscussionsParticipantsBlock: {
             id: components["schemas"]["Id"];
@@ -14252,6 +14300,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         DiscussionsViewBlock: {
             id: components["schemas"]["Id"];
@@ -14325,6 +14381,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         EventsAttendeesBlock: {
             id: components["schemas"]["Id"];
@@ -14398,6 +14462,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         EventsListBlock: {
             id: components["schemas"]["Id"];
@@ -14471,6 +14543,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         EventsViewBlock: {
             id: components["schemas"]["Id"];
@@ -14544,6 +14624,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         FieldsProfileInfoBlock: {
             id: components["schemas"]["Id"];
@@ -14617,6 +14705,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         FilesListBlock: {
             id: components["schemas"]["Id"];
@@ -14690,6 +14786,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         FilesViewBlock: {
             id: components["schemas"]["Id"];
@@ -14763,6 +14867,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         GroupsListBlock: {
             id: components["schemas"]["Id"];
@@ -14836,6 +14948,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         GroupsViewBlock: {
             id: components["schemas"]["Id"];
@@ -14909,6 +15029,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         IdentityDashboardBlock: {
             id: components["schemas"]["Id"];
@@ -14982,6 +15110,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         IdentityPeopleBlock: {
             id: components["schemas"]["Id"];
@@ -15055,6 +15191,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         IdentityProfileBlock: {
             id: components["schemas"]["Id"];
@@ -15128,6 +15272,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         IdentitySessionsBlock: {
             id: components["schemas"]["Id"];
@@ -15201,6 +15353,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         InvitesMineBlock: {
             id: components["schemas"]["Id"];
@@ -15274,6 +15434,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         LayoutFormBlock: {
             id: components["schemas"]["Id"];
@@ -15347,6 +15515,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         LayoutIntroBlock: {
             id: components["schemas"]["Id"];
@@ -15420,6 +15596,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         LayoutMenuBlock: {
             id: components["schemas"]["Id"];
@@ -15493,6 +15677,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         LayoutTextBlock: {
             id: components["schemas"]["Id"];
@@ -15566,6 +15758,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         NotifyListBlock: {
             id: components["schemas"]["Id"];
@@ -15639,6 +15839,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         NotifySettingsBlock: {
             id: components["schemas"]["Id"];
@@ -15712,6 +15920,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         PhotosListBlock: {
             id: components["schemas"]["Id"];
@@ -15785,6 +16001,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         PhotosViewBlock: {
             id: components["schemas"]["Id"];
@@ -15858,6 +16082,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         PostsCategoriesBlock: {
             id: components["schemas"]["Id"];
@@ -15931,6 +16163,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         PostsListBlock: {
             id: components["schemas"]["Id"];
@@ -16004,6 +16244,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         PostsViewBlock: {
             id: components["schemas"]["Id"];
@@ -16077,6 +16325,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         SearchContentBlock: {
             id: components["schemas"]["Id"];
@@ -16150,6 +16406,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         SearchProfilesBlock: {
             id: components["schemas"]["Id"];
@@ -16223,6 +16487,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         SocialCommentsBlock: {
             id: components["schemas"]["Id"];
@@ -16296,6 +16568,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         TimelineFeedPostBlock: {
             id: components["schemas"]["Id"];
@@ -16369,6 +16649,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         TimelineForYouBlock: {
             id: components["schemas"]["Id"];
@@ -16442,6 +16730,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         TimelineHomeBlock: {
             id: components["schemas"]["Id"];
@@ -16515,6 +16811,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         TimelineHotBlock: {
             id: components["schemas"]["Id"];
@@ -16588,6 +16892,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         TimelinePostBlock: {
             id: components["schemas"]["Id"];
@@ -16661,6 +16973,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         TimelineProfileBlock: {
             id: components["schemas"]["Id"];
@@ -16734,6 +17054,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         TimelinePublicBlock: {
             id: components["schemas"]["Id"];
@@ -16807,6 +17135,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         VideosListBlock: {
             id: components["schemas"]["Id"];
@@ -16880,6 +17216,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         VideosViewBlock: {
             id: components["schemas"]["Id"];
@@ -16953,6 +17297,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         /** @description What a `discussions.reply` notification carries. */
         DiscussionReplyNote: {

@@ -408,6 +408,21 @@ impl Validate for GroupChanges {
     }
 }
 
+/// Holds the items of `group` that its members alone are to see, before the
+/// group's own row, as an edit of one of them takes the two
+/// (`groups_content_audience`). In the order every change to many takes
+/// them: an album before what is in it, and then by id.
+async fn hold_open_items(conn: &mut sqlx::PgConnection, group: Id) -> Result<()> {
+    sqlx::query_scalar!(
+        "SELECT id FROM content WHERE context_id = $1 AND audience NOT IN ('context', 'selected')
+         ORDER BY kind <> 'album', id FOR NO KEY UPDATE",
+        group.get()
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(())
+}
+
 /// Edits a group: its admins, or staff. Making a group closed or secret
 /// limits its existing content to members.
 #[utoipa::path(
@@ -456,6 +471,9 @@ async fn update_group(
             })),
         )
         .await?;
+    }
+    if visibility != Visibility::Public {
+        hold_open_items(&mut tx, id).await?;
     }
     sqlx::query!(
         "UPDATE profiles SET display_name = COALESCE($2, display_name),

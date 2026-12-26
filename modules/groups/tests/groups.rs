@@ -2102,3 +2102,95 @@ async fn a_group_removed_while_its_owner_is_erased_waits_its_turn(pool: PgPool) 
         .unwrap();
     assert_eq!(left, 0);
 }
+
+/// A group made closed while something else changes many of its items, which
+/// takes them in the order of their ids: it takes them in that order too,
+/// whatever order it finds them in.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn closing_a_group_takes_its_items_in_order(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let mut posts = Vec::new();
+    for title in ["One", "Two", "Three"] {
+        let posted = post(&app, &ana, &club, title).await;
+        posted.assert_status(StatusCode::CREATED);
+        let id = posted.body["id"].as_str().unwrap();
+        posts.push(id.parse::<i64>().unwrap());
+    }
+    // The table has the first one last, as it has any row changed since it
+    // was written, and is read whole while it is small.
+    sqlx::query("UPDATE content SET updated_at = now() WHERE id = $1")
+        .bind(posts[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content WHERE id = $1 FOR UPDATE")
+        .bind(posts[0])
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let other = async {
+        let mut tx = pool.begin().await.unwrap();
+        let held = una_content::hold_all(&mut tx, &posts).await;
+        tx.commit().await.unwrap();
+        held
+    };
+    let path = format!("/api/v1/groups/{club}");
+    let closed = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        let close = app.patch(&path, &ana.auth, json!({ "visibility": "closed" }));
+        futures::join!(close, release).0
+    };
+    let (other, closed) = futures::join!(other, closed);
+    closed.assert_ok();
+    other.unwrap();
+    let open: i64 = sqlx::query_scalar("SELECT count(*) FROM content WHERE audience <> 'context'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(open, 0);
+}
+
+/// A group made closed while one of its items is edited: saving who sees the
+/// item reads the group, so the group is changed after its items are held.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_closed_while_an_item_of_it_is_edited(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let posted = post(&app, &ana, &club, "Hello").await;
+    posted.assert_status(StatusCode::CREATED);
+    let id = posted.body["id"].as_str().unwrap();
+
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content WHERE id = $1 FOR UPDATE")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let edit = json!({ "title": "Again", "audience": "public" });
+    let path = format!("/api/v1/posts/{id}");
+    let group = format!("/api/v1/groups/{club}");
+    let closed = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        let close = app.patch(&group, &ana.auth, json!({ "visibility": "closed" }));
+        futures::join!(close, release).0
+    };
+    let (edited, closed) = futures::join!(app.patch(&path, &ana.auth, edit), closed);
+    edited.assert_ok();
+    closed.assert_ok();
+    let after = app.get(&path, &ana.auth).await;
+    assert_eq!(after.assert_ok()["title"], "Again");
+    assert_eq!(after.body["audience"], "context");
+}

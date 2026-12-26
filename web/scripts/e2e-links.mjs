@@ -7,14 +7,15 @@
 // - a poll is voted in on its page: answers as radio buttons and a Vote button, the results after, live as
 //   others vote, its author removing it;
 // - who reacted opens from the reaction count: a tab for all and one a kind, a page at a time;
-// - with reactions and uploads switched off in Studio, a page that is open follows: files aren't taken by a paste
-//   either, and an item keeps its count of reactions, which opens, with no way to add one.
+// - with reactions, comments and uploads switched off in Studio, a page that is open follows, with no reload: files
+//   aren't taken by a paste either, an item keeps its count of reactions, which opens, with no way to add one, and a
+//   comment being written isn't lost.
 //
 // Words are compared with the catalog the server serves (`words`).
 
 export async function linksChecks(t) {
     const { api, js, until, go, key, clickOn, check, ui, sleep, words, fill, sent, requests, viewport, shot, alone, send, focused } = t;
-    const { nina, ninaId, other, editor, staff, admin, posts, yuriPost, ninaComment } = t;
+    const { nina, ninaId, other, editor, staff, admin, confirmed, posts, yuriPost, ninaComment } = t;
     const s = 'links';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const asNina = (path) => api('GET', path, undefined, nina.token);
@@ -248,41 +249,96 @@ export async function linksChecks(t) {
         await viewport(1280, 800);
     }
 
-    // ---------- Reactions and uploads switched off while a page is open ----------
+    // ---------- Reactions, comments and uploads switched off while a page is open ----------
     const SWITCHES = '/admin/settings/feature_switches';
+    // Confirmed anew, whatever is left of the last time, so that putting them back can't be refused.
+    admin.confirmedUntil = 0;
+    await confirmed(admin);
     const were = (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'feature_switches').value;
+    const switched = (now) => api('PUT', SWITCHES, { ...were, ...now }, admin.token);
     const paste = (text) =>
         js(`(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'pasted.png', { type: 'image/png' })); if (${JSON.stringify(text)}) d.setData('text/plain', ${JSON.stringify(text)}); ${ui('editor-text')}.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: d })); })()`);
-    await go(`/people/${ninaId}`);
-    await until(ui('compose-open'), 8000);
-    await clickOn('[data-ui="compose-open"]');
-    const offered = await until(ui('compose-attach'), 8000);
     try {
-        await api('PUT', SWITCHES, { ...were, reactions_enabled: false, uploads_enabled: false }, admin.token);
+        await go(`/people/${ninaId}`);
+        await until(ui('compose-open'), 8000);
+        await clickOn('[data-ui="compose-open"]');
+        const offered = await until(ui('compose-attach'), 8000);
+        await switched({ uploads_enabled: false });
         const followed = await until(`${ui('editor-text')} && !${ui('compose-attach')}`, 8000);
         check(s, 'uploads switched off in Studio: the open composer stops offering Attach, with no reload', offered && followed, { offered, followed });
         const uploads = () => sent.filter((r) => r.method === 'POST' && r.url.endsWith('/api/v1/uploads')).length;
         const upBefore = uploads();
+        const refusals = `[...document.querySelectorAll('[data-ui="toast"]')].filter((e) => e.textContent.includes(${JSON.stringify(words['web.editor.no_files'])})).length`;
         await js(`${ui('editor-text')}.focus()`);
         await paste('');
-        const saysSo = await until(`[...document.querySelectorAll('[data-ui="toast"]')].some((e) => e.textContent.includes(${JSON.stringify(words['web.editor.no_files'])}))`, 6000);
+        const saysSo = await until(`${refusals} === 1`, 6000);
+        // A file copied from its folder comes with its name for text.
+        await paste('pasted.png');
+        const named = (await until(`${refusals} === 2`, 6000)) && !(await js(`${ui('editor-text')}.textContent.includes('pasted.png')`));
         await paste('Words copied with their picture');
         const kept = await until(`${ui('editor-text')}.textContent.includes('Words copied with their picture')`, 3000);
-        check(s, 'a file pasted there is said not to be taken and nothing is sent; text copied with a picture of it is pasted as text', saysSo && kept && uploads() === upBefore, { saysSo, kept, sent: uploads() - upBefore });
+        check(s, 'a file pasted there, with its name for text or none, is said not to be taken and nothing is sent; text copied with a picture of it is pasted as text', saysSo && named && kept && uploads() === upBefore, { saysSo, named, kept, sent: uploads() - upBefore });
         await clickOn('[data-ui="compose-cancel"]');
 
+        // An item that is open, with the choice of reactions open over it.
+        const react = '[data-ui="item-view"] [data-ui="item-bar"] [data-ui="react"]';
+        const choice = '[data-ui="react-kinds"]';
+        const box = '[data-ui="thread"] [data-ui="comment-box"]';
         await go(`/feed-posts/${reacted}`);
-        await until(q(opener), 10000);
-        const bar = await js(`({ count: ${q(opener)}?.textContent.trim(), icon: !!${q(`${opener} svg, ${opener} .icon`)}, react: !!${q('[data-ui="item-view"] [data-ui="react"]')} })`);
+        await until(`${q(opener)} && ${q(react)} && ${q(box)}`, 10000);
+        await js(`(window.__page = 'the same', ${q(react)}.focus())`);
+        await key('ArrowDown');
+        const chose = await until(`${q(choice)} && document.activeElement?.dataset.kind`, 8000);
+        await switched({ reactions_enabled: false, comments_enabled: false });
+        const left = await until(`!${q(react)} && !${q(choice)} && !${q(box)}`, 8000);
+        const bar = await js(`({ count: ${q(opener)}?.textContent.trim(), icon: !!${q(`${opener} .icon, ${opener} svg`)}, same: window.__page === 'the same' })`);
+        check(s, 'reactions and comments switched off: an open item loses React, the choice that was open and the comment box, keeps its count, and isn’t loaded again', chose && left && bar.count === '3' && bar.icon && bar.same, { chose, left, ...bar });
+        await shot('reactions-off-1280-light');
         await clickOn(opener);
         const listed = await until(`document.querySelectorAll('[data-ui="reactors"] [data-ui="reactor"]').length === 3`, 10000);
-        check(s, 'reactions switched off: an item keeps its count, which opens who reacted, and offers no reaction', bar.count === '3' && bar.icon && !bar.react && listed, { ...bar, listed });
-        await shot('reactions-off-1280-light');
         await key('Escape');
-        await until(`!${ui('reactors')}`, 6000);
+        const back = await until(`!${ui('reactors')} && document.activeElement === ${q(opener)}`, 6000);
+        check(s, 'the count alone opens who reacted, and has focus back from it', listed && back, { listed, back });
+
+        // On again: another button, which the choice opens at.
+        await switched({});
+        await until(`${q(react)} && ${q(box)}`, 8000);
+        await js(`${q(react)}.focus()`);
+        await key('ArrowDown');
+        await until(`${q(choice)} && document.activeElement?.dataset.kind`, 8000);
+        await sleep(300);
+        const near = await js(`(() => { const a = ${q(react)}.getBoundingClientRect(), b = ${q(choice)}.getBoundingClientRect(); return { gap: Math.round(Math.min(Math.abs(a.top - b.bottom), Math.abs(b.top - a.bottom))), over: b.left <= a.right && b.right >= a.left }; })()`);
+        await key('Escape');
+        const returned = await until(`!${q(choice)} && document.activeElement === ${q(react)}`, 6000);
+        check(s, 'on again on the same page: React is back, its choice opens beside it and gives focus back to it', near.gap <= 24 && near.over && returned && (await js(`window.__page === 'the same'`)), { near, returned, focus: await focused() });
+
+        // One's own reaction, and words in the comment box, are there still when they are switched off.
+        await key('Enter');
+        await until(`${q(react)}.getAttribute('aria-pressed') === 'true' && ${q(react)}.getAttribute('aria-busy') !== 'true'`, 8000);
+        await js(`(() => { const a = ${q(`${box} textarea`)}; a.value = 'Half a thought'; a.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        await switched({ reactions_enabled: false, comments_enabled: false });
+        const closedToo = await until(`!${q('[data-ui="item-view"] [data-ui="react-more"]')}`, 8000);
+        const words2 = await js(`${q(`${box} textarea`)}?.value`);
+        await js(`${q(react)}.focus()`);
+        await key('Enter');
+        const took = await until(`!${q(react)} && ${q(opener)}?.textContent.trim() === '3' && document.activeElement === ${q(opener)}`, 8000);
+        let mine = true;
+        for (let i = 0; i < 40 && mine; i++, await sleep(100)) mine = (await api('GET', `/content/${reacted}/reactions`, undefined, nina.token)).items.some((r) => r.profile.id === ninaId);
+        check(s, 'switched off, one’s own reaction can be taken back, focus going to the count; a comment half written keeps its box', closedToo && took && !mine && words2 === 'Half a thought', { closedToo, took, mine, words2, focus: await focused() });
+        await js(`(() => { const a = ${q(`${box} textarea`)}; a.value = ''; a.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        check(s, 'and emptied, the box goes', await until(`!${q(box)}`, 4000));
+
+        // What a settings section has done so far outlives `/me` being asked again.
+        await go('/settings/blocked');
+        await until(`${ui('settings-blocked')} && ${ui('people-list')}`, 10000);
+        await js(`${ui('settings-blocked')}.__kept = true`);
+        const meBefore = sent.filter((r) => r.method === 'GET' && r.url.endsWith('/api/v1/me')).length;
+        await switched({});
+        let asked = false;
+        for (let i = 0; i < 60 && !asked; i++, await sleep(100)) asked = sent.filter((r) => r.method === 'GET' && r.url.endsWith('/api/v1/me')).length > meBefore;
+        await sleep(300);
+        check(s, 'a settings section that is open isn’t started over when a setting of the site is saved', asked && (await js(`${ui('settings-blocked')}?.__kept === true`)), { asked });
     } finally {
         await api('PUT', SWITCHES, were, admin.token);
     }
-    await go(`/feed-posts/${reacted}`);
-    check(s, 'and on again, a reaction can be given', await until(q('[data-ui="item-view"] [data-ui="react"]'), 10000));
 }

@@ -2842,6 +2842,17 @@ if (group('studio-tools')) {
     await clickOn('[data-ui="revision-create-dialog-submit"]');
     const revDiff = await until(`${ui('revision-diff')} && document.querySelector('[data-ui="revision-diff"]')?.textContent?.includes('uploads_enabled') && !document.querySelector('[data-ui="prompt"]')`, 8000);
     check(s, 'Staging a configuration draft renders its typed before/after diff', revDiff, revDiff);
+    // Another admin saves settings of their own meanwhile: the draft being read stays open, its differences read again.
+    await js(`document.querySelector('[data-ui="revision-diff"]').closest('[data-ui="revision-row"]').__kept = true`);
+    const readAgain = () => sent.filter((r) => r.method === 'GET' && /\/api\/v1\/admin\/revisions\/\d+$/.test(r.url)).length;
+    const readBefore = readAgain();
+    await confirmed(admin);
+    const siteNow = (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'site').value;
+    await api('PUT', '/admin/settings/site', siteNow, admin.token);
+    for (let i = 0; i < 40 && readAgain() === readBefore; i++) await sleep(100);
+    await sleep(300);
+    const draftRead = readAgain() > readBefore;
+    check(s, 'settings saved elsewhere leave the open draft open, in its place, and read its differences again', draftRead && (await js(`document.querySelector('[data-ui="revision-diff"]')?.closest('[data-ui="revision-row"]').__kept === true`)), { draftRead });
     await clickOn('[data-ui="revision-publish"]');
     await until(`${ui('revision-confirm-dialog-submit')}`, 5000);
     await clickOn('[data-ui="revision-confirm-dialog-submit"]');
@@ -4195,7 +4206,7 @@ if (group('notifications')) {
     await viewport(1280, 800);
 
     // Stage 4f, with Nina still signed in: links from these rows, a poll voted in, who reacted (scripts/e2e-links.mjs).
-    await linksChecks({ api, js, until, go, key, clickOn, check, ui, sleep, words, fill, sent, requests, viewport, shot, alone, send, focused, nina, ninaId, other, editor, staff, admin, posts, yuriPost, ninaComment });
+    await linksChecks({ api, js, until, go, key, clickOn, check, ui, sleep, words, fill, sent, requests, viewport, shot, alone, send, focused, nina, ninaId, other, editor, staff, admin, confirmed, posts, yuriPost, ninaComment });
 
     // A guest is asked to sign in, and brought back.
     await clearSession();

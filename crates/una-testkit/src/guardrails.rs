@@ -3514,6 +3514,7 @@ pub const PLATFORM_EXPORT: &[(&str, Exported)] = &[
     ("comments.id", In("content")),
     ("config_revisions.created_by", BY_STAFF),
     ("config_revisions.published_by", BY_STAFF),
+    ("contact_messages.account_id", In("contact")),
     ("content.author_id", In("content")),
     ("content.context_id", In("content")),
     ("content_defaults.profile_id", In("content")),

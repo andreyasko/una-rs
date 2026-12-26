@@ -11,7 +11,7 @@ use chrono::{TimeZone, Utc};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_acl::{Acl, Grant};
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, racing};
 
 async fn app(pool: &PgPool) -> TestApp {
     let app = TestApp::new(
@@ -1371,7 +1371,7 @@ async fn a_field_whose_owner_cant_choose_has_its_default_audience(pool: PgPool) 
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn profiles_swapping_unique_values_at_once_wait_for_each_other(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     define(
         &app,
         &pool,

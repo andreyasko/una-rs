@@ -3,10 +3,11 @@
 use std::sync::Arc;
 
 use axum::http::StatusCode;
+use futures::future::BoxFuture;
 use serde_json::json;
 use sqlx::PgPool;
-use una_admin::{AdminModule, FeatureSwitches, StudioSettings};
-use una_kernel::{Manifest, Module, Registrar};
+use una_admin::{AdminModule, FeatureSwitches, SettingsChecks, StudioSettings};
+use una_kernel::{AppState, Manifest, Module, Registrar, SettingsGroup};
 use una_realtime::RealtimeModule;
 use una_testkit::TestApp;
 
@@ -22,7 +23,23 @@ impl Module for SampleOptionalModule {
         }
     }
 
-    fn register(&self, _r: &mut Registrar<'_>) {}
+    /// Checks the feature switches as modules check settings: by asking
+    /// the database.
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<SettingsChecks>();
+        r.install(|state: AppState| async move {
+            let check = |state: AppState, _| {
+                Box::pin(async move {
+                    sqlx::query("SELECT 1").execute(state.db().rw()).await?;
+                    Ok(())
+                }) as BoxFuture<'static, una_core::Result<()>>
+            };
+            state
+                .ext::<SettingsChecks>()
+                .install(FeatureSwitches::KEY, Arc::new(check));
+            Ok(())
+        });
+    }
 }
 
 async fn boot(pool: &PgPool) -> TestApp {

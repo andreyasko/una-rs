@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_core::Clock;
 use una_posts::PostsSettings;
-use una_testkit::{Auth, Member, TestApp, blocked, meanwhile};
+use una_testkit::{Auth, Member, TestApp, blocked, meanwhile, racing};
 
 async fn app(pool: &PgPool) -> TestApp {
     let app = TestApp::new(
@@ -1137,7 +1137,7 @@ async fn a_category_deleted_meanwhile_is_unknown(pool: PgPool) {
 /// leaves the post in none.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_category_is_deleted_after_the_post_that_goes_into_it(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana").await;
     sqlx::query("INSERT INTO post_categories (id, slug, name) VALUES (1, 'news', 'News')")
         .execute(&pool)

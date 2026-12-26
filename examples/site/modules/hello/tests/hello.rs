@@ -9,7 +9,7 @@ use hello::HelloModule;
 use serde_json::json;
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
-use una_testkit::{Auth, TestApp};
+use una_testkit::{Auth, TestApp, racing};
 
 static MIGRATOR: LazyLock<Migrator> =
     LazyLock::new(|| una_testkit::migrator(&[Arc::new(HelloModule)]));
@@ -128,7 +128,7 @@ async fn a_profile_keeps_at_most_the_configured_greetings(pool: PgPool) {
 /// allowed three leave exactly three.
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn the_limit_holds_for_requests_at_once(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana").await;
     let greet = || app.post(GREETINGS, &ana.auth, json!({ "body": "Hi" }));
     let replies = tokio::join!(greet(), greet(), greet(), greet(), greet());

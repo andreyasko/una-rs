@@ -17,7 +17,7 @@ use una_content::{Audience, ContentState, Moderation, NewContent};
 use una_core::{Id, Result};
 use una_kernel::AppState;
 use una_social::{CommentChange, CommentHooks, CommentRegistry};
-use una_testkit::{Member, TestApp, blocked};
+use una_testkit::{Member, TestApp, blocked, racing};
 
 /// Holds an item's counters.
 const STATS: &str = "SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE";
@@ -52,7 +52,7 @@ impl Deref for App {
 async fn app(pool: &PgPool) -> App {
     let turn = TURNS.acquire().await.unwrap();
     let app = TestApp::new(
-        pool,
+        &racing(pool),
         vec![
             Arc::new(una_graph::GraphModule),
             Arc::new(una_content::ContentModule),

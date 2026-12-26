@@ -144,12 +144,30 @@ impl Job for FanOut {
     const KIND: &'static str = "notify.push_fan_out";
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
+        for _ in 0..DESCRIBE_AT_MOST {
+            if self.fan_out(&state).await? {
+                return Ok(());
+            }
+        }
+        anyhow::bail!("the notification kept changing while it was described")
+    }
+}
+
+/// Times a [`FanOut`] has a notification described anew, before its job is
+/// retried.
+const DESCRIBE_AT_MOST: usize = 5;
+
+impl FanOut {
+    /// `false` when the notification changed while it was described, and
+    /// nothing was done. Describing asks another module, which takes
+    /// connections of its own, so it is done with none held.
+    async fn fan_out(&self, state: &AppState) -> anyhow::Result<bool> {
         let services = state.ext::<Pusher>().service_names();
-        let mut tx = state.db().rw().begin().await?;
-        let Some(row) = self.locked(&mut tx).await? else {
-            return Ok(());
+        let db = state.db().rw();
+        let Some(read) = self.locked(&mut *db.acquire().await?).await? else {
+            return Ok(true);
         };
-        let notification = row.id;
+        let notification = read.id;
         let devices = sqlx::query!(
             r#"SELECT d.id AS "id: Id", d.provider FROM notifications n
                JOIN profiles p ON p.id = n.recipient_id
@@ -160,19 +178,26 @@ impl Job for FanOut {
             notification.get(),
             &services,
         )
-        .fetch_all(&mut *tx)
+        .fetch_all(db)
         .await?;
         // No device to push to: nothing goes out, so nothing is noted as
         // having gone out.
         if devices.is_empty() {
-            tx.commit().await?;
-            return Ok(());
+            return Ok(true);
+        }
+        let said = standing_says(state, &read).await?;
+        let mut tx = db.begin().await?;
+        let Some(row) = self.locked(&mut tx).await? else {
+            return Ok(true);
+        };
+        if row.id != read.id || (said.is_some() && row.last_event != read.last_event) {
+            return Ok(false);
         }
         let last_event = self.last_event.unwrap_or(row.last_event);
         let providers: Vec<&str> = devices.iter().map(|d| d.provider.as_str()).collect();
-        let Some(after) = standing_push(&state, &mut tx, row, &providers).await? else {
+        let Some(after) = standing_push(state, &mut tx, &row, said, &providers).await? else {
             tx.commit().await?;
-            return Ok(());
+            return Ok(true);
         };
         for device in devices {
             let job = SendPush {
@@ -188,11 +213,9 @@ impl Job for FanOut {
                 .await?;
         }
         tx.commit().await?;
-        Ok(())
+        Ok(true)
     }
-}
 
-impl FanOut {
     /// The notification it's for, locked, so one fan-out at a time
     /// decides what a standing notification has pushed.
     async fn locked(&self, tx: &mut sqlx::PgConnection) -> anyhow::Result<Option<Pushing>> {
@@ -238,33 +261,43 @@ impl FanOut {
     }
 }
 
-/// For a standing notification, what its describer says now: whether it
+/// What a standing notification's describer says of it now; `None` for any
+/// other.
+async fn standing_says(state: &AppState, row: &Pushing) -> anyhow::Result<Option<Said>> {
+    let describers = state.ext::<Describers>();
+    let Some(describer) = describers.get(&row.kind) else {
+        return Ok(None);
+    };
+    let waiting = [Waiting {
+        actor_id: row.actor_id,
+        actors: row.actors,
+        data: row.data.clone(),
+    }];
+    // In the language the site serves the recipient's in.
+    let locale = state.wording_locale(&row.locale);
+    let said = describer
+        .describe(state, row.recipient, &waiting, &locale)
+        .await?
+        .pop();
+    Ok(Some(said.unwrap_or(Said::Done)))
+}
+
+/// For a standing notification, by what its describer `said`: whether it
 /// is pushed, and the mark it had been pushed through before (`None` when
 /// it isn't, after ending it if the describer called it done). Any other
 /// notification is pushed.
 async fn standing_push(
     state: &AppState,
     tx: &mut sqlx::PgConnection,
-    row: Pushing,
+    row: &Pushing,
+    said: Option<Said>,
     providers: &[&str],
 ) -> anyhow::Result<Option<Option<i64>>> {
-    let describers = state.ext::<Describers>();
     let mut after = None;
-    if let Some(describer) = describers.get(&row.kind) {
+    if let Some(said) = said {
         after = row.pushed_mark;
-        let waiting = [Waiting {
-            actor_id: row.actor_id,
-            actors: row.actors,
-            data: row.data,
-        }];
-        // In the language the site serves the recipient's in.
-        let locale = state.wording_locale(&row.locale);
-        let said = describer
-            .describe(state, row.recipient, &waiting, &locale)
-            .await?
-            .pop();
         match said {
-            Some(Said::Send(wording)) => {
+            Said::Send(wording) => {
                 // Pushed already: an event that announces nothing new
                 // (its message is gone).
                 if let (Some(mark), Some(pushed)) = (wording.mark, row.pushed_mark)
@@ -272,7 +305,10 @@ async fn standing_push(
                 {
                     return Ok(None);
                 }
-                let quiet = describers.timing(state, &row.kind).push_quiet;
+                let quiet = state
+                    .ext::<Describers>()
+                    .timing(state, &row.kind)
+                    .push_quiet;
                 if let Some(ago) = row.pushed_ago
                     && ago < quiet.as_secs_f64()
                     && !seen_through(wording.seen, row.pushed_mark)
@@ -293,8 +329,8 @@ async fn standing_push(
                 .execute(&mut *tx)
                 .await?;
             }
-            Some(Said::Wait) => return Ok(None),
-            Some(Said::Done) | None => {
+            Said::Wait => return Ok(None),
+            Said::Done => {
                 delete_done(tx, &[row.id]).await?;
                 return Ok(None);
             }

@@ -443,10 +443,28 @@ async fn spam_is_held_for_moderators(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(logged, 1);
-    assert_eq!(
-        comment(&app, note, &ana, "cheapest pillows").await.status,
-        StatusCode::CREATED
-    );
+    let allowed = comment(&app, note, &ana, "cheapest pillows").await;
+    assert_eq!(allowed.status, StatusCode::CREATED);
+    // An edit too, which leaves the text as it was; the log names what it
+    // was of.
+    let id = allowed.body["id"].as_str().unwrap();
+    let edit = format!("/api/v1/comments/{id}");
+    app.patch(&edit, &ana.auth, json!({ "body": "Now cheap pills" }))
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "spam");
+    let body: String = sqlx::query_scalar("SELECT body FROM comments WHERE id = $1::bigint")
+        .bind(id.parse::<i64>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(body, "cheapest pillows");
+    let of: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT content_id::text FROM spam_log WHERE verdict = 'refused' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(of, [None, Some(id.to_owned())]);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

@@ -56,9 +56,11 @@ struct Fake {
     refunds_unlisted: bool,
     /// Keep the next reading of a subscription on its way.
     held_reading: Option<Arc<Gate>>,
+    /// Keep the next checkout's page on its way.
+    held_checkout: Option<Arc<Gate>>,
 }
 
-/// A reading taken from Stripe that arrives when it is let go.
+/// An answer of Stripe's that arrives when it is let go.
 #[derive(Default)]
 struct Gate {
     taken: Notify,
@@ -72,6 +74,11 @@ async fn create(
     headers: HeaderMap,
     Form(form): Form<HashMap<String, String>>,
 ) -> (StatusCode, Json<Value>) {
+    let held = fake.lock().unwrap().held_checkout.take();
+    if let Some(gate) = held {
+        gate.taken.notify_one();
+        gate.let_go.notified().await;
+    }
     let mut fake = fake.lock().unwrap();
     if fake.down {
         return (
@@ -1197,6 +1204,27 @@ async fn a_checkout_stripe_wont_open_fails_the_order(pool: PgPool) {
     let mine = app.get("/api/v1/payments/orders", &ana.auth).await;
     assert_eq!(mine.body["items"][0]["status"], "failed", "{}", mine.body);
     assert_eq!(mine.body["items"][0]["failure"], "checkout_not_opened");
+}
+
+/// Stripe may take seconds to answer: the app's only connection serves
+/// others meanwhile.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_checkout_on_its_way_holds_no_connection(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let ana = app.member("ana").await;
+    let gate = Arc::new(Gate::default());
+    fake.lock().unwrap().held_checkout = Some(gate.clone());
+    let meanwhile = async {
+        gate.taken.notified().await;
+        let me = app.get("/api/v1/me", &ana.auth).await;
+        gate.let_go.notify_one();
+        me
+    };
+    let (_, me) = tokio::join!(checkout(&app, &ana, premium), meanwhile);
+    me.assert_ok();
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

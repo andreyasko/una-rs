@@ -417,6 +417,7 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
         .collect();
     assert_eq!(pools, BTreeSet::from(["rw"]));
     let max = scrape.value("una_db_pool_max_connections", &[("pool", "rw")]);
+    let pool = app.state().db().rw();
     assert_eq!(max, f64::from(pool.options().get_max_connections()));
     let open = scrape.value(
         "una_db_pool_connections",

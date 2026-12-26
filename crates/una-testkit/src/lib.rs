@@ -38,6 +38,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
+use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 use una_core::{Clock, Id, ManualClock};
 use una_db::Db;
@@ -206,6 +207,42 @@ impl Module for TestkitModule {
     }
 }
 
+/// The app's database, with one connection for its requests and jobs.
+///
+/// A request that holds a connection (an open transaction) while it takes
+/// another is answered as long as there is one to take. A server whose
+/// requests each hold one and wait for a second answers nobody until they
+/// time out. Here there is no second, so the first such request fails its
+/// test, as `503 overloaded`. Take what the open transaction needs before
+/// it begins, or read it on the transaction. Only a test of several requests
+/// at once needs more than one: see [`racing`].
+fn one_connection(pool: &PgPool) -> Db {
+    if pool.connect_options().get_application_name() == Some(RACING) {
+        return Db::from_pool(pool.clone());
+    }
+    let one = PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(std::time::Duration::from_secs(10))
+        .connect_lazy_with((*pool.connect_options()).clone());
+    Db::from_pools(one, pool.clone())
+}
+
+const RACING: &str = "una-racing";
+
+/// `pool` for the app of a test whose requests run at once and wait for each
+/// other in the database, each holding a connection meanwhile. Any other
+/// test's app has one connection, so that a request needing two fails:
+///
+/// ```ignore
+/// let app = app(&racing(&pool)).await;
+/// ```
+pub fn racing(pool: &PgPool) -> PgPool {
+    let options = pool.connect_options().as_ref().clone();
+    PgPoolOptions::new()
+        .max_connections(10)
+        .connect_lazy_with(options.application_name(RACING))
+}
+
 /// How a request authenticates.
 #[derive(Debug, Clone)]
 pub enum Auth {
@@ -252,7 +289,7 @@ impl TestApp {
         modules: Vec<Arc<dyn Module>>,
         configure: impl FnOnce(&mut Config),
     ) -> Self {
-        Self::build(pool, modules, configure, None, Db::from_pool(pool.clone())).await
+        Self::build(pool, modules, configure, None, one_connection(pool)).await
     }
 
     /// Like [`TestApp::with_config`], with reads through `Db::ro` going to
@@ -266,7 +303,7 @@ impl TestApp {
         let mut all = core_modules();
         all.extend(modules);
         let replica = Replica::new(pool);
-        let db = Db::from_pool(pool.clone()).with_read_pool(replica.pool());
+        let db = one_connection(pool).with_read_pool(replica.pool());
         (Self::build(pool, all, configure, None, db).await, replica)
     }
 
@@ -285,7 +322,7 @@ impl TestApp {
             modules,
             configure,
             Some(metrics),
-            Db::from_pool(pool.clone()),
+            one_connection(pool),
         )
         .await
     }

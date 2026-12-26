@@ -954,7 +954,7 @@ async fn under_a_placeholder(app: &TestApp) -> Under {
 /// An erased comment that was deleted before hangs under a placeholder whose
 /// last live reply goes at the same moment, and takes it along.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn a_deleted_reply_erased_while_its_placeholder_goes_waits_for_nothing(pool: PgPool) {
+async fn a_deleted_reply_erased_while_its_placeholder_goes_waits_its_turn(pool: PgPool) {
     let app = app(&pool).await;
     let Under {
         ana,
@@ -968,28 +968,15 @@ async fn a_deleted_reply_erased_while_its_placeholder_goes_waits_for_nothing(poo
     app.kernel.run_pending().await.unwrap();
     erase(&pool, &bob, true).await;
 
-    let mut gate = pool.begin().await.unwrap();
-    sqlx::query(REPLIES)
-        .bind(top.parse::<i64>().unwrap())
-        .execute(&mut *gate)
-        .await
-        .unwrap();
     let last = format!("/api/v1/comments/{last}");
-    let erased = async {
-        blocked(&mut gate, 1).await;
-        let mut run = std::pin::pin!(app.kernel.run_pending());
-        // It needn't wait for the delete; if it does, both are let go on.
-        let ran = tokio::select! {
-            ran = &mut run => Some(ran),
-            () = blocked(&mut gate, 2) => None,
-        };
-        gate.commit().await.unwrap();
-        match ran {
-            Some(ran) => ran,
-            None => run.await,
-        }
-    };
-    let (deleted, ran) = futures::join!(app.delete(&last, &cyd.auth), erased);
+    let (deleted, ran) = overlap(
+        &pool,
+        REPLIES,
+        top.parse().unwrap(),
+        app.delete(&last, &cyd.auth),
+        app.kernel.run_pending(),
+    )
+    .await;
     ran.unwrap();
     assert_eq!(failures(&pool).await, []);
     deleted.assert_status(StatusCode::NO_CONTENT);
@@ -1002,9 +989,8 @@ async fn a_deleted_reply_erased_while_its_placeholder_goes_waits_for_nothing(poo
     assert_eq!(left, 0);
 }
 
-/// The same, with the reply that was deleted before the row both want: a
-/// comment's own row comes before its shared row, for the erasure of the
-/// one as for the placeholder's end.
+/// The same, with the delete held up at the reply that was deleted before,
+/// which both want.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_deleted_reply_erased_as_its_placeholder_takes_it_waits_its_turn(pool: PgPool) {
     let app = app(&pool).await;
@@ -1062,4 +1048,106 @@ async fn an_edit_puts_no_words_in_an_unanswered_comment_deleted_meanwhile(pool: 
         .await
         .unwrap();
     assert_ne!(body, "Still here");
+}
+
+/// A moderator resolves the report of a reply that was deleted before, as the
+/// last live one beside it goes and takes the placeholder above both along.
+async fn resolved_as_its_placeholder_goes(pool: PgPool, action: &str) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let moe = app.member("moe").await;
+    app.grant(&moe, "moderator").await;
+    let (post, top, top_path) = commented(&app, &ana, &ana).await;
+    let gone = comment(&app, &bob, post, Some(&top)).await;
+    let last = comment(&app, &cyd, post, Some(&top)).await;
+    let resolve = report(&app, &pool, &cyd, &gone).await;
+    for (path, who) in [
+        (&format!("/api/v1/comments/{gone}"), &bob),
+        (&top_path, &ana),
+    ] {
+        app.delete(path, &who.auth)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+    }
+    let (path, body) = if action == "approve" {
+        (
+            format!("/api/v1/moderation/content/{gone}"),
+            json!({ "decision": action }),
+        )
+    } else {
+        (resolve, json!({ "action": action }))
+    };
+    let last = format!("/api/v1/comments/{last}");
+    let (deleted, decided) = overlap(
+        &pool,
+        STATS,
+        post,
+        app.delete(&last, &cyd.auth),
+        app.post(&path, &moe.auth, body),
+    )
+    .await;
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    // The report went with the reply.
+    decided.assert_problem(StatusCode::NOT_FOUND, "not_found");
+    assert_eq!(stats(&app, &ana, post).await["comments"], 0);
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_reply_rejected_as_its_placeholder_goes(pool: PgPool) {
+    resolved_as_its_placeholder_goes(pool, "reject").await;
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_reply_deleted_by_a_moderator_as_its_placeholder_goes(pool: PgPool) {
+    resolved_as_its_placeholder_goes(pool, "delete").await;
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_reply_approved_as_its_placeholder_goes(pool: PgPool) {
+    resolved_as_its_placeholder_goes(pool, "approve").await;
+}
+
+/// The owner of an item is erased, and its comments with it, as the last
+/// live reply under a placeholder goes: the reply beside it that was deleted
+/// before is newer, so the erasure comes to that one first and the delete to
+/// it last.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_item_erased_as_the_last_reply_in_a_thread_goes(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let (post, top, top_path) = commented(&app, &ana, &bob).await;
+    let last = comment(&app, &cyd, post, Some(&top)).await;
+    let gone = comment(&app, &bob, post, Some(&top)).await;
+    for path in [&format!("/api/v1/comments/{gone}"), &top_path] {
+        app.delete(path, &bob.auth)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+    }
+    app.kernel.run_pending().await.unwrap();
+    erase(&pool, &ana, true).await;
+    let last = format!("/api/v1/comments/{last}");
+    let (deleted, ran) = overlap(
+        &pool,
+        STATS,
+        post,
+        app.delete(&last, &cyd.auth),
+        app.kernel.run_pending(),
+    )
+    .await;
+    ran.unwrap();
+    assert_eq!(failures(&pool).await, []);
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM content")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }

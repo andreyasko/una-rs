@@ -229,10 +229,9 @@ async fn delete_items(
 
 /// Deletes the comments on `items`, whoever wrote them: they go with the
 /// items by themselves, but each with all that hangs on it, and an item may
-/// have more of them than one statement has time for. Newest first, so a
-/// reply goes before what it answers, and locked in that order, as whatever
-/// deletes comments locks them. Counts those it picked: one that someone else
-/// deletes meanwhile doesn't make the batch the last.
+/// have more of them than one statement has time for. Counts those it
+/// picked: one that someone else deletes meanwhile doesn't make the batch
+/// the last.
 async fn delete_comments_on(
     state: &AppState,
     items: &[i64],
@@ -242,25 +241,18 @@ async fn delete_comments_on(
         return Ok(());
     }
     una_kernel::jobs::in_batches(ITEM_COMMENT_BATCH as u64, budget, || async {
-        sqlx::query_scalar!(
-            r#"WITH picked AS MATERIALIZED (
-                   SELECT cm.id FROM UNNEST($1::bigint[]) AS item (id)
-                   CROSS JOIN LATERAL (SELECT id FROM comments WHERE target_id = item.id
-                                       ORDER BY id DESC LIMIT $2) cm
-                   LIMIT $2
-               ), held AS MATERIALIZED (
-                   SELECT id FROM comments WHERE id IN (SELECT id FROM picked)
-                   ORDER BY id DESC FOR UPDATE
-               ), gone AS (
-                   DELETE FROM comments WHERE id IN (SELECT id FROM held)
-               )
-               SELECT count(*) AS "n!" FROM picked"#,
+        let picked = sqlx::query_scalar!(
+            r#"SELECT cm.id AS "id!" FROM UNNEST($1::bigint[]) AS item (id)
+               CROSS JOIN LATERAL (SELECT id FROM comments WHERE target_id = item.id
+                                   ORDER BY id DESC LIMIT $2) cm
+               LIMIT $2"#,
             items,
             ITEM_COMMENT_BATCH,
         )
-        .fetch_one(state.db().rw())
-        .await
-        .map(|n| n as u64)
+        .fetch_all(state.db().rw())
+        .await?;
+        crate::comments::delete_comments(state, &picked).await?;
+        Ok(picked.len() as u64)
     })
     .await?;
     Ok(())
@@ -499,6 +491,10 @@ async fn again(state: &AppState, job: EraseProfile) -> Result<()> {
 /// too, so a reply can't land under a comment being deleted, and those of the
 /// placeholders above it, in the order a delete by hand takes them.
 async fn erase_comment(state: &AppState, id: Id) -> Result<()> {
+    let mut tx = state.db().rw().begin().await?;
+    if !crate::comments::hold_thread_of(&mut tx, id).await? {
+        return Ok(());
+    }
     // One deleted before is out of the counts, and what it answered doesn't
     // stay for it, so it goes alone: a placeholder above it, going with its
     // last reply, takes this one after itself. By its own row, which its
@@ -510,12 +506,12 @@ async fn erase_comment(state: &AppState, id: Id) -> Result<()> {
                            WHERE r.parent_id = $1 AND c.state <> 'deleted')",
         id.get(),
     )
-    .execute(state.db().rw())
+    .execute(&mut *tx)
     .await?;
     if gone.rows_affected() > 0 {
+        tx.commit().await?;
         return Ok(());
     }
-    let mut tx = state.db().rw().begin().await?;
     if !crate::comments::lock_up(&mut tx, id).await? {
         return Ok(());
     }

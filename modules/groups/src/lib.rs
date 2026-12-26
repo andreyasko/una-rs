@@ -214,27 +214,20 @@ async fn delete_content(state: &AppState, group: i64) -> anyhow::Result<()> {
         .map(|n| n as u64)
     })
     .await?;
-    // Comments by their own rows, newest first, which their shared rows
-    // follow, and before the items they are on, which would take all of their
-    // comments in one statement.
+    // Comments before the items they are on, which would take all of their
+    // comments in one statement. Newest first, so a reply goes before what it
+    // answers.
     una_kernel::jobs::in_batches(DELETE_BATCH as u64, left(), || async {
-        sqlx::query_scalar!(
-            r#"WITH picked AS MATERIALIZED (
-                   SELECT c.id FROM content c JOIN comments cm ON cm.id = c.id
-                   WHERE c.context_id = $1 AND c.kind = 'comment' ORDER BY c.id DESC LIMIT $2
-               ), held AS MATERIALIZED (
-                   SELECT id FROM comments WHERE id IN (SELECT id FROM picked)
-                   ORDER BY id DESC FOR UPDATE
-               ), gone AS (
-                   DELETE FROM comments WHERE id IN (SELECT id FROM held)
-               )
-               SELECT count(*) AS "n!" FROM picked"#,
+        let picked = sqlx::query_scalar!(
+            "SELECT c.id FROM content c JOIN comments cm ON cm.id = c.id
+             WHERE c.context_id = $1 AND c.kind = 'comment' ORDER BY c.id DESC LIMIT $2",
             group,
             DELETE_BATCH,
         )
-        .fetch_one(state.db().rw())
-        .await
-        .map(|n| n as u64)
+        .fetch_all(state.db().rw())
+        .await?;
+        una_social::delete_comments(state, &picked).await?;
+        Ok(picked.len() as u64)
     })
     .await?;
     if left().is_zero() {

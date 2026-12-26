@@ -49,8 +49,8 @@ use una_mail::{Mailer, SentEmail};
 
 pub use serde_json;
 
-/// Waits until `n` statements in this test's database wait for a row another
-/// transaction holds. `conn` is the one holding it, so the wait takes no
+/// Waits until `n` statements in this test's database wait for a row or an
+/// advisory lock another transaction holds. `conn` is the one holding it, so the wait takes no
 /// connection from the requests. For a test of what two changes at once do:
 /// each is known to have come as far as the row before it is let go.
 ///
@@ -66,7 +66,7 @@ pub async fn blocked(conn: &mut sqlx::PgConnection, n: i64) {
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity
              WHERE datname = current_database() AND wait_event_type = 'Lock'
-               AND wait_event IN ('transactionid', 'tuple')",
+               AND wait_event IN ('transactionid', 'tuple', 'advisory')",
         )
         .fetch_one(&mut *conn)
         .await
@@ -76,7 +76,7 @@ pub async fn blocked(conn: &mut sqlx::PgConnection, n: i64) {
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    panic!("{n} statements should be waiting for a row by now");
+    panic!("{n} statements should be waiting for a lock by now");
 }
 
 /// Answers `request` when `change`, a statement on the row `$1`, is

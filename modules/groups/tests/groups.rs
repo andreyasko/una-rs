@@ -2280,3 +2280,54 @@ async fn a_group_closed_again_while_a_thread_in_it_goes(pool: PgPool) {
     delete_comment(&app, &ana, &top).await;
     close_while_deleting(&app, &ana, &club, on, &reply).await;
 }
+
+/// A group is deleted, and what was posted in it, as the last live reply
+/// under a deleted comment goes: the reply beside it that was deleted before
+/// is newer, so the group's deletion comes to that one first and the delete
+/// to it last.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_deleted_as_the_last_reply_in_a_thread_goes(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let posted = post(&app, &ana, &club, "Hello").await;
+    let on = posted.body["id"].as_str().unwrap();
+    let top = comment(&app, &ana, on, None).await;
+    let last = comment(&app, &ana, on, Some(&top)).await;
+    let before = comment(&app, &ana, on, Some(&top)).await;
+    for id in [&before, &top] {
+        delete_comment(&app, &ana, id).await;
+    }
+    app.kernel.run_pending().await.unwrap();
+
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE")
+        .bind(on.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let group_deleted = async {
+        blocked(&mut gate, 1).await;
+        app.delete(&format!("/api/v1/groups/{club}"), &ana.auth)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(app.kernel.run_pending(), release).0
+    };
+    let ((), ran) = futures::join!(delete_comment(&app, &ana, &last), group_deleted);
+    ran.unwrap();
+    let failed: Vec<String> =
+        sqlx::query_scalar("SELECT last_error FROM jobs WHERE last_error IS NOT NULL")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert!(failed.is_empty(), "{failed:?}");
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM content")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}

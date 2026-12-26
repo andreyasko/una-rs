@@ -39,6 +39,7 @@ use una_kernel::{
 };
 use utoipa_axum::router::OpenApiRouter;
 
+pub use comments::delete_comments;
 pub use links::{
     LinkImage, LinkPreview, LinkPreviewSettings, LinkPreviewState, extract_urls, links_for,
     load_links_for,

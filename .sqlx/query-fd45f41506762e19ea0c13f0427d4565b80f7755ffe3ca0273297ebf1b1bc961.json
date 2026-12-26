@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pg_advisory_xact_lock(k)\n         FROM (SELECT DISTINCT hashtextextended('social.thread:' || id, 0) AS k\n               FROM unnest($1::bigint[]) AS item (id) ORDER BY k) keys",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pg_advisory_xact_lock",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "fd45f41506762e19ea0c13f0427d4565b80f7755ffe3ca0273297ebf1b1bc961"
+}

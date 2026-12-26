@@ -681,8 +681,68 @@ pub(crate) async fn mark_deleted(
     Ok(true)
 }
 
+/// Lets one transaction at a time delete comments on each of `items` or
+/// decide about one, until it ends. A delete takes a comment and then what
+/// it answered, and with the last reply to a placeholder the replies to it
+/// that were deleted before, wherever they are in the thread: no order of
+/// their rows alone is every such change's. So this comes first of all a
+/// transaction locks, and whoever waits for it holds nothing.
+async fn hold_threads(conn: &mut sqlx::PgConnection, items: &[i64]) -> sqlx::Result<()> {
+    sqlx::query!(
+        "SELECT pg_advisory_xact_lock(k)
+         FROM (SELECT DISTINCT hashtextextended('social.thread:' || id, 0) AS k
+               FROM unnest($1::bigint[]) AS item (id) ORDER BY k) keys",
+        items,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// [`hold_threads`] for the item comment `id` is on. Answers whether the
+/// comment was there.
+pub(crate) async fn hold_thread_of(conn: &mut sqlx::PgConnection, id: Id) -> sqlx::Result<bool> {
+    let item = sqlx::query_scalar!("SELECT target_id FROM comments WHERE id = $1", id.get())
+        .fetch_optional(&mut *conn)
+        .await?;
+    let Some(item) = item else {
+        return Ok(false);
+    };
+    hold_threads(conn, &[item]).await?;
+    Ok(true)
+}
+
+/// Deletes `comments` for good, a batch of those on items that go too:
+/// nothing is counted, and no module told. Newest first, so a reply goes
+/// before what it answers; their shared rows follow.
+pub async fn delete_comments(state: &AppState, comments: &[i64]) -> sqlx::Result<()> {
+    if comments.is_empty() {
+        return Ok(());
+    }
+    let mut tx = state.db().rw().begin().await?;
+    let items = sqlx::query_scalar!(
+        "SELECT DISTINCT target_id FROM comments WHERE id = ANY($1)",
+        comments
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    hold_threads(&mut tx, &items).await?;
+    sqlx::query!(
+        "WITH held AS MATERIALIZED (
+             SELECT id FROM comments WHERE id = ANY($1) ORDER BY id DESC FOR UPDATE
+         )
+         DELETE FROM comments WHERE id IN (SELECT id FROM held)",
+        comments
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Locks comment `id`, which a reply being written takes too, and the
-/// placeholders above it that may go with it: before the item's counters,
+/// placeholders above it that may go with it, once no other comment on its
+/// item is being deleted ([`hold_threads`]): before the item's counters,
 /// as a reply does, or the two would wait for each other. Then their shared
 /// rows, in the order of their ids as every change to many takes them (a
 /// group being closed). Answers whether the comment is there and isn't a
@@ -691,6 +751,9 @@ pub(crate) async fn mark_deleted(
 /// `NO KEY`, as another comment's delete may point its item at this one (a
 /// discussion's last reply), and that key's check would wait for more.
 pub(crate) async fn lock_up(conn: &mut sqlx::PgConnection, id: Id) -> Result<bool> {
+    if !hold_thread_of(&mut *conn, id).await? {
+        return Ok(false);
+    }
     let mut next = Some(id);
     let mut whole = false;
     let mut going = Vec::new();

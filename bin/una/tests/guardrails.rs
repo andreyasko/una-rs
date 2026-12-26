@@ -2138,6 +2138,74 @@ async fn what_refers_to_a_person_says_how_it_is_erased(pool: PgPool) {
     }
 }
 
+/// A restored site behaves as the one it came from: pg_dump writes
+/// `IS DISTINCT FROM` without naming the operator, so on a citext column a
+/// restore compares text, case and all. Such a condition folds the case in
+/// text itself: `lower(NEW.handle::text)`.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn trigger_conditions_survive_a_restore(pool: PgPool) {
+    let changed_by_a_restore = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT t.tgname::text FROM pg_trigger t
+             JOIN pg_attribute a ON a.attrelid = t.tgrelid AND a.atttypid = 'citext'::regtype
+             WHERE NOT t.tgisinternal
+               AND pg_get_triggerdef(t.oid)
+                   ~* ('(old|new)\\.' || a.attname || ' IS (NOT )?DISTINCT FROM|DISTINCT FROM (old|new)\\.' || a.attname || '\\M')
+             ORDER BY 1",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(changed_by_a_restore().await, Vec::<String>::new());
+    sqlx::raw_sql(
+        "CREATE TRIGGER planted AFTER UPDATE ON profiles FOR EACH ROW
+             WHEN (NEW.handle IS DISTINCT FROM OLD.handle)
+             EXECUTE FUNCTION identity_refuse_retired_handle()",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(changed_by_a_restore().await, ["planted"]);
+}
+
+/// A member's export is a copy of what the site holds about them: every
+/// column that refers to a person, and every content kind's table, says
+/// which part of it has the rows, or why none does
+/// (`guardrails::PLATFORM_EXPORT`, which a site's run of the same check has
+/// too).
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_the_site_holds_of_a_person_is_in_their_export(pool: PgPool) {
+    use guardrails::Exported;
+
+    let app = std::sync::Arc::new(TestApp::with_modules(&pool, modules::all(), |_| {}).await);
+    guardrails::export_is_declared(&app, &[]).await;
+
+    // A table nobody spoke for fails, and so does a new kind's, which
+    // names no one: its author is on `content`.
+    let refused = |column: &'static str, declared: Vec<(&'static str, Exported)>| {
+        let (app, pool) = (app.clone(), pool.clone());
+        async move {
+            let sql = format!("DROP TABLE IF EXISTS planted; CREATE TABLE planted ({column})");
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+                .execute(&pool)
+                .await
+                .unwrap();
+            tokio::spawn(async move { guardrails::export_is_declared(&app, &declared).await })
+                .await
+                .is_err()
+        }
+    };
+    let person = "profile_id bigint REFERENCES profiles (id) ON DELETE CASCADE";
+    let kind = "id bigint PRIMARY KEY REFERENCES content (id) ON DELETE CASCADE, body text";
+    assert!(refused(person, vec![]).await);
+    assert!(refused(kind, vec![]).await);
+    assert!(!refused(person, vec![("planted.profile_id", Exported::In("posts"))]).await);
+    assert!(!refused(kind, vec![("planted.id", Exported::Out("a test's"))]).await);
+    // A part that no module makes holds nothing.
+    assert!(refused(kind, vec![("planted.id", Exported::In("planted"))]).await);
+}
+
 /// Discovery states the limits the socket enforces, from the same constants,
 /// and the ping interval the server is configured with.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

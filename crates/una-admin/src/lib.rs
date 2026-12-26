@@ -31,6 +31,7 @@ use utoipa_axum::routes;
 
 mod accounts;
 mod audit_log;
+mod export;
 mod i18n;
 mod jobs;
 mod moved_switches;
@@ -138,6 +139,7 @@ impl Module for AdminModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.requires::<una_acl::Acl>();
+        r.requires::<una_identity::export::ExportSources>();
         r.settings::<StudioSettings>();
         r.extension(|_state: AppState| async { Ok(SettingsChecks::default()) });
         r.extension(|state: AppState| async move {
@@ -178,6 +180,11 @@ impl Module for AdminModule {
             Ok(())
         });
         r.install(|state: AppState| async move { moved_switches::install(&state).await });
+        r.install(|state: AppState| async move {
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(std::sync::Arc::new(export::StudioExport))
+        });
         r.background("admin.live_dashboard", studio::live_dashboard);
         r.settings::<RoleSettings>();
         r.translations("en", include_str!("../i18n/en.json"));

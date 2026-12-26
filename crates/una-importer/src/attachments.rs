@@ -49,7 +49,7 @@ use una_media::{ImportedFile, ImportedObject, MediaKind};
 
 use crate::map::Entity;
 use crate::media::{self, Stored};
-use crate::source::{int, missing_table, text, time};
+use crate::source::{int, missing_table, rows_if_installed, text, time};
 use crate::{BATCH, Import};
 
 /// UNA's storage of pictures uploaded in its editor.
@@ -1634,7 +1634,8 @@ pub(crate) async fn profile_pictures(import: &mut Import<'_>) -> anyhow::Result<
                 .bind(after)
                 .bind(BATCH)
                 .fetch_all(&import.source)
-                .await?;
+                .await;
+            let rows = rows_if_installed(rows)?;
             let Some(last) = rows.last().map(|r| int(r, "profile")) else {
                 break;
             };

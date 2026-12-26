@@ -196,3 +196,29 @@ async fn an_unconfirmed_account_does_not_greet(pool: PgPool) {
     // Refused for the account's standing, which the code says, so clients can say what to do.
     assert_eq!(reply.code(), Some("email_unverified"));
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_export_has_the_members_own_greetings(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let bob = app.member("bob").await;
+    for (who, body) in [(&ana, "Hi"), (&bob, "Hello")] {
+        let reply = app
+            .post(GREETINGS, &who.auth, json!({ "body": body }))
+            .await;
+        assert_eq!(reply.status, 201, "{}", reply.body);
+    }
+    let scope = una_identity::export::scope(app.state(), ana.account_id)
+        .await
+        .unwrap();
+    let sources = app
+        .state()
+        .ext::<una_identity::export::ExportSources>()
+        .all();
+    let hello = sources.iter().find(|s| s.name() == "hello").unwrap();
+    let part = hello.export(app.state(), &scope).await.unwrap();
+    let greetings = part.data["greetings"].as_array().unwrap();
+    assert_eq!(greetings.len(), 1, "{}", part.data);
+    assert_eq!(greetings[0]["body"], "Hi");
+    assert_eq!(greetings[0]["profile"], json!(ana.profile_id));
+}

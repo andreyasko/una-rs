@@ -134,3 +134,11 @@ async fn what_refers_to_a_person_says_how_it_is_erased(pool: PgPool) {
     let greetings = guardrails::Erasure::Kept("a greeting stays, as what else they wrote does");
     guardrails::erasure_is_declared(&pool, &[("hello_greetings.profile_id", greetings)]).await;
 }
+
+/// And which part of a member's export has it.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn what_the_site_holds_of_a_person_is_in_their_export(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, site::modules(), |_| {}).await;
+    let greetings = guardrails::Exported::In("hello");
+    guardrails::export_is_declared(&app, &[("hello_greetings.profile_id", greetings)]).await;
+}

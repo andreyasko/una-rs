@@ -9,6 +9,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::PgPool;
 use una_acl::{Acl, RoleSet};
 use una_core::{Clock, Error};
@@ -233,12 +234,17 @@ async fn a_role_ends_with_its_term(pool: PgPool) {
     una_acl::assign_role(app.state().db(), ana.account_id, "moderator", term, None)
         .await
         .unwrap();
+    let feature = format!("/api/v1/profiles/{}/featured", ana.profile_id);
     app.travel(DAY).await;
     // The session, with its roles, is in memory from here on.
     assert!(roles_of(&app, &ana).await.contains(&"moderator".to_owned()));
+    app.put(&feature, &ana.auth, json!({})).await.assert_ok();
 
     app.travel(DAY).await;
     assert!(!roles_of(&app, &ana).await.contains(&"moderator".to_owned()));
+    app.put(&feature, &ana.auth, json!({}))
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

@@ -16,7 +16,8 @@
 //! - Rust that reads the machine's clock itself, as signed file links and
 //!   what is said to Stripe do.
 //! - A pool or connection the app doesn't have, open since before the
-//!   first travel, and a second app on the same database: its clock and
+//!   first travel; the app's own `LISTEN` connection, which only hears of
+//!   changes; and a second app on the same database: its clock and
 //!   caches, though not its database.
 
 use std::time::Duration;

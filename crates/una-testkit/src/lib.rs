@@ -17,6 +17,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod fakes;
 pub mod guardrails;
 mod letters;
 mod recorded;
@@ -24,6 +25,7 @@ mod replica;
 mod reply;
 mod travel;
 
+pub use fakes::{Answer, Asked, FakeHttp, fake_http};
 pub use letters::mailboxes;
 pub use recorded::Notified;
 pub use replica::Replica;

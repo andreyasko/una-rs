@@ -264,6 +264,24 @@ follow, it says `now()` in SQL, not `CURRENT_DATE`, `CURRENT_TIMESTAMP` or
 `localtimestamp`, and in Rust compares what the database stamped with
 `state.clock().database_now()`, not `Utc::now()`.
 
+What a module calls out to is stood in for by a server on this machine:
+
+```rust
+let shop = una_testkit::fake_http().await;
+shop.stub(Method::GET, "/items/{id}", Answer::json(json!({ "price": 5 })));
+// ... the module, set up with `shop.base()` as the shop's address, calls it ...
+let asked = shop.assert_called(Method::GET, "/items/{id}");
+assert_eq!(asked.header("authorization"), Some("Bearer key"));
+```
+
+`stub_each` answers with several in turn and `stub_with` with what a closure
+makes of the request; `Answer::delay` and `Answer::dropped` are for what
+happens when the other side is slow or gone. A request nothing was stubbed
+for is answered `501` and fails the test when the server is dropped, so keep
+it until the calls are made. `una_kernel::outbound` refuses this machine's
+addresses here too: the module's own setting for private networks, off by
+default, is what a test turns on.
+
 ## The guardrails
 
 `una_testkit::guardrails` holds the checks this repository runs over its

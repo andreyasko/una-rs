@@ -645,12 +645,15 @@ pub(crate) async fn is_placeholder(conn: &mut sqlx::PgConnection, id: Id) -> Res
     .await?)
 }
 
-/// Whether anything that isn't deleted answers comment `id`.
-pub(crate) async fn answered(conn: &mut sqlx::PgConnection, id: Id) -> Result<bool> {
+/// Whether anything that isn't deleted answers comment `id`, but for its
+/// reply `besides`.
+async fn answered(conn: &mut sqlx::PgConnection, id: Id, besides: Option<Id>) -> Result<bool> {
     Ok(sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM comments r JOIN content c ON c.id = r.id
-                          WHERE r.parent_id = $1 AND c.state <> 'deleted') AS "answered!""#,
+                          WHERE r.parent_id = $1 AND r.id IS DISTINCT FROM $2
+                            AND c.state <> 'deleted') AS "answered!""#,
         id.get(),
+        besides.map(Id::get),
     )
     .fetch_one(conn)
     .await?)
@@ -667,12 +670,10 @@ pub(crate) async fn mark_deleted(
     state: &AppState,
     id: Id,
 ) -> Result<bool> {
-    if !lock_up(&mut *conn, id).await? {
-        return Ok(false);
-    }
-    // Read after the lock: a reply that took it first is seen.
-    if answered(&mut *conn, id).await? {
-        return empty(conn, state, id).await;
+    match lock_up(&mut *conn, id).await? {
+        Held::Gone | Held::Deleted => return Ok(false),
+        Held::Answered => return empty(conn, state, id).await,
+        Held::Last => {}
     }
     let Some(change) = uncount(&mut *conn, state, id).await? else {
         return Ok(false);
@@ -701,7 +702,7 @@ async fn hold_threads(conn: &mut sqlx::PgConnection, items: &[i64]) -> sqlx::Res
 
 /// [`hold_threads`] for the item comment `id` is on. Answers whether the
 /// comment was there.
-pub(crate) async fn hold_thread_of(conn: &mut sqlx::PgConnection, id: Id) -> sqlx::Result<bool> {
+async fn hold_thread_of(conn: &mut sqlx::PgConnection, id: Id) -> sqlx::Result<bool> {
     let item = sqlx::query_scalar!("SELECT target_id FROM comments WHERE id = $1", id.get())
         .fetch_optional(&mut *conn)
         .await?;
@@ -740,46 +741,92 @@ pub async fn delete_comments(state: &AppState, comments: &[i64]) -> sqlx::Result
     Ok(())
 }
 
+/// What a comment is once [`lock_up`] holds it.
+pub(crate) enum Held {
+    /// It isn't there, or is a placeholder already.
+    Gone,
+    /// Deleted before, and nothing that isn't answers it.
+    Deleted,
+    /// Something that isn't deleted answers it, so its place stays.
+    Answered,
+    /// Nothing that isn't deleted answers it: it goes, and so do the
+    /// placeholders above it that nothing else answers.
+    Last,
+}
+
 /// Locks comment `id`, which a reply being written takes too, and the
-/// placeholders above it that may go with it, once no other comment on its
-/// item is being deleted ([`hold_threads`]): before the item's counters,
-/// as a reply does, or the two would wait for each other. Then their shared
-/// rows, in the order of their ids as every change to many takes them (a
-/// group being closed). Answers whether the comment is there and isn't a
-/// placeholder.
+/// placeholders above it that go with it, once no other comment on its item
+/// is being deleted ([`hold_threads`]): before the item's counters, as a
+/// reply does, or the two would wait for each other. Then the shared rows of
+/// all that goes, the replies deleted before with them, in the order of
+/// their ids as every change to many takes them. A group being closed may
+/// hold any of them, also one that was deleted while it waited for another.
 ///
 /// `NO KEY`, as another comment's delete may point its item at this one (a
 /// discussion's last reply), and that key's check would wait for more.
-pub(crate) async fn lock_up(conn: &mut sqlx::PgConnection, id: Id) -> Result<bool> {
+pub(crate) async fn lock_up(conn: &mut sqlx::PgConnection, id: Id) -> Result<Held> {
     if !hold_thread_of(&mut *conn, id).await? {
-        return Ok(false);
+        return Ok(Held::Gone);
     }
-    let mut next = Some(id);
-    let mut whole = false;
-    let mut going = Vec::new();
-    while let Some(at) = next {
-        let row = sqlx::query!(
-            r#"SELECT parent_id AS "parent_id: Id", erased_at IS NOT NULL AS "erased!"
-               FROM comments WHERE id = $1 FOR NO KEY UPDATE"#,
-            at.get(),
-        )
-        .fetch_optional(&mut *conn)
-        .await?;
-        let Some(row) = row else {
-            break;
-        };
-        if at == id {
-            whole = !row.erased;
-        }
+    let own = match lock_one(&mut *conn, id).await? {
+        Some(own) if !own.erased => own,
+        _ => return Ok(Held::Gone),
+    };
+    // Read after the lock: a reply that took it first is seen.
+    if answered(&mut *conn, id, None).await? {
+        una_content::hold_all(conn, &[id.get()]).await?;
+        return Ok(Held::Answered);
+    }
+    let mut going = vec![id.get()];
+    // What a comment deleted before answered doesn't stay for it.
+    let mut above = own.parent_id.filter(|_| !own.deleted);
+    let mut below = id;
+    while let Some(at) = above {
         // Nothing above a comment that stays goes.
-        if at != id && !row.erased {
-            break;
-        }
+        let goes = match lock_one(&mut *conn, at).await? {
+            Some(row) if row.erased && !answered(&mut *conn, at, Some(below)).await? => row,
+            _ => break,
+        };
         going.push(at.get());
-        next = row.parent_id;
+        below = at;
+        above = goes.parent_id;
     }
-    una_content::hold_all(conn, &going).await?;
-    Ok(whole)
+    sqlx::query_scalar!(
+        "WITH RECURSIVE going AS (
+             SELECT id FROM unnest($1::bigint[]) AS top (id)
+             UNION SELECT r.id FROM going g JOIN comments r ON r.parent_id = g.id
+         )
+         SELECT id FROM content WHERE id IN (SELECT id FROM going)
+         ORDER BY id FOR NO KEY UPDATE",
+        &going,
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(if own.deleted {
+        Held::Deleted
+    } else {
+        Held::Last
+    })
+}
+
+/// A comment's own row, locked.
+struct Locked {
+    parent_id: Option<Id>,
+    erased: bool,
+    deleted: bool,
+}
+
+async fn lock_one(conn: &mut sqlx::PgConnection, id: Id) -> Result<Option<Locked>> {
+    Ok(sqlx::query_as!(
+        Locked,
+        r#"SELECT cm.parent_id AS "parent_id: Id", cm.erased_at IS NOT NULL AS "erased!",
+                  c.state = 'deleted' AS "deleted!"
+           FROM comments cm JOIN content c ON c.id = cm.id
+           WHERE cm.id = $1 FOR NO KEY UPDATE OF cm"#,
+        id.get(),
+    )
+    .fetch_optional(conn)
+    .await?)
 }
 
 /// Makes comment `id` a placeholder, as erasing its author does: no words,
@@ -906,7 +953,7 @@ pub(crate) async fn prune_placeholders(
         let Some(row) = row else {
             return Ok(());
         };
-        if answered(&mut *conn, id).await? {
+        if answered(&mut *conn, id, None).await? {
             return Ok(());
         }
         delete_for_good(&mut *conn, state, id).await?;

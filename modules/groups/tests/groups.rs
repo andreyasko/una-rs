@@ -2281,6 +2281,79 @@ async fn a_group_closed_again_while_a_thread_in_it_goes(pool: PgPool) {
     close_while_deleting(&app, &ana, &club, on, &reply).await;
 }
 
+/// Waits until a statement waits for a row that some transaction other than
+/// `conn`'s holds.
+async fn blocked_by_another(conn: &mut sqlx::PgConnection) {
+    for _ in 0..3_000 {
+        let waits: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                 SELECT 1 FROM pg_locks l
+                 WHERE NOT l.granted AND cardinality(pg_blocking_pids(l.pid)) > 0
+                   AND NOT pg_backend_pid() = ANY (pg_blocking_pids(l.pid))
+                   AND l.pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database()))",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        if waits {
+            return;
+        }
+        sqlx::query("SELECT pg_sleep(0.01)")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    panic!("a statement should be waiting for the other's row by now");
+}
+
+/// A group closed for the second time, so that the comment above two replies
+/// is its members' already, while the replies go one after the other. The
+/// first goes as the change waits for another post: it holds that reply's
+/// row all the same once it comes to it, and then waits for the second's,
+/// whose delete takes both.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_closed_again_while_the_replies_in_it_go(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let path = format!("/api/v1/groups/{club}");
+    let posted = post(&app, &ana, &club, "Hello").await;
+    let on = posted.body["id"].as_str().unwrap();
+    let top = comment(&app, &ana, on, None).await;
+    for visibility in ["closed", "public"] {
+        let change = json!({ "visibility": visibility });
+        app.patch(&path, &ana.auth, change).await.assert_ok();
+    }
+    let edited = post(&app, &ana, &club, "Edited").await;
+    let edited: i64 = edited.body["id"].as_str().unwrap().parse().unwrap();
+    let one = comment(&app, &ana, on, Some(&top)).await;
+    let last = comment(&app, &ana, on, Some(&top)).await;
+    delete_comment(&app, &ana, &top).await;
+
+    let mut edit = pool.begin().await.unwrap();
+    una_content::hold_all(&mut edit, &[edited]).await.unwrap();
+    let deletes = async {
+        blocked(&mut edit, 1).await;
+        delete_comment(&app, &ana, &one).await;
+        let mut counters = pool.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE")
+            .bind(on.parse::<i64>().unwrap())
+            .execute(&mut *counters)
+            .await
+            .unwrap();
+        let go_on = async {
+            blocked(&mut counters, 2).await;
+            edit.commit().await.unwrap();
+            blocked_by_another(&mut counters).await;
+            counters.commit().await.unwrap();
+        };
+        futures::join!(delete_comment(&app, &ana, &last), go_on);
+    };
+    let close = app.patch(&path, &ana.auth, json!({ "visibility": "closed" }));
+    let (closed, ()) = futures::join!(close, deletes);
+    closed.assert_ok();
+}
+
 /// A group is deleted, and what was posted in it, as the last live reply
 /// under a deleted comment goes: the reply beside it that was deleted before
 /// is newer, so the group's deletion comes to that one first and the delete

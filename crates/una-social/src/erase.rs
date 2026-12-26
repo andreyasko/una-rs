@@ -11,7 +11,7 @@
 //! batch at a time, and so do the comments on them). Then its comments on others' items: one no one answered is
 //! deleted; one with replies under it stays as a placeholder with no words
 //! and no author (`erased_at`), so the thread keeps its shape, until its
-//! last reply goes too ([`crate::comments::prune_placeholders`]). An
+//! last reply goes too ([`comments::lock_up`]). An
 //! erased item's uploads expire (a trigger on `media`) and
 //! `media.prune_uploads` deletes them with their files. Counters and
 //! the item's module (a discussion's last reply) follow as when a comment
@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use una_core::{Id, Result};
 use una_kernel::{AppState, Enqueue, Job};
 
+use crate::comments;
 use crate::interactions::lock_counters;
 
 /// Items deleted per statement.
@@ -251,7 +252,7 @@ async fn delete_comments_on(
         )
         .fetch_all(state.db().rw())
         .await?;
-        crate::comments::delete_comments(state, &picked).await?;
+        comments::delete_comments(state, &picked).await?;
         Ok(picked.len() as u64)
     })
     .await?;
@@ -492,52 +493,39 @@ async fn again(state: &AppState, job: EraseProfile) -> Result<()> {
 /// placeholders above it, in the order a delete by hand takes them.
 async fn erase_comment(state: &AppState, id: Id) -> Result<()> {
     let mut tx = state.db().rw().begin().await?;
-    if !crate::comments::hold_thread_of(&mut tx, id).await? {
-        return Ok(());
-    }
-    // One deleted before is out of the counts, and what it answered doesn't
-    // stay for it, so it goes alone: a placeholder above it, going with its
-    // last reply, takes this one after itself. By its own row, which its
-    // shared row follows, as when that placeholder takes it.
-    let gone = sqlx::query!(
-        "DELETE FROM comments WHERE id = $1
-           AND EXISTS (SELECT 1 FROM content WHERE id = $1 AND state = 'deleted')
-           AND NOT EXISTS (SELECT 1 FROM comments r JOIN content c ON c.id = r.id
-                           WHERE r.parent_id = $1 AND c.state <> 'deleted')",
-        id.get(),
-    )
-    .execute(&mut *tx)
-    .await?;
-    if gone.rows_affected() > 0 {
-        tx.commit().await?;
-        return Ok(());
-    }
-    if !crate::comments::lock_up(&mut tx, id).await? {
-        return Ok(());
-    }
-    // Read after the lock: a reply that took it first is seen.
-    if crate::comments::answered(&mut tx, id).await? {
-        sqlx::query!(
-            "UPDATE comments SET body = '', erased_at = now() WHERE id = $1",
-            id.get()
-        )
-        .execute(&mut *tx)
-        .await?;
-        // Whom, what and where its words named go with them.
-        crate::tags::index_imported_text(&mut tx, state, id, "").await?;
-        sqlx::query!("DELETE FROM content_links WHERE content_id = $1", id.get())
+    match comments::lock_up(&mut tx, id).await? {
+        comments::Held::Gone => {}
+        // Out of the counts already, and what it answered doesn't stay for
+        // it, so it goes alone, the deleted replies to it with it.
+        comments::Held::Deleted => {
+            sqlx::query!("DELETE FROM comments WHERE id = $1", id.get())
+                .execute(&mut *tx)
+                .await?;
+        }
+        comments::Held::Answered => {
+            sqlx::query!(
+                "UPDATE comments SET body = '', erased_at = now() WHERE id = $1",
+                id.get()
+            )
             .execute(&mut *tx)
             .await?;
-    } else {
-        let parent = sqlx::query_scalar!(
-            r#"SELECT parent_id AS "parent_id: Id" FROM comments WHERE id = $1"#,
-            id.get(),
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        crate::comments::delete_for_good(&mut tx, state, id).await?;
-        // A placeholder above it that answers nothing now goes too.
-        crate::comments::prune_placeholders(&mut tx, state, parent).await?;
+            // Whom, what and where its words named go with them.
+            crate::tags::index_imported_text(&mut tx, state, id, "").await?;
+            sqlx::query!("DELETE FROM content_links WHERE content_id = $1", id.get())
+                .execute(&mut *tx)
+                .await?;
+        }
+        comments::Held::Last => {
+            let parent = sqlx::query_scalar!(
+                r#"SELECT parent_id AS "parent_id: Id" FROM comments WHERE id = $1"#,
+                id.get(),
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            comments::delete_for_good(&mut tx, state, id).await?;
+            // A placeholder above it that answers nothing now goes too.
+            comments::prune_placeholders(&mut tx, state, parent).await?;
+        }
     }
     tx.commit().await?;
     Ok(())

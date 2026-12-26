@@ -369,19 +369,21 @@ async fn update_discussion(
     let resolvable = changes.resolvable.unwrap_or(current.resolvable);
 
     let mut tx = state.db().rw().begin().await?;
-    let category = changes.category_id.unwrap_or(current.category_id);
+    // One the edit read and keeps stays as it is by now: it may have been
+    // moved since.
+    let moved = changes.category_id.filter(|c| *c != current.category_id);
     // The categories before the discussion, as a change to a category does.
-    let moved = if category == current.category_id {
-        None
-    } else {
-        Some(categories::check_target(&mut tx, &ctx, category).await?)
+    let limit = match moved {
+        Some(category) => categories::check_target(&mut tx, &ctx, category).await?,
+        None => None,
     };
     una_content::hold(&mut tx, id).await?;
-    if let Some(limit) = moved {
+    if moved.is_some() {
         una_content::set_allowed_roles(&mut tx, &[id], limit.as_deref()).await?;
     }
     sqlx::query!(
-        "UPDATE discussions SET title = $2, body_html = $3, body_text = $4, category_id = $5, resolvable = $6,
+        "UPDATE discussions SET title = $2, body_html = $3, body_text = $4, resolvable = $6,
+                                category_id = CASE WHEN $7 THEN $5 ELSE category_id END,
                                 resolved_at = CASE WHEN $6 THEN resolved_at END,
                                 resolved_by = CASE WHEN $6 THEN resolved_by END,
                                 answer_id = CASE WHEN $6 THEN answer_id END
@@ -390,8 +392,9 @@ async fn update_discussion(
         text.title,
         text.body.html,
         text.body.text,
-        category.map(Id::get),
+        moved.flatten().map(Id::get),
         resolvable,
+        moved.is_some(),
     )
     .execute(&mut *tx)
     .await?;

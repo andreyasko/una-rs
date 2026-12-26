@@ -489,7 +489,9 @@ struct PostEdit {
     text_changed: bool,
     text: Validated,
     shared: Option<kind::Shared>,
-    category: Option<Id>,
+    /// The category it is moved to. `None` when the edit keeps the one it
+    /// read: the post may have been moved since, and that stays.
+    moved: Option<Option<Id>>,
     cover: Option<Id>,
     /// The state asked for, or the one the post had when the edit read it.
     state: ContentState,
@@ -522,8 +524,8 @@ impl PostEdit {
             changes.selected_roles.as_deref(),
         )
         .await?;
-        let category = changes.category_id.unwrap_or(current.category_id);
-        check_category(state, category).await?;
+        let moved = changes.category_id.filter(|c| *c != current.category_id);
+        check_category(state, moved.flatten()).await?;
         let new_state = changes.status.map(ContentState::from).unwrap_or(item.state);
         if item.published_at.is_some()
             && matches!(new_state, ContentState::Draft | ContentState::Scheduled)
@@ -543,7 +545,7 @@ impl PostEdit {
             text_changed,
             text,
             shared,
-            category,
+            moved,
             cover: changes.cover_media_id.unwrap_or(current.cover_media_id),
             state: new_state,
             publish_at,
@@ -594,7 +596,8 @@ async fn save_edit(
     let text = &edit.text;
     sqlx::query!(
         "UPDATE posts SET title = $2, summary = $3, body_html = $4, body_text = $5, cover_media_id = $6,
-                          category_id = $7, reading_minutes = $8, revision = $9
+                          category_id = CASE WHEN $10 THEN $7 ELSE category_id END,
+                          reading_minutes = $8, revision = $9
          WHERE id = $1",
         id.get(),
         text.title,
@@ -602,9 +605,10 @@ async fn save_edit(
         text.body.html,
         text.body.text,
         edit.cover.map(Id::get),
-        edit.category.map(Id::get),
+        edit.moved.flatten().map(Id::get),
         text.body.reading_minutes(),
         revision,
+        edit.moved.is_some(),
     )
     .execute(&mut *tx)
     .await?;

@@ -60,6 +60,10 @@ before, and by reading the commits between them.
   its time came can't go back to a draft (`409` `already_published`). What an
   edit doesn't name of the audience and `comments_enabled` stays as it is by
   then, not as the edit read it.
+- Fixed: `updateDiscussion` and `updatePost` that name no category, or the one
+  the item was in, at the moment it is moved to another leave it where it was
+  moved; they moved it back, a discussion without the limit of the category it
+  was taken out of. One whose category is deleted meanwhile is no longer `500`.
 - Fixed: `updateAlbum` at the moment the album is deleted or taken down
   waits for it, and is `404` for one deleted; either could be `500`.
 - Fixed: `deletePhoto`, `updatePhoto`, `deleteVideo`, `updateVideo`,

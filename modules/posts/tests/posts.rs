@@ -1065,3 +1065,43 @@ async fn an_edit_of_the_text_keeps_an_audience_narrowed_meanwhile(pool: PgPool) 
     assert_eq!(edited.body["audience"], "private");
     assert_eq!(edited.body["comments_enabled"], false);
 }
+
+/// An edit writes the category only where it names another than the one it
+/// read: a move made meanwhile stays, and so does a category's delete.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_keeps_a_post_where_it_was_moved_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    sqlx::query(
+        "INSERT INTO post_categories (id, slug, name) VALUES (1, 'news', 'News'), (2, 'notes', 'Notes')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut plan = simple("Plan");
+    plan["category_id"] = json!("1");
+    let moved = "WITH held AS (UPDATE content SET updated_at = now() WHERE id = $1 RETURNING id)
+                 UPDATE posts SET category_id = 2 WHERE id = (SELECT id FROM held)";
+    for edit in [
+        json!({ "title": "Again" }),
+        json!({ "title": "Again", "category_id": "1" }),
+    ] {
+        let id = post(&app, &ana, plan.clone()).await["id"].clone();
+        let id = id.as_str().unwrap();
+        let path = format!("/api/v1/posts/{id}");
+        let edited = meanwhile(&pool, moved, id, app.patch(&path, &ana.auth, edit)).await;
+        assert_eq!(edited.assert_ok()["title"], "Again");
+        assert_eq!(edited.body["category"]["slug"], "notes");
+    }
+    // Asked for, it is moved; to one that isn't there, it is refused.
+    let id = post(&app, &ana, plan).await["id"].clone();
+    let path = format!("/api/v1/posts/{}", id.as_str().unwrap());
+    for (asked, slug) in [(json!("2"), json!("notes")), (Value::Null, Value::Null)] {
+        let edit = json!({ "category_id": asked });
+        let edited = app.patch(&path, &ana.auth, edit).await;
+        assert_eq!(edited.assert_ok()["category"]["slug"], slug);
+    }
+    let edit = json!({ "category_id": "3" });
+    let refused = app.patch(&path, &ana.auth, edit).await;
+    refused.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+}

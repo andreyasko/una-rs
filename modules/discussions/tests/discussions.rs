@@ -1734,3 +1734,72 @@ async fn an_edit_writes_nothing_in_a_discussion_deleted_meanwhile(pool: PgPool) 
     let updated = app.published::<una_discussions::events::DiscussionUpdated>();
     assert_eq!(updated.await.len(), 0);
 }
+
+/// A new category by `boss`, limited as `extra` says.
+async fn category(app: &TestApp, boss: &Member, slug: &str, extra: Value) -> String {
+    let mut body = json!({ "slug": slug, "name": slug });
+    body.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    let made = app
+        .post("/api/v1/admin/discussions/categories", &boss.auth, body)
+        .await;
+    made.assert_status(StatusCode::CREATED);
+    made.body["id"].as_str().unwrap().to_owned()
+}
+
+/// An owner of the site, who has just confirmed it's them.
+async fn owner(app: &TestApp) -> Member {
+    let boss = app.member("boss").await;
+    app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
+    app.confirm(&boss).await;
+    boss
+}
+
+/// A discussion's title, its category's slug and the roles it is limited to.
+async fn placed(pool: &PgPool, id: &str) -> (String, Option<String>, Option<Vec<String>>) {
+    sqlx::query_as(
+        "SELECT d.title, k.slug::text, c.allowed_roles FROM discussions d
+         JOIN content c USING (id) LEFT JOIN discussion_categories k ON k.id = d.category_id
+         WHERE d.id = $1",
+    )
+    .bind(id.parse::<i64>().unwrap())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// An edit writes the category only where it names another than the one it
+/// read: a moderator's move made meanwhile stays, with its limit.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_keeps_a_discussion_where_it_was_moved_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let boss = owner(&app).await;
+    let open = category(&app, &boss, "open", json!({})).await;
+    category(&app, &boss, "staff", json!({ "visible_to": ["admin"] })).await;
+    let moved = "WITH limited AS (
+                     UPDATE content SET allowed_roles = '{admin}' WHERE id = $1 RETURNING id
+                 )
+                 UPDATE discussions SET category_id = k.id
+                 FROM discussion_categories k WHERE k.slug = 'staff'
+                   AND discussions.id = (SELECT id FROM limited)";
+    let mut plan = simple("Plan");
+    plan["category_id"] = json!(open);
+    for edit in [
+        json!({ "title": "Again" }),
+        json!({ "title": "Again", "category_id": open }),
+    ] {
+        let id = start(&app, &ana, plan.clone()).await;
+        let path = format!("/api/v1/discussions/{id}");
+        let edited = meanwhile(&pool, moved, &id, app.patch(&path, &ana.auth, edit)).await;
+        assert_eq!(edited.assert_ok()["title"], "Again");
+        let after = (
+            "Again".into(),
+            Some("staff".into()),
+            Some(vec!["admin".into()]),
+        );
+        assert_eq!(placed(&pool, &id).await, after);
+    }
+}

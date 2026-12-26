@@ -218,31 +218,7 @@ enum Command<C: Commands> {
     /// Run a local development supervisor (migrations + API + worker + optional Vite dev server),
     /// which builds and restarts the server when its sources or configuration change.
     /// Refuses non-local database URLs unless `--allow-remote-db` is passed.
-    Dev {
-        /// Path to the web app directory (defaults to `./web` when present).
-        #[arg(long)]
-        web_dir: Option<PathBuf>,
-        /// Port for the Vite web dev server.
-        #[arg(long, default_value_t = 5173)]
-        web_port: u16,
-        /// Do not start the Vite web dev server.
-        #[arg(long)]
-        no_web: bool,
-        /// Skip running pending migrations before starting.
-        #[arg(long)]
-        no_migrate: bool,
-        /// Allow running `una dev` against a non-local database URL.
-        #[arg(long)]
-        allow_remote_db: bool,
-        /// Run the server as it is, without building it again on a change.
-        #[arg(long)]
-        no_watch: bool,
-        /// The features to build with, as given to `cargo run`.
-        #[arg(long)]
-        features: Option<String>,
-        #[arg(long, hide = true)]
-        supervised: bool,
-    },
+    Dev(dev_cmd::DevArgs),
     /// Scaffold a new site workspace.
     #[command(subcommand)]
     New(scaffold::NewCommand),
@@ -406,32 +382,7 @@ pub async fn main<C: Commands>(site: Site<C>) -> anyhow::Result<()> {
             )
             .await
         }
-        Command::Dev {
-            web_dir,
-            web_port,
-            no_web,
-            no_migrate,
-            allow_remote_db,
-            no_watch,
-            features,
-            supervised,
-        } => {
-            dev_cmd::run(
-                &modules,
-                dev_cmd::DevArgs {
-                    config: cli.config,
-                    web_dir,
-                    web_port,
-                    no_web,
-                    no_migrate,
-                    allow_remote_db,
-                    no_watch,
-                    features,
-                    supervised,
-                },
-            )
-            .await
-        }
+        Command::Dev(args) => dev_cmd::run(&modules, cli.config, args).await,
         Command::New(cmd) => scaffold::run_new(cmd),
         Command::Make(cmd) => scaffold::run_make(cmd),
         Command::Skills(cmd) => skills_cmd::run(cmd),

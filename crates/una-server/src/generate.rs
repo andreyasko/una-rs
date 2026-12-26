@@ -155,10 +155,17 @@ fn make_migration(
         (dir, site_version(&site_versions(workspace)?, now))
     };
     let text = match index {
-        Some(on) => index_sql(&format!("{module}_{what}"), on)?,
+        Some(on) => index_sql(&format!("{module}_{what}_idx"), on)?,
         None => MIGRATION.to_owned(),
     };
-    let path = dir.join(format!("{version}_{module}_{what}.sql"));
+    let named = format!("_{module}_{what}.sql");
+    if names(&dir)?.iter().any(|name| name.ends_with(&named)) {
+        bail!(
+            "{} has a `{module}_{what}`: name what this one does",
+            dir.display()
+        );
+    }
+    let path = dir.join(format!("{version}{named}"));
     write_file(&path, &text)?;
     Ok(path)
 }
@@ -180,7 +187,9 @@ fn index_sql(name: &str, on: &str) -> anyhow::Result<String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '_';
     // Two statements in such a file would run as one transaction, in which
     // the build refuses.
-    if table.is_empty() || !table.chars().all(plain) || !on.contains('(') || on.contains(';') {
+    let count = |c: char| on.matches(c).count();
+    let columns = count('(') > 0 && count('(') == count(')');
+    if table.is_empty() || !table.chars().all(plain) || !columns || on.contains(';') {
         bail!("`--index` is a table and its columns, for example \"notes_items (title, id)\"");
     }
     Ok(format!(
@@ -197,9 +206,12 @@ fn platform_version(taken: &BTreeSet<u64>, now: NaiveDateTime) -> u64 {
     day * 1_000_000 + last % 10_000 + 1
 }
 
-/// The time, outside the platform's hour `00` and unlike any other module's.
+/// The time, outside the platform's hour `00` and after every file there is:
+/// one made in that hour is dated ahead of it.
 fn site_version(taken: &BTreeSet<u64>, now: NaiveDateTime) -> u64 {
-    let mut at = now;
+    let last = taken.last().map(u64::to_string).unwrap_or_default();
+    let last = NaiveDateTime::parse_from_str(&last, "%Y%m%d%H%M%S");
+    let mut at = last.map_or(now, |last| now.max(last + TimeDelta::seconds(1)));
     loop {
         if at.hour() == 0 {
             at += TimeDelta::hours(1);
@@ -217,18 +229,24 @@ fn number(digits: &str) -> u64 {
     digits.parse().unwrap_or_default()
 }
 
-/// The versions of the files in `dir`; none when there's no such directory.
+/// The versions of the files in `dir`.
 fn versions(dir: &Path) -> anyhow::Result<BTreeSet<u64>> {
+    let names = names(dir)?;
+    let versions = names.iter().filter_map(|name| name.split_once('_'));
+    Ok(versions
+        .filter_map(|(version, _)| version.parse().ok())
+        .collect())
+}
+
+/// The names of the files in `dir`; none when there's no such directory.
+fn names(dir: &Path) -> anyhow::Result<Vec<String>> {
     if !dir.is_dir() {
-        return Ok(BTreeSet::new());
+        return Ok(Vec::new());
     }
-    let mut versions = BTreeSet::new();
-    for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
-        let name = entry?.file_name();
-        let version = name.to_str().and_then(|name| name.split_once('_'));
-        versions.extend(version.and_then(|(version, _)| version.parse::<u64>().ok()));
-    }
-    Ok(versions)
+    fs::read_dir(dir)
+        .with_context(|| format!("reading {}", dir.display()))?
+        .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+        .collect()
 }
 
 /// The versions of every module of a site.
@@ -241,6 +259,37 @@ fn site_versions(workspace: Workspace<'_>) -> anyhow::Result<BTreeSet<u64>> {
     Ok(taken)
 }
 
+/// What the templates bring into scope.
+const IMPORTED: &[&str] = &[
+    "AppState",
+    "Deserialize",
+    "DomainEvent",
+    "Id",
+    "Job",
+    "Serialize",
+];
+/// The crates the templates use.
+const USED: &[&str] = &["anyhow", "serde", "una-core", "una-kernel"];
+
+/// Says which crates the module made of `src` still has to depend on.
+fn print_missing_crates(src: &Path) -> anyhow::Result<()> {
+    let manifest = src.join("../Cargo.toml");
+    let text =
+        fs::read_to_string(&manifest).with_context(|| format!("reading {}", manifest.display()))?;
+    let has = |name: &&&str| {
+        text.lines()
+            .any(|line| line.starts_with(&format!("{name} ")))
+    };
+    let missing: Vec<_> = USED.iter().filter(|name| !has(name)).copied().collect();
+    if !missing.is_empty() {
+        println!(
+            "The module's Cargo.toml doesn't have {} yet.",
+            missing.join(", ")
+        );
+    }
+    Ok(())
+}
+
 /// Writes `src/<name>.rs` in the module, never over a file.
 fn make_part(
     workspace: Workspace<'_>,
@@ -249,12 +298,16 @@ fn make_part(
     text: fn(&str, &str) -> String,
 ) -> anyhow::Result<PathBuf> {
     validate_name(name)?;
+    if IMPORTED.contains(&to_pascal_case(name).as_str()) {
+        bail!("`{name}` would have the name of a type it uses: call it what it's about");
+    }
     let src = workspace.module(module)?.join("src");
     let path = src.join(format!("{name}.rs"));
     if path.exists() || src.join(name).exists() {
         bail!("{} exists", path.display());
     }
     write_file(&path, &text(module, name))?;
+    print_missing_crates(&src)?;
     Ok(path)
 }
 

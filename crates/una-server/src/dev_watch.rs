@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{ExitStatus, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, bail};
@@ -25,8 +25,9 @@ const LOOK_EVERY: Duration = Duration::from_millis(400);
 /// How long the files must stay as they are before a build: a checkout or a
 /// formatter changes many, one after another.
 const SETTLED: Duration = Duration::from_millis(150);
-/// How long a server may take to stop before it is killed.
-const STOP_WITHIN: Duration = Duration::from_secs(15);
+/// How long a server may take to stop before it is killed: longer than it
+/// gives its own requests and jobs.
+const STOP_WITHIN: Duration = crate::SHUTDOWN_GRACE.saturating_add(Duration::from_secs(5));
 
 /// How cargo builds this binary.
 #[derive(Clone)]
@@ -39,20 +40,13 @@ pub(crate) struct Build {
     pub features: Option<String>,
 }
 
-enum Built {
-    /// The binary is the one that runs.
-    Same,
-    Anew(PathBuf),
-    Failed,
-}
-
 impl Build {
     /// How `exe` was built. Fails for a binary cargo didn't build from the
     /// workspace in `dir`, such as an installed one.
     pub async fn of(exe: &Path, dir: PathBuf, features: Option<String>) -> anyhow::Result<Self> {
-        if !dep_info(exe).is_file() {
+        let Ok(sources) = Sources::of(exe) else {
             bail!("{} wasn't built here by cargo", exe.display());
-        }
+        };
         let bin = exe
             .file_stem()
             .and_then(|name| name.to_str())
@@ -66,7 +60,7 @@ impl Build {
             .context("running cargo")?;
         let metadata: Value = serde_json::from_slice(&output.stdout)
             .with_context(|| format!("{} is in no cargo workspace", dir.display()))?;
-        let package = package_of(&metadata, &bin)
+        let package = package_of(&metadata, &bin, &sources)
             .with_context(|| format!("no package in {} has a binary `{bin}`", dir.display()))?;
         Ok(Self {
             dir,
@@ -77,9 +71,9 @@ impl Build {
         })
     }
 
-    /// Builds, printing cargo's own progress and errors. Dropping it stops
-    /// the build.
-    async fn run(&self) -> anyhow::Result<Built> {
+    /// Builds, printing cargo's own progress and errors, and answers the
+    /// binary; none when it doesn't build. Dropping it stops the build.
+    async fn run(&self) -> anyhow::Result<Option<PathBuf>> {
         let mut command = cargo(&self.dir);
         command.args(["build", "--message-format=json-render-diagnostics"]);
         command.args(["--package", &self.package, "--bin", &self.bin]);
@@ -97,9 +91,10 @@ impl Build {
             .wait_with_output()
             .await?;
         if !output.status.success() {
-            return Ok(Built::Failed);
+            return Ok(None);
         }
-        built(&output.stdout, &self.bin).context("cargo built no binary")
+        let exe = built(&output.stdout, &self.bin).context("cargo built no binary")?;
+        Ok(Some(exe))
     }
 }
 
@@ -124,13 +119,18 @@ fn set_by_cargo_run(name: &str) -> bool {
     name.starts_with("CARGO_PKG_") || name.starts_with("CARGO_MANIFEST_")
 }
 
-/// The id of the package in `cargo metadata` that has the binary `bin`.
-fn package_of(metadata: &Value, bin: &str) -> Option<String> {
+/// The id of the package in `cargo metadata` that has the binary `bin` made
+/// from `sources`: two packages may each have one of that name.
+fn package_of(metadata: &Value, bin: &str, sources: &Sources) -> Option<String> {
+    let made_here = |target: &Value| {
+        let main = target["src_path"].as_str();
+        is_bin(target, bin) && main.is_some_and(|main| sources.files.contains(Path::new(main)))
+    };
     metadata["packages"].as_array()?.iter().find_map(|package| {
         let targets = package["targets"].as_array()?;
         targets
             .iter()
-            .any(|target| is_bin(target, bin))
+            .any(made_here)
             .then(|| package["id"].as_str().map(str::to_owned))?
     })
 }
@@ -146,20 +146,14 @@ fn profile_of(exe: &Path) -> Option<String> {
     (profile != "debug").then(|| profile.to_owned())
 }
 
-/// What cargo's messages say of the binary `bin`.
-fn built(messages: &[u8], bin: &str) -> Option<Built> {
+/// Where cargo's messages say the binary `bin` is. That it was `fresh` says
+/// nothing of the server that runs: someone else may have built it.
+fn built(messages: &[u8], bin: &str) -> Option<PathBuf> {
     messages
         .split(|byte| *byte == b'\n')
         .filter_map(|line| serde_json::from_slice::<Value>(line).ok())
         .filter(|m| m["reason"] == "compiler-artifact" && is_bin(&m["target"], bin))
-        .find_map(|message| {
-            let exe = message["executable"].as_str()?;
-            Some(if message["fresh"] == true {
-                Built::Same
-            } else {
-                Built::Anew(exe.into())
-            })
-        })
+        .find_map(|message| message["executable"].as_str().map(PathBuf::from))
 }
 
 /// The file in which cargo lists what `exe` was built from.
@@ -182,11 +176,14 @@ fn parse_dep_info(text: &str) -> Vec<PathBuf> {
 }
 
 /// What to look at for one binary.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Sources {
     files: BTreeSet<PathBuf>,
-    /// Where a file that isn't compiled yet may appear.
-    dirs: BTreeSet<PathBuf>,
+    /// Where a file that isn't compiled yet may appear, or be broken: a build
+    /// that fails lists nothing new.
+    beside: BTreeSet<PathBuf>,
+    /// What a build script asked to be run again for, all of it.
+    trees: BTreeSet<PathBuf>,
 }
 
 impl Sources {
@@ -194,27 +191,33 @@ impl Sources {
         let list = dep_info(exe);
         let text =
             fs::read_to_string(&list).with_context(|| format!("reading {}", list.display()))?;
+        // What a build writes itself would be a change after every build.
+        let written = exe.parent().context("the binary is in no directory")?;
         let mut sources = Self::default();
         for path in parse_dep_info(&text) {
-            if path.is_dir() {
-                sources.dirs.insert(path);
+            if path.starts_with(written) {
                 continue;
             }
-            if grows(&path)
+            if path.is_dir() {
+                sources.trees.insert(path);
+                continue;
+            }
+            if path.extension().is_some_and(|e| e == "rs")
                 && let Some(dir) = path.parent()
             {
-                sources.dirs.insert(dir.to_path_buf());
+                sources.beside.insert(dir.to_path_buf());
             }
             sources.files.insert(path);
         }
+        if !sources.files.iter().any(|path| path.is_file()) {
+            bail!("{} names no file that is here", list.display());
+        }
         // Cargo reads these itself and doesn't list them.
-        let manifests: Vec<_> = sources
-            .dirs
+        let manifests: BTreeSet<_> = sources
+            .beside
             .iter()
             .flat_map(|dir| dir.ancestors())
             .flat_map(|dir| [dir.join("Cargo.toml"), dir.join("Cargo.lock")])
-            .collect::<BTreeSet<_>>()
-            .into_iter()
             .filter(|path| path.is_file())
             .collect();
         sources.files.extend(manifests);
@@ -222,105 +225,110 @@ impl Sources {
     }
 
     fn look(&self) -> Seen {
-        let files = self
+        let mut seen: Seen = self
             .files
             .iter()
-            .map(|path| (path.clone(), Stamp::File(stamp(path))));
-        let dirs = self
-            .dirs
-            .iter()
-            .map(|path| (path.clone(), Stamp::Dir(names(path))));
-        files.chain(dirs).collect()
-    }
-
-    fn has(&self, path: &Path) -> bool {
-        self.files.contains(path) || self.dirs.contains(path)
+            .map(|path| stamped(path.clone()))
+            .collect();
+        for dir in &self.beside {
+            let (dirs, files) = list(dir);
+            seen.extend(files.into_iter().map(stamped));
+            // For a `new/mod.rs`.
+            let inside = dirs.iter().flat_map(|dir| list(dir).1);
+            seen.extend(inside.map(stamped));
+        }
+        let mut trees: Vec<_> = self.trees.iter().cloned().collect();
+        while let Some(dir) = trees.pop() {
+            let (dirs, files) = list(&dir);
+            seen.extend(files.into_iter().map(stamped));
+            trees.extend(dirs);
+        }
+        seen
     }
 }
 
-/// Whether another file of its kind beside `path` would be compiled too,
-/// once something names it (a `mod`) or by itself (a migration).
-fn grows(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e == "rs" || e == "sql")
-}
-
+/// Every file looked at, with when it last changed and how long it is; none
+/// when it's gone.
 type Seen = BTreeMap<PathBuf, Stamp>;
+type Stamp = Option<(SystemTime, u64)>;
 
-#[derive(Clone, PartialEq, Eq)]
-enum Stamp {
-    /// When it last changed and how long it is; none when it's gone.
-    File(Option<(SystemTime, u64)>),
-    /// The names of what may be compiled in it.
-    Dir(BTreeSet<PathBuf>),
-}
-
-fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
+fn stamp(path: &Path) -> Stamp {
     let file = fs::metadata(path).ok()?;
     Some((file.modified().ok()?, file.len()))
 }
 
-/// The sources in `dir` and in the directories in it, for a `new/mod.rs`.
-fn names(dir: &Path) -> BTreeSet<PathBuf> {
-    let list = |dir: &Path| {
-        let entries = fs::read_dir(dir).into_iter().flatten().flatten();
-        entries.map(|entry| entry.path()).collect::<Vec<_>>()
-    };
-    let mut names = BTreeSet::new();
-    for path in list(dir) {
-        if grows(&path) {
-            names.insert(path);
-        } else if path.extension().is_none() && path.is_dir() {
-            names.extend(list(&path).into_iter().filter(|path| grows(path)));
-        }
-    }
-    names
+fn stamped(path: PathBuf) -> (PathBuf, Stamp) {
+    let stamp = stamp(&path);
+    (path, stamp)
 }
 
-/// The server `una dev` runs. It stops when its input ends, so also when
-/// `una dev` itself is killed.
-struct Server {
+/// The directories and the files in `dir`, but for hidden ones: editors keep
+/// theirs beside what they edit.
+fn list(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    entries
+        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .map(|entry| entry.path())
+        .partition(|path| path.is_dir())
+}
+
+/// How what `sources` names looked when a build began at `began`, which had
+/// looked at `then`. A file it didn't know of that is newer than the build
+/// may have been read before it changed, and counts as changed.
+fn as_built(sources: &Sources, mut then: Seen, began: SystemTime) -> Seen {
+    let mut seen = sources.look();
+    for (path, stamp) in &mut seen {
+        if let Some(before) = then.remove(path) {
+            *stamp = before;
+        } else if stamp.is_some_and(|(changed, _)| changed >= began) {
+            *stamp = None;
+        }
+    }
+    seen
+}
+
+/// A process that stops when its input ends, so also when `una dev` itself is
+/// killed.
+pub(crate) struct Held {
     child: Child,
     input: Option<ChildStdin>,
 }
 
-impl Server {
-    fn start(exe: &Path, watch: &Watch) -> anyhow::Result<Self> {
-        let mut child = Command::new(exe)
-            .args(&watch.args)
-            .current_dir(&watch.build.dir)
-            .stdin(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .with_context(|| format!("starting {}", exe.display()))?;
+impl Held {
+    pub fn start(command: &mut Command) -> std::io::Result<Self> {
+        let mut child = command.stdin(Stdio::piped()).spawn()?;
         let input = child.stdin.take();
         Ok(Self { child, input })
     }
 
-    /// Lets it finish what it is answering, and waits until it's gone: the
-    /// next one binds the same address.
-    async fn stop(mut self) {
+    /// Lets it finish what it is doing, and waits until it's gone: the next
+    /// server binds the same address.
+    pub async fn stop(mut self) {
         drop(self.input.take());
         if tokio::time::timeout(STOP_WITHIN, self.child.wait())
             .await
             .is_err()
         {
-            say("the server didn't stop; killing it");
+            say("a process didn't stop; killing it");
             let _ = self.child.kill().await;
         }
     }
 }
 
-/// How `server` ended, once it does.
-async fn ended(server: &mut Option<Server>) -> std::io::Result<ExitStatus> {
-    match server {
-        Some(server) => server.child.wait().await,
-        None => std::future::pending().await,
+/// How the server ended, once it does.
+async fn ended(running: &mut Option<Running>) -> String {
+    let Some(running) = running else {
+        return std::future::pending().await;
+    };
+    match running.server.child.wait().await {
+        Ok(status) => status.to_string(),
+        Err(e) => e.to_string(),
     }
 }
 
 pub(crate) struct Watch {
     pub build: Build,
-    /// The binary to start with.
+    /// The binary `una dev` was started from.
     pub exe: PathBuf,
     /// What the server is started with.
     pub args: Vec<OsString>,
@@ -328,89 +336,128 @@ pub(crate) struct Watch {
     pub config: PathBuf,
 }
 
+/// The server, and the binary and configuration it was started with.
+struct Running {
+    server: Held,
+    from: (PathBuf, Stamp),
+    config: Stamp,
+}
+
 impl Watch {
-    /// Runs the server until `stop`. One that ends by itself (a migration
-    /// that fails, a configuration that can't be read) is started again
-    /// after the next change.
+    /// Builds and runs the server until `stop`. One that ends by itself (a
+    /// migration that fails, a configuration that can't be read) is started
+    /// again after the next change.
     pub async fn run(self, stop: CancellationToken) -> anyhow::Result<()> {
-        let mut exe = self.exe.clone();
-        let mut sources = Sources::of(&exe)?;
-        let (mut seen, mut config) = (sources.look(), stamp(&self.config));
-        let mut server = Some(Server::start(&exe, &self)?);
-        // A restart a failed build put off.
-        let mut due = false;
+        let mut sources = Sources::of(&self.exe)?;
+        let mut running: Option<Running> = None;
+        // Built before it first runs too: a file may have been saved while
+        // `cargo run` was still building.
+        let mut looked = self.look(&sources);
         loop {
-            let (now, set) = tokio::select! {
+            let began = SystemTime::now();
+            let built = tokio::select! {
                 () = stop.cancelled() => break,
-                status = ended(&mut server) => {
-                    server = None;
-                    // Ctrl-C reaches the server too, maybe first.
-                    if tokio::time::timeout(LOOK_EVERY, stop.cancelled()).await.is_err() {
-                        say(&format!("the server ended ({}); waiting for a change", status?));
-                    }
-                    continue;
-                }
-                changed = self.changed(&sources, &seen, config) => changed,
+                built = self.build.run() => built?,
             };
-            due |= set != config || server.is_none();
-            config = set;
-            let mut runs = true;
-            if now != seen {
-                say("building");
-                let built = tokio::select! {
-                    () = stop.cancelled() => break,
-                    built = self.build.run() => built?,
-                };
-                match built {
-                    // What was there before the build counts, so a file
-                    // saved during it is built next.
-                    Built::Failed => {
-                        say("the build failed; waiting for a change");
-                        runs = false;
-                    }
-                    Built::Same => {}
-                    Built::Anew(new) => {
-                        exe = new;
-                        due = true;
-                    }
-                }
+            if let Some(exe) = built {
                 sources = Sources::of(&exe)?;
-                seen = sources.look();
-                seen.extend(now.into_iter().filter(|(path, _)| sources.has(path)));
+                looked.0 = as_built(&sources, looked.0, began);
+                self.replace(&mut running, exe, looked.1, &stop).await;
+            } else {
+                say("the build failed; waiting for a change");
             }
-            if due && runs {
-                due = false;
-                if let Some(old) = server.take() {
-                    old.stop().await;
-                }
-                say("starting the server");
-                server = Some(Server::start(&exe, &self)?);
-            }
+            let Some(changed) = self
+                .next_change(&mut running, &sources, &looked, &stop)
+                .await
+            else {
+                break;
+            };
+            looked = changed;
+            say("something changed; building");
         }
-        if let Some(server) = server {
-            server.stop().await;
+        if let Some(running) = running {
+            running.server.stop().await;
         }
         Ok(())
     }
 
-    /// Waits until something changed and then stayed as it is for a moment;
-    /// answers how everything looks then.
-    async fn changed(
+    fn look(&self, sources: &Sources) -> (Seen, Stamp) {
+        (sources.look(), stamp(&self.config))
+    }
+
+    /// Starts the server from `exe`, unless one started from it and from the
+    /// same configuration runs.
+    async fn replace(
         &self,
+        running: &mut Option<Running>,
+        exe: PathBuf,
+        config: Stamp,
+        stop: &CancellationToken,
+    ) {
+        let from = stamped(exe);
+        // It may have ended while the build ran.
+        let current = |r: &mut Running| {
+            r.from == from && r.config == config && matches!(r.server.child.try_wait(), Ok(None))
+        };
+        if running.as_mut().is_some_and(current) {
+            return;
+        }
+        if let Some(old) = running.take() {
+            old.server.stop().await;
+        }
+        // It would migrate the database before it noticed.
+        if stop.is_cancelled() {
+            return;
+        }
+        say("starting the server");
+        let mut command = Command::new(&from.0);
+        command.args(&self.args).current_dir(&self.build.dir);
+        match Held::start(&mut command) {
+            Ok(server) => {
+                *running = Some(Running {
+                    server,
+                    from,
+                    config,
+                });
+            }
+            Err(e) => say(&format!("couldn't start {}: {e}", from.0.display())),
+        }
+    }
+
+    /// How everything looks once something changed; none when stopped first.
+    async fn next_change(
+        &self,
+        running: &mut Option<Running>,
         sources: &Sources,
-        seen: &Seen,
-        config: Option<(SystemTime, u64)>,
-    ) -> (Seen, Option<(SystemTime, u64)>) {
-        let look = || (sources.look(), stamp(&self.config));
+        looked: &(Seen, Stamp),
+        stop: &CancellationToken,
+    ) -> Option<(Seen, Stamp)> {
+        loop {
+            tokio::select! {
+                () = stop.cancelled() => return None,
+                changed = self.changed(sources, looked) => return Some(changed),
+                status = ended(running) => {
+                    *running = None;
+                    // Ctrl-C reaches the server too, maybe first.
+                    if tokio::time::timeout(LOOK_EVERY, stop.cancelled()).await.is_err() {
+                        say(&format!("the server ended ({status}); waiting for a change"));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Waits until something changed and then stayed as it is for a moment.
+    async fn changed(&self, sources: &Sources, looked: &(Seen, Stamp)) -> (Seen, Stamp) {
         loop {
             tokio::time::sleep(LOOK_EVERY).await;
-            let mut now = look();
-            if now.0 == *seen && now.1 == config {
+            let mut now = self.look(sources);
+            if now == *looked {
                 continue;
             }
             loop {
                 tokio::time::sleep(SETTLED).await;
-                let next = look();
+                let next = self.look(sources);
                 if next == now {
                     return now;
                 }

@@ -97,9 +97,11 @@ async fn a_change_is_built_and_run() {
     let manifest = "[package]\nname = \"tiny\"\nedition = \"2024\"\n[workspace]\n";
     dir.write("Cargo.toml", manifest);
     dir.write("src/main.rs", MAIN);
-    dir.write("src/version.rs", &version(1));
+    dir.write("src/version.rs", &version(0));
     dir.write("una.toml", "one");
     let watch = watch(&dir).await;
+    // Saved while `cargo run` was still building.
+    dir.write("src/version.rs", &version(1));
     let stop = CancellationToken::new();
     let steps = async {
         let had = &mut 0;
@@ -118,6 +120,10 @@ async fn a_change_is_built_and_run() {
         tokio::time::sleep(NOTHING_HAPPENS).await;
         dir.logs(had, &[]).await;
         fs::create_dir(dir.0.join("src/version")).unwrap();
+        dir.write("src/version/number.rs", "not Rust");
+        tokio::time::sleep(NOTHING_HAPPENS).await;
+        dir.logs(had, &[]).await;
+        // No build has listed this file yet.
         dir.write("src/version/number.rs", &version(3));
         dir.logs(had, &["stopped 2", "one 3"]).await;
 
@@ -126,11 +132,74 @@ async fn a_change_is_built_and_run() {
         dir.logs(had, &["stopped 3", "refused 3"]).await;
         dir.write("una.toml", "two");
         dir.logs(had, &["two 3"]).await;
+
+        // Someone else builds the change first.
+        dir.write("src/version/number.rs", &version(4));
+        let built = cargo(&dir.0).arg("build").status().await.unwrap();
+        assert!(built.success());
+        dir.logs(had, &["stopped 3", "two 4"]).await;
+
+        // `cargo clean`, and then an edit that doesn't build.
+        fs::remove_dir_all(dir.0.join("target")).unwrap();
+        dir.write("src/version/number.rs", "not Rust");
+        tokio::time::sleep(NOTHING_HAPPENS).await;
+        dir.logs(had, &[]).await;
+        dir.write("src/version/number.rs", &version(5));
+        dir.logs(had, &["stopped 4", "two 5"]).await;
         stop.cancel();
     };
     let (ran, ()) = tokio::join!(watch.run(stop.clone()), steps);
     ran.unwrap();
-    assert_eq!(dir.log().last().unwrap(), "stopped 3");
+    assert_eq!(dir.log().last().unwrap(), "stopped 5");
+}
+
+/// Nothing is recorded as built that changed while it was: the build may have
+/// read it before.
+#[test]
+fn a_change_during_a_build_is_built_after_it() {
+    let dir = Dir::new();
+    for file in ["main.rs", "known.rs", "new.rs", "older.rs"] {
+        dir.write(&format!("src/{file}"), "before");
+    }
+    let path = |file: &str| dir.0.join("src").join(file);
+    let knew = Sources {
+        files: ["main.rs", "known.rs"].map(path).into(),
+        ..Sources::default()
+    };
+    let then = knew.look();
+    let began = SystemTime::now() + Duration::from_millis(1);
+    std::thread::sleep(Duration::from_millis(20));
+    dir.write("src/known.rs", "changed");
+    dir.write("src/new.rs", "changed");
+    let lists = Sources {
+        files: ["main.rs", "known.rs", "new.rs", "older.rs"]
+            .map(path)
+            .into(),
+        ..Sources::default()
+    };
+    let (built, now) = (as_built(&lists, then, began), lists.look());
+    let differs = |file: &str| built[&path(file)] != now[&path(file)];
+    assert!(differs("known.rs") && differs("new.rs"));
+    assert!(!differs("main.rs") && !differs("older.rs"));
+}
+
+/// Two packages may each have a binary of one name.
+#[test]
+fn the_package_is_the_one_the_binary_is_made_from() {
+    let package = |name: &str| {
+        let target = serde_json::json!({
+            "name": "server", "kind": ["bin"], "src_path": format!("/w/{name}/src/main.rs"),
+        });
+        serde_json::json!({ "id": name, "targets": [target] })
+    };
+    let metadata = serde_json::json!({ "packages": [package("a"), package("b")] });
+    let from = |main: &str| Sources {
+        files: [PathBuf::from(main)].into(),
+        ..Sources::default()
+    };
+    let of = |main| package_of(&metadata, "server", &from(main));
+    assert_eq!(of("/w/b/src/main.rs").as_deref(), Some("b"));
+    assert_eq!(of("/elsewhere/main.rs"), None);
 }
 
 #[tokio::test]

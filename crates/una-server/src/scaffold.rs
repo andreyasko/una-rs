@@ -136,11 +136,13 @@ impl PlatformDep {
 }
 
 pub(crate) fn validate_module_name(name: &str) -> anyhow::Result<()> {
+    // Rust's keywords, those it has only reserved too, and una-rs's own.
     const RESERVED: &[&str] = &[
-        "async", "await", "break", "const", "continue", "crate", "else", "enum", "extern", "false",
-        "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
-        "ref", "return", "self", "site", "static", "struct", "super", "trait", "true", "type",
-        "una", "unsafe", "use", "where", "while",
+        "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate",
+        "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl",
+        "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub",
+        "ref", "return", "self", "site", "static", "struct", "super", "trait", "true", "try",
+        "type", "typeof", "una", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
     ];
     let bytes = name.as_bytes();
     let valid = bytes.len() >= 2

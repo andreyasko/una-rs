@@ -8,7 +8,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, blocked};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
@@ -686,4 +686,56 @@ async fn a_deleted_role_is_no_longer_picked(pool: PgPool) {
         .execute(&pool)
         .await;
     assert!(refused.is_err());
+}
+
+/// A role deleted while something else changes many of the items that pick
+/// it, which takes them in the order of their ids: they are taken in that
+/// order too, whatever order they are found in.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_role_takes_its_items_in_order(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    sqlx::query("INSERT INTO roles (key) VALUES ('patron')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut posts = Vec::new();
+    for _ in 0..3 {
+        let post = selected_post(&app, &ana, &[], &["patron"], json!({})).await;
+        posts.push(post["id"].as_str().unwrap().parse::<i64>().unwrap());
+    }
+    // The table has the first one last, as it has any row changed since it
+    // was written.
+    sqlx::query("UPDATE content SET updated_at = now() WHERE id = $1")
+        .bind(posts[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let mut gate = pool.begin().await.unwrap();
+    una_content::hold_all(&mut gate, &posts[..1]).await.unwrap();
+    let other = async {
+        let mut tx = pool.begin().await.unwrap();
+        let held = una_content::hold_all(&mut tx, &posts).await;
+        tx.commit().await.unwrap();
+        held
+    };
+    let deleted = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        let delete = sqlx::query("DELETE FROM roles WHERE key = 'patron'").execute(&pool);
+        futures::join!(delete, release).0
+    };
+    let (other, deleted) = futures::join!(other, deleted);
+    deleted.unwrap();
+    other.unwrap();
+    let picked: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM content WHERE selected_roles <> '{}'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(picked, 0);
 }

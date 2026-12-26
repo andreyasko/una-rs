@@ -114,6 +114,8 @@ export function Revisions(props: {
     queueMicrotask(() => void fetchPage(statusFilter(), false));
 
     const refreshAll = async () => {
+        // What is on its way was asked before what changed.
+        for (const [id, seq] of detailSeqs) detailSeqs.set(id, seq + 1);
         setDetails({});
         setOpen(null);
         await Promise.all([overview.reload(), fetchPage(statusFilter(), false)]);
@@ -483,23 +485,24 @@ export function Revisions(props: {
                                                     })()}
                                                 >
                                                     {(d) => {
-                                                        const detail = d();
+                                                        // Read where it is drawn: it may be read again while it is open.
+                                                        const detail = d;
                                                         return (
                                                             <div class="stack">
                                                                 <div class="chips">
-                                                                    <Show when={detail.status === 'draft'}>
+                                                                    <Show when={detail().status === 'draft'}>
                                                                         <span
                                                                             class={
-                                                                                detail.rehearsal.valid
+                                                                                detail().rehearsal.valid
                                                                                     ? 'chip accent'
                                                                                     : 'chip warn'
                                                                             }
                                                                             data-ui="revision-rehearsal"
                                                                         >
-                                                                            {detail.rehearsal.stale
+                                                                            {detail().rehearsal.stale
                                                                                 ? t('web.studio.revisions.rehearsal_stale', {
                                                                                       revision:
-                                                                                          detail.rehearsal
+                                                                                          detail().rehearsal
                                                                                               .current_revision,
                                                                                   })
                                                                                 : t('web.studio.revisions.rehearsal_ok')}
@@ -507,16 +510,16 @@ export function Revisions(props: {
                                                                     </Show>
                                                                     <span class="muted">
                                                                         {t('web.studio.revisions.digest')}:{' '}
-                                                                        <code class="rev-digest">{detail.digest}</code>
+                                                                        <code class="rev-digest">{detail().digest}</code>
                                                                     </span>
                                                                 </div>
-                                                                <Show when={detail.rehearsal.issues.length > 0}>
+                                                                <Show when={detail().rehearsal.issues.length > 0}>
                                                                     <div class="notice warn" role="note">
                                                                         <strong>
                                                                             {t('web.studio.revisions.rehearsal_issues')}
                                                                         </strong>
                                                                         <ul>
-                                                                            <For each={detail.rehearsal.issues}>
+                                                                            <For each={detail().rehearsal.issues}>
                                                                                 {(issue) => <li>{issue}</li>}
                                                                             </For>
                                                                         </ul>
@@ -524,7 +527,7 @@ export function Revisions(props: {
                                                                 </Show>
                                                                 <h3>{t('web.studio.revisions.diff_heading')}</h3>
                                                                 <Show
-                                                                    when={detail.diff.length > 0}
+                                                                    when={detail().diff.length > 0}
                                                                     fallback={
                                                                         <p class="muted">
                                                                             {t('web.studio.revisions.diff_empty')}
@@ -540,7 +543,7 @@ export function Revisions(props: {
                                                                             </tr>
                                                                         </thead>
                                                                         <tbody>
-                                                                            <For each={detail.diff}>
+                                                                            <For each={detail().diff}>
                                                                                 {(d) => (
                                                                                     <tr>
                                                                                         <td>

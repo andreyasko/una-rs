@@ -12506,3 +12506,110 @@ async fn the_importer_keeps_the_last_owners_account(pool: PgPool) {
     assert_eq!(counts(&report, "account").removed, 1, "{report}");
     assert_eq!(status().await, "deleted");
 }
+
+/// What a site may lack: a module never installed has no tables at all.
+const OPTIONAL_MODULES: [&str; 13] = [
+    "bx_albums",
+    "bx_convos",
+    "bx_events",
+    "bx_files",
+    "bx_forum",
+    "bx_groups",
+    "bx_inv",
+    "bx_messenger",
+    "bx_notifications",
+    "bx_organizations",
+    "bx_photos",
+    "bx_posts",
+    "bx_videos",
+];
+
+/// Imports a copy of the fixture without the tables of `modules`, once and
+/// in full, and holds every row that is left to being here or explained.
+async fn imports_without(pool: &PgPool, test: &str, modules: &[&str]) {
+    let Some(fixture) = fixture() else { return };
+    let app = app(pool).await;
+    let source = Scratch::without(&fixture, test, modules).await;
+    // Nor has it profiles of theirs.
+    for module in modules {
+        source
+            .alter(&format!("DELETE FROM sys_profiles WHERE type = '{module}'"))
+            .await;
+    }
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        for kind in ["account", "profile", "feed_post"] {
+            assert!(counts(&report, kind).imported_total > 0, "{kind}: {report}");
+        }
+        balanced(&report);
+        // As `every_row_is_imported_or_explained` holds a whole site to.
+        for (name, c) in report.entities.iter().filter(|(_, c)| c.source_total > 0) {
+            let here = c.imported_total + c.skipped.values().sum::<u64>() as i64;
+            assert_eq!(here, c.source_total, "{name}, full {full}: {c:?}");
+        }
+    }
+}
+
+/// A small site: people and a timeline, and nothing else installed.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_site_of_people_and_a_timeline_is_imported(pool: PgPool) {
+    imports_without(&pool, "small_site", &OPTIONAL_MODULES).await;
+}
+
+/// Any one of the modules may be the one a site never installed.
+macro_rules! without_a_module {
+    ($($test:ident: $module:literal,)*) => {
+        $(
+            #[sqlx::test(migrator = "una_db::MIGRATOR")]
+            async fn $test(pool: PgPool) {
+                assert!(OPTIONAL_MODULES.contains(&$module));
+                imports_without(&pool, stringify!($test), &[$module]).await;
+            }
+        )*
+    };
+}
+
+without_a_module! {
+    without_albums: "bx_albums",
+    without_convos: "bx_convos",
+    without_events: "bx_events",
+    without_files: "bx_files",
+    without_forum: "bx_forum",
+    without_groups: "bx_groups",
+    without_invites: "bx_inv",
+    without_messenger: "bx_messenger",
+    without_notifications: "bx_notifications",
+    without_organizations: "bx_organizations",
+    without_photos: "bx_photos",
+    without_posts: "bx_posts",
+    without_videos: "bx_videos",
+}
+
+/// A table that is gone though its rows were brought isn't a module never
+/// installed: a full run says so and deletes none of them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_table_that_vanished_deletes_nothing(pool: PgPool) {
+    let Some(fixture) = fixture() else { return };
+    let app = app(&pool).await;
+    let source = Scratch::new(&fixture, "vanished", None).await;
+    import(&app, &source.url(), false).await;
+    let shown = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM content WHERE kind = 'post' AND state = 'published'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = shown().await;
+    assert!(before > 0);
+    source.alter("DROP TABLE bx_posts_posts").await;
+    let options = Options {
+        source: source.url(),
+        full: true,
+        files: None,
+    };
+    let refused = una_importer::run(app.state(), &options).await.unwrap_err();
+    assert!(format!("{refused:#}").contains("`post`"), "{refused:#}");
+    assert_eq!(shown().await, before);
+}

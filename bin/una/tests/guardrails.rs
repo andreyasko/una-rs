@@ -2138,6 +2138,37 @@ async fn what_refers_to_a_person_says_how_it_is_erased(pool: PgPool) {
     }
 }
 
+/// A restored site behaves as the one it came from: pg_dump writes
+/// `IS DISTINCT FROM` without naming the operator, so on a citext column a
+/// restore compares text, case and all. Such a condition folds the case in
+/// text itself: `lower(NEW.handle::text)`.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn trigger_conditions_survive_a_restore(pool: PgPool) {
+    let changed_by_a_restore = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT t.tgname::text FROM pg_trigger t
+             JOIN pg_attribute a ON a.attrelid = t.tgrelid AND a.atttypid = 'citext'::regtype
+             WHERE NOT t.tgisinternal
+               AND pg_get_triggerdef(t.oid)
+                   ~* ('(old|new)\\.' || a.attname || ' IS (NOT )?DISTINCT FROM|DISTINCT FROM (old|new)\\.' || a.attname || '\\M')
+             ORDER BY 1",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(changed_by_a_restore().await, Vec::<String>::new());
+    sqlx::raw_sql(
+        "CREATE TRIGGER planted AFTER UPDATE ON profiles FOR EACH ROW
+             WHEN (NEW.handle IS DISTINCT FROM OLD.handle)
+             EXECUTE FUNCTION identity_refuse_retired_handle()",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(changed_by_a_restore().await, ["planted"]);
+}
+
 /// Discovery states the limits the socket enforces, from the same constants,
 /// and the ping interval the server is configured with.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

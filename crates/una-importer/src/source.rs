@@ -62,6 +62,15 @@ pub(crate) fn missing_table(e: &sqlx::Error) -> bool {
     matches!(e, sqlx::Error::Database(db) if db.code().as_deref() == Some("42S02"))
 }
 
+/// The rows of a module's table, none when the site doesn't have the module.
+/// Not for a table every site has: without it, something else is wrong.
+pub(crate) fn rows_if_installed(rows: sqlx::Result<Vec<MySqlRow>>) -> sqlx::Result<Vec<MySqlRow>> {
+    match rows {
+        Err(e) if missing_table(&e) => Ok(Vec::new()),
+        rows => rows,
+    }
+}
+
 /// Whether a source query failed because a table or a column of it doesn't
 /// exist: the site doesn't have that module, or has an older one.
 pub(crate) fn missing(e: &sqlx::Error) -> bool {

@@ -131,7 +131,7 @@ async fn my_export(State(state): State<AppState>, viewer: Viewer) -> ApiResult<J
     .await?;
     let next_request_at = counted
         .map(|at| at + chrono::Duration::seconds(ONCE_IN_SECS))
-        .filter(|at| *at > Utc::now());
+        .filter(|at| *at > state.clock().database_now());
     Ok(Json(MyExport {
         export: row.map(|r| r.answer(&state, viewer.account_id)),
         next_request_at,

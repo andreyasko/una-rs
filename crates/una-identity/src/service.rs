@@ -397,7 +397,7 @@ pub(crate) async fn mark_active(
             .dormant_days,
     );
     if let Some(away_since) = previous
-        && away_since < chrono::Utc::now() - chrono::Duration::days(dormant)
+        && away_since < state.clock().database_now() - chrono::Duration::days(dormant)
     {
         publish(
             &mut *conn,

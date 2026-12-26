@@ -655,7 +655,7 @@ async fn record_view(
         .map_or_else(|| format!("ip:{}", ip.key()), |a| format!("account:{a}"));
     let mut tx = state.db().rw().begin().await?;
     let first = sqlx::query!(
-        "INSERT INTO view_marks (content_id, viewer, day) VALUES ($1, $2, current_date) ON CONFLICT DO NOTHING",
+        "INSERT INTO view_marks (content_id, viewer, day) VALUES ($1, $2, now()::date) ON CONFLICT DO NOTHING",
         id.get(),
         who,
     )

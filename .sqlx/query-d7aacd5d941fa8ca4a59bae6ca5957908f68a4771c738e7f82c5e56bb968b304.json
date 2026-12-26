@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE declared_signals\n           SET enabled = $2, updated_at = now()\n           WHERE id = $1\n           RETURNING id, signal_key, pack_key, label_en, label_ru, event_type,\n                     filter_type_key, action_kind, action_config, daily_budget,\n                     CASE WHEN budget_day = CURRENT_DATE THEN fired_today ELSE 0 END AS \"fired_today!\",\n                     enabled, created_by, created_at, updated_at",
+  "query": "SELECT id, signal_key, pack_key, label_en, label_ru, event_type,\n                  filter_type_key, action_kind, action_config, daily_budget,\n                  CASE WHEN budget_day = now()::date THEN fired_today ELSE 0 END AS \"fired_today!\",\n                  enabled, created_by, created_at, updated_at\n           FROM declared_signals\n           WHERE ($1::text IS NULL OR event_type = $1)\n             AND ($2::bigint IS NULL OR id < $2)\n           ORDER BY id DESC\n           LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -166,8 +166,9 @@
     ],
     "parameters": {
       "Left": [
+        "Text",
         "Int8",
-        "Bool"
+        "Int8"
       ]
     },
     "nullable": [
@@ -188,5 +189,5 @@
       false
     ]
   },
-  "hash": "4735ea037dce81b8b31da7076b3bc4a98d93c0813df9de4d44b43d105b020de1"
+  "hash": "d7aacd5d941fa8ca4a59bae6ca5957908f68a4771c738e7f82c5e56bb968b304"
 }

@@ -262,7 +262,7 @@ pub(crate) async fn index_links(
     )
     .execute(&mut *conn)
     .await?;
-    let stale = Utc::now() - chrono::Duration::days(REFRESH_DAYS);
+    let stale = state.clock().database_now() - chrono::Duration::days(REFRESH_DAYS);
     for row in &rows {
         let due = match row.state {
             LinkPreviewState::Pending => true,
@@ -740,7 +740,9 @@ async fn preview(
     .fetch_optional(state.db().rw())
     .await?;
     let recent = |at: Option<DateTime<Utc>>| {
-        at.is_some_and(|at| at > Utc::now() - chrono::Duration::days(REFRESH_DAYS))
+        at.is_some_and(|at| {
+            at > state.clock().database_now() - chrono::Duration::days(REFRESH_DAYS)
+        })
     };
     let id = match existing {
         Some(row) if row.state != LinkPreviewState::Pending && recent(row.fetched_at) => row.id,

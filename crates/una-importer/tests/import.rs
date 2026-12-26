@@ -12667,6 +12667,9 @@ async fn imports_without(pool: &PgPool, test: &str, modules: &[&str]) {
         for kind in ["account", "profile", "feed_post"] {
             assert!(counts(&report, kind).imported_total > 0, "{kind}: {report}");
         }
+        // Polls are in a table of each module's: the one a site lacks
+        // doesn't hide the others'.
+        assert!(counts(&report, "poll").source_total > 0, "{report}");
         balanced(&report);
         // As `every_row_is_imported_or_explained` holds a whole site to.
         for (name, c) in report.entities.iter().filter(|(_, c)| c.source_total > 0) {
@@ -12738,4 +12741,165 @@ async fn a_table_that_vanished_deletes_nothing(pool: PgPool) {
     let refused = una_importer::run(app.state(), &options).await.unwrap_err();
     assert!(format!("{refused:#}").contains("`post`"), "{refused:#}");
     assert_eq!(shown().await, before);
+}
+
+/// A source table that can't be read stops the run. Taken for an empty one,
+/// it would delete what was brought from it, make a group's admins members,
+/// and open the categories UNA shows some people alone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_table_that_cannot_be_read_changes_nothing(pool: PgPool) {
+    let Some(fixture) = fixture() else { return };
+    let app = app(&pool).await;
+    let source = Scratch::new(&fixture, "unreadable", None).await;
+    import(&app, &source.url(), false).await;
+    let held = || async {
+        sqlx::query_as::<_, (i64, i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM polls),
+                    (SELECT count(*) FROM group_members WHERE role IN ('admin', 'moderator')),
+                    (SELECT count(*) FROM discussion_categories WHERE visible_to IS NOT NULL),
+                    (SELECT count(*) FROM poll_votes)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = held().await;
+    assert!(
+        before.0 > 0 && before.1 > 0 && before.2 > 0 && before.3 > 0,
+        "{before:?}"
+    );
+    for (table, column) in [
+        ("bx_groups_admins", "role"),
+        ("bx_forum_categories", "visible_for_levels"),
+        ("bx_forum_polls", "text"),
+        ("bx_forum_polls_answers", "title"),
+        ("bx_forum_polls_answers_votes_track", "author_id"),
+        ("bx_forum_links2content", "content_id"),
+        ("sys_seo_links", "uri"),
+    ] {
+        source
+            .alter(&format!(
+                "ALTER TABLE {table} RENAME COLUMN `{column}` TO `was_{column}`"
+            ))
+            .await;
+        for full in [false, true] {
+            let options = Options {
+                source: source.url(),
+                full,
+                files: None,
+            };
+            let refused = una_importer::run(app.state(), &options).await;
+            assert!(refused.is_err(), "{table}, full {full}");
+            assert_eq!(held().await, before, "{table}, full {full}");
+        }
+        source
+            .alter(&format!(
+                "ALTER TABLE {table} RENAME COLUMN `was_{column}` TO `{column}`"
+            ))
+            .await;
+    }
+    // Nor does one that is gone, though polls of it were brought.
+    source.alter("DROP TABLE bx_forum_polls").await;
+    let options = Options {
+        source: source.url(),
+        full: true,
+        files: None,
+    };
+    let refused = una_importer::run(app.state(), &options).await.unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("bx_forum_polls"),
+        "{refused:#}"
+    );
+    assert_eq!(held().await, before);
+}
+
+/// Invitations and requests for one, from the tables UNA had before 15,
+/// which gave a code a `multi`, and since.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn invitations_come_from_every_version(pool: PgPool) {
+    let Some(fixture) = fixture() else { return };
+    let app = app(&pool).await;
+    let source = Scratch::new(&fixture, "invitations", None).await;
+    for table in [
+        "CREATE TABLE bx_inv_invites (
+             id int(11) NOT NULL auto_increment PRIMARY KEY,
+             account_id int(11) NOT NULL,
+             profile_id int(11) NOT NULL,
+             `key` varchar(128) NOT NULL,
+             redirect varchar(255) NOT NULL DEFAULT '',
+             email varchar(128) NOT NULL,
+             date int(11) NOT NULL DEFAULT 0,
+             date_seen int(11) DEFAULT NULL,
+             date_joined int(11) DEFAULT NULL,
+             joined_account_id int(11) DEFAULT NULL,
+             request_id int(11) DEFAULT NULL)",
+        "CREATE TABLE bx_inv_requests (
+             id int(11) NOT NULL auto_increment PRIMARY KEY,
+             name varchar(255) NOT NULL,
+             email varchar(128) NOT NULL,
+             text text NOT NULL,
+             nip int(11) unsigned NOT NULL DEFAULT 0,
+             date int(11) NOT NULL DEFAULT 0,
+             status tinyint(4) DEFAULT 0)",
+    ] {
+        source.alter(table).await;
+    }
+    source
+        .run(
+            "INSERT INTO bx_inv_requests (id, name, email, text, date, status) VALUES
+                 (1, 'Gale', 'gale@una.example', 'Let me in, please.', 1750005000, 1),
+                 (2, 'Hana', 'hana@una.example', '', 1750005100, 0)",
+        )
+        .await;
+    source
+        .run(
+            "INSERT INTO bx_inv_invites (id, account_id, profile_id, `key`, email, date, request_id) VALUES
+                 (1, 1, 1, 'code-one', 'iris@una.example', 1750005000, NULL),
+                 (2, 0, 0, 'code-two', 'gale@una.example', 1750005050, 1),
+                 (3, 1, 1, '', 'nocode@una.example', 1750005060, NULL)",
+        )
+        .await;
+    let held = |report: &Report, invites: i64| {
+        let c = counts(report, "invite");
+        assert_eq!(
+            (c.source_total, c.imported_total),
+            (invites + 1, invites),
+            "{report}"
+        );
+        let c = counts(report, "invite_request");
+        assert_eq!((c.source_total, c.imported_total), (2, 2), "{report}");
+    };
+    let report = import(&app, &source.url(), false).await;
+    held(&report, 2);
+    assert_eq!(counts(&report, "invite").skipped["no_code"], 1, "{report}");
+    let approved: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT status::text, invite_id IS NOT NULL FROM invite_requests ORDER BY created_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        approved,
+        [("approved".to_owned(), true), ("pending".to_owned(), false)]
+    );
+
+    // The site moves to UNA 15 and makes a link anyone may use.
+    source
+        .alter("ALTER TABLE bx_inv_invites ADD multi tinyint(4) DEFAULT 0 AFTER `key`, DROP COLUMN redirect")
+        .await;
+    source
+        .run(
+            "INSERT INTO bx_inv_invites (id, account_id, profile_id, `key`, multi, email, date)
+             VALUES (4, 1, 1, 'code-four', 1, '', 1750005070)",
+        )
+        .await;
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        held(&report, 3);
+        assert_eq!(
+            counts(&report, "invite").notes["shared_link_now_single_use"],
+            1,
+            "{report}"
+        );
+    }
 }

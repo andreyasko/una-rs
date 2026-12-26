@@ -474,7 +474,7 @@ struct RememberedPrivacy {
 
 /// Person, organization and group profiles, with groups' settings.
 pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
-    let mut links = seo_links(import).await;
+    let mut links = seo_links(import).await?;
     drop_retired(import, &mut links).await?;
     read_profile_owners(import).await?;
     let accounts: Vec<i64> = import
@@ -523,20 +523,20 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
 }
 
 /// UNA's addresses of profile pages, by module and the row's id.
-async fn seo_links(import: &Import<'_>) -> HashMap<(String, i64), String> {
-    sqlx::query(
+async fn seo_links(import: &Import<'_>) -> anyhow::Result<HashMap<(String, i64), String>> {
+    let rows = sqlx::query(
         "SELECT module, param_value, uri FROM sys_seo_links
          WHERE module IN ('bx_persons', 'bx_organizations', 'bx_groups') AND param_name = 'id'",
     )
     .fetch_all(&import.source)
-    .await
-    .unwrap_or_default()
-    .iter()
-    .map(|r| {
-        let id = text(r, "param_value").parse().unwrap_or(0);
-        ((text(r, "module"), id), text(r, "uri"))
-    })
-    .collect()
+    .await;
+    Ok(rows_if_installed(rows)?
+        .iter()
+        .map(|r| {
+            let id = text(r, "param_value").parse().unwrap_or(0);
+            ((text(r, "module"), id), text(r, "uri"))
+        })
+        .collect())
 }
 
 /// Leaves out the addresses of profiles deleted here since: their handles
@@ -2115,19 +2115,20 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
     .fetch_all(&import.source)
     .await;
     let owners = rows_if_installed(owners)?;
-    let roles: HashMap<(i64, i64), i64> =
-        sqlx::query("SELECT group_profile_id, fan_id, role FROM bx_groups_admins")
-            .fetch_all(&import.source)
-            .await
-            .unwrap_or_default()
-            .iter()
-            .map(|r| {
-                (
-                    (int(r, "group_profile_id"), int(r, "fan_id")),
-                    int(r, "role"),
-                )
-            })
-            .collect();
+    // Read whole or not at all: without them every admin would be written
+    // as a member.
+    let admins = sqlx::query("SELECT group_profile_id, fan_id, role FROM bx_groups_admins")
+        .fetch_all(&import.source)
+        .await;
+    let roles: HashMap<(i64, i64), i64> = rows_if_installed(admins)?
+        .iter()
+        .map(|r| {
+            (
+                (int(r, "group_profile_id"), int(r, "fan_id")),
+                int(r, "role"),
+            )
+        })
+        .collect();
     let fans = sqlx::query("SELECT initiator, content, mutual, added FROM bx_groups_fans")
         .fetch_all(&import.source)
         .await;

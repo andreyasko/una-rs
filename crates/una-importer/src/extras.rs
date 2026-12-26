@@ -13,11 +13,12 @@
 
 use std::collections::BTreeSet;
 
+use anyhow::Context as _;
 use sha2::{Digest, Sha256};
 use una_core::Id;
 
 use crate::map::Entity;
-use crate::source::{clip, int, text, time};
+use crate::source::{clip, int, missing_table, rows_if_installed, text, time};
 use crate::{BATCH, Import};
 
 /// The modules whose items carry polls and links, with their tables.
@@ -63,9 +64,17 @@ const SOURCES: [Source; 3] = [
     },
 ];
 
+/// What one module's keys span.
+const KEYS: i64 = 10_000_000_000;
+
 /// Legacy keys of one module's rows, apart from the others'.
 fn keyed(source: &Source, legacy: i64) -> i64 {
-    source.key * 10_000_000_000 + legacy
+    source.key * KEYS + legacy
+}
+
+/// Whether `key` is of one of this module's rows.
+fn of(source: &Source, key: i64) -> bool {
+    key / KEYS == source.key
 }
 
 pub(crate) async fn polls(import: &mut Import<'_>) -> anyhow::Result<()> {
@@ -79,14 +88,12 @@ pub(crate) async fn polls(import: &mut Import<'_>) -> anyhow::Result<()> {
         );
         loop {
             // The table comes from the list above; it may not exist.
-            let Ok(rows) = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(after)
                 .bind(BATCH)
                 .fetch_all(&import.source)
-                .await
-            else {
-                break;
-            };
+                .await;
+            let rows = rows_if_installed(rows)?;
             let Some(last) = rows.last().map(|r| int(r, "id")) else {
                 break;
             };
@@ -143,14 +150,12 @@ async fn answers(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()>
         source.answers
     );
     loop {
-        let Ok(rows) = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(after)
             .bind(BATCH)
             .fetch_all(&import.source)
-            .await
-        else {
-            break;
-        };
+            .await;
+        let rows = rows_if_installed(rows)?;
         let Some(last) = rows.last().map(|r| int(r, "id")) else {
             break;
         };
@@ -198,14 +203,12 @@ async fn votes(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()> {
         source.votes
     );
     loop {
-        let Ok(rows) = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(after)
             .bind(BATCH)
             .fetch_all(&import.source)
-            .await
-        else {
-            break;
-        };
+            .await;
+        let rows = rows_if_installed(rows)?;
         let Some(last) = rows.last().map(|r| int(r, "id")) else {
             break;
         };
@@ -268,18 +271,25 @@ async fn remove_polls(import: &mut Import<'_>) -> anyhow::Result<()> {
     if !import.full {
         return Ok(());
     }
+    let brought = import.legacy_ids(Entity::Poll);
     let mut present = BTreeSet::new();
     for source in &SOURCES {
         let sql = format!("SELECT CAST(id AS SIGNED) FROM {}", source.polls);
-        if let Ok(ids) = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql))
+        match sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql))
             .fetch_all(&import.source)
             .await
         {
-            present.extend(ids.into_iter().map(|id| keyed(source, id)));
+            Ok(ids) => present.extend(ids.into_iter().map(|id| keyed(source, id))),
+            // A site without the module, unless polls of it were brought:
+            // then the run stops here and deletes none of them.
+            Err(e) if missing_table(&e) && !brought.iter().any(|b| of(source, b.0)) => {}
+            Err(e) => {
+                return Err(e)
+                    .with_context(|| format!("reading which of `{}` UNA still has", source.polls));
+            }
         }
     }
-    let gone: Vec<(i64, Id)> = import
-        .legacy_ids(Entity::Poll)
+    let gone: Vec<(i64, Id)> = brought
         .into_iter()
         .filter(|(legacy, _)| !present.contains(legacy))
         .collect();
@@ -307,14 +317,12 @@ pub(crate) async fn links(import: &mut Import<'_>) -> anyhow::Result<()> {
             source.links
         );
         loop {
-            let Ok(rows) = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(after)
                 .bind(BATCH)
                 .fetch_all(&import.source)
-                .await
-            else {
-                break;
-            };
+                .await;
+            let rows = rows_if_installed(rows)?;
             let Some(last) = rows.last().map(|r| int(r, "id")) else {
                 break;
             };
@@ -377,20 +385,20 @@ pub(crate) async fn invites(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mark = "bx_inv_invites:id";
     let mut after = import.mark(mark).await?;
     loop {
-        // UNA keeps a code's expiry with the code in `sys_keys`.
-        let Ok(rows) = sqlx::query(
-            "SELECT i.id, i.profile_id, i.`key` AS code, i.multi, i.email, i.date, i.date_seen, i.date_joined,
-                    i.joined_account_id, k.expire
-             FROM bx_inv_invites i LEFT JOIN sys_keys k ON k.`key` = i.`key`
+        // UNA keeps a code's expiry with the code in `sys_keys`. The row
+        // comes whole: `multi` is UNA 15's, and one without it is used once.
+        // The tables' collations can differ, which a plain join refuses.
+        let rows = sqlx::query(
+            "SELECT i.*, i.`key` AS code, k.expire
+             FROM bx_inv_invites i LEFT JOIN sys_keys k
+                 ON k.`key` = CONVERT(i.`key` USING utf8mb4) COLLATE utf8mb4_unicode_ci
              WHERE i.id > ? ORDER BY i.id LIMIT ?",
         )
         .bind(after)
         .bind(BATCH)
         .fetch_all(&import.source)
-        .await
-        else {
-            break;
-        };
+        .await;
+        let rows = rows_if_installed(rows)?;
         let Some(last) = rows.last().map(|r| int(r, "id")) else {
             break;
         };
@@ -461,7 +469,7 @@ async fn invite_requests(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mark = "bx_inv_requests:id";
     let mut after = import.mark(mark).await?;
     loop {
-        let Ok(rows) = sqlx::query(
+        let rows = sqlx::query(
             "SELECT r.id, r.name, r.email, r.text, r.date, r.status, MIN(i.id) AS invite_id
              FROM bx_inv_requests r LEFT JOIN bx_inv_invites i ON i.request_id = r.id
              WHERE r.id > ? GROUP BY r.id ORDER BY r.id LIMIT ?",
@@ -469,10 +477,8 @@ async fn invite_requests(import: &mut Import<'_>) -> anyhow::Result<()> {
         .bind(after)
         .bind(BATCH)
         .fetch_all(&import.source)
-        .await
-        else {
-            break;
-        };
+        .await;
+        let rows = rows_if_installed(rows)?;
         let Some(last) = rows.last().map(|r| int(r, "id")) else {
             break;
         };

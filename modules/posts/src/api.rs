@@ -209,15 +209,17 @@ fn check_schedule(
     }
 }
 
-async fn check_category(state: &AppState, category: Option<Id>) -> Result<()> {
+/// Refuses a category that isn't there, and keeps one that is until the
+/// transaction ends: its delete waits for the post that goes into it.
+async fn check_category(conn: &mut PgConnection, category: Option<Id>) -> Result<()> {
     if let Some(id) = category {
-        let exists = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM post_categories WHERE id = $1) AS "e!""#,
+        let found = sqlx::query_scalar!(
+            "SELECT id FROM post_categories WHERE id = $1 FOR KEY SHARE",
             id.get()
         )
-        .fetch_one(state.db().ro())
+        .fetch_optional(conn)
         .await?;
-        if !exists {
+        if found.is_none() {
             return Err(Error::invalid(
                 "category_id",
                 "unknown_category",
@@ -283,7 +285,8 @@ async fn create_post(
     }
     let media = una_media::with_cover(input.cover_media_id, &input.media_ids);
     una_media::check_count(media.len(), settings.max_attachments)?;
-    check_category(&state, input.category_id).await?;
+    // Before it counts against the quota, and again once it can be kept.
+    check_category(&mut *state.db().rw().acquire().await?, input.category_id).await?;
     acl.consume(
         state.db(),
         viewer.account_id,
@@ -294,6 +297,7 @@ async fn create_post(
     let id = state.new_id()?;
     let state_now: ContentState = input.status.into();
     let mut tx = state.db().rw().begin().await?;
+    check_category(&mut tx, input.category_id).await?;
     let moderation = kind::check_new(
         &mut tx,
         &state,
@@ -454,6 +458,7 @@ async fn update_post(
         .ok_or(Error::not_found("post"))?;
     let edit = PostEdit::check(&state, &item, &current, &changes).await?;
     let mut tx = state.db().rw().begin().await?;
+    check_category(&mut tx, edit.moved.flatten()).await?;
     let now = una_content::hold(&mut tx, id).await?;
     kind::audit_staff_change_in(
         &mut tx,
@@ -525,7 +530,6 @@ impl PostEdit {
         )
         .await?;
         let moved = changes.category_id.filter(|c| *c != current.category_id);
-        check_category(state, moved.flatten()).await?;
         let new_state = changes.status.map(ContentState::from).unwrap_or(item.state);
         if item.published_at.is_some()
             && matches!(new_state, ContentState::Draft | ContentState::Scheduled)

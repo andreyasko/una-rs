@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id FROM content c JOIN discussions d ON d.id = c.id\n                 WHERE d.category_id = $1 ORDER BY c.id FOR NO KEY UPDATE OF c",
+  "query": "SELECT id FROM post_categories WHERE id = $1 FOR KEY SHARE",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "content",
+            "table": "post_categories",
             "name": "id"
           }
         }
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "1e5d6df49375135d02d4fd1855073a5b5f417864e9373a643d1f72d8890f83bc"
+  "hash": "fe67e0d885975c3d5d322eb94595e94c95cf6f0b22e7c52d86af2f4ad83ae338"
 }

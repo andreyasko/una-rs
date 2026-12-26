@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_core::Clock;
 use una_posts::PostsSettings;
-use una_testkit::{Auth, Member, TestApp, meanwhile};
+use una_testkit::{Auth, Member, TestApp, blocked, meanwhile};
 
 async fn app(pool: &PgPool) -> TestApp {
     let app = TestApp::new(
@@ -1104,4 +1104,64 @@ async fn an_edit_keeps_a_post_where_it_was_moved_meanwhile(pool: PgPool) {
     let edit = json!({ "category_id": "3" });
     let refused = app.patch(&path, &ana.auth, edit).await;
     refused.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// A post that goes into a category deleted at the same moment is refused,
+/// as one that asks for it a moment later is.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_category_deleted_meanwhile_is_unknown(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    sqlx::query(
+        "INSERT INTO post_categories (id, slug, name) VALUES (1, 'news', 'News'), (2, 'notes', 'Notes')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let deleted = "DELETE FROM post_categories WHERE id = $1";
+    let id = post(&app, &ana, simple("Plan")).await["id"].clone();
+    let path = format!("/api/v1/posts/{}", id.as_str().unwrap());
+    let edit = app.patch(&path, &ana.auth, json!({ "category_id": "1" }));
+    let edited = meanwhile(&pool, deleted, "1", edit).await;
+    edited.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(edited.body["errors"][0]["code"], "unknown_category");
+    let mut plan = simple("Another");
+    plan["category_id"] = json!("2");
+    let create = app.post("/api/v1/posts", &ana.auth, plan);
+    let created = meanwhile(&pool, deleted, "2", create).await;
+    created.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(created.body["errors"][0]["code"], "unknown_category");
+}
+
+/// A category deleted while a post is moved into it waits for the move, and
+/// leaves the post in none.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_category_is_deleted_after_the_post_that_goes_into_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    sqlx::query("INSERT INTO post_categories (id, slug, name) VALUES (1, 'news', 'News')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let id = post(&app, &ana, simple("Plan")).await["id"].clone();
+    let id = id.as_str().unwrap();
+    let mut gate = pool.begin().await.unwrap();
+    una_content::hold_all(&mut gate, &[id.parse().unwrap()])
+        .await
+        .unwrap();
+    let path = format!("/api/v1/posts/{id}");
+    let edit = app.patch(&path, &ana.auth, json!({ "category_id": "1" }));
+    let delete = async {
+        blocked(&mut gate, 1).await;
+        let delete = sqlx::query("DELETE FROM post_categories WHERE id = 1").execute(&pool);
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(delete, release).0.unwrap();
+    };
+    let (edited, ()) = futures::join!(edit, delete);
+    edited.assert_ok();
+    let after = app.get(&path, &ana.auth).await;
+    assert!(after.assert_ok()["category"].is_null(), "{}", after.body);
 }

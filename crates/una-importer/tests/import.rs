@@ -9579,6 +9579,54 @@ async fn a_full_run_takes_back_what_una_removed(pool: PgPool) {
     }
 }
 
+/// A message sent here at the moment the importer takes back the talk UNA
+/// removed: the run waits for it, sees it and leaves the talk with it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_message_sent_as_its_talk_is_taken_back_stays(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "talk_race", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    for change in [
+        "DELETE FROM bx_messenger_lots WHERE id = 2",
+        "DELETE FROM bx_messenger_jots WHERE lot_id = 2",
+    ] {
+        source.run(change).await;
+    }
+    // What sending one does, stopped before it is saved. It names no author:
+    // the run would wait for whoever is named long before it comes to talks.
+    let talk = talk(2).parse::<i64>().unwrap();
+    let mut sending = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE")
+        .bind(talk)
+        .execute(&mut *sending)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO messages (id, conversation_id, body_html, body_text)
+         VALUES (1, $1, '<p>Still there?</p>', 'Still there?')",
+    )
+    .bind(talk)
+    .execute(&mut *sending)
+    .await
+    .unwrap();
+    let url = source.url();
+    let (report, ()) = tokio::join!(import(&app, &url, false), async {
+        una_testkit::blocked(&mut sending, 1).await;
+        sending.commit().await.unwrap();
+    });
+    assert_eq!(counts(&report, "talk").removed, 0, "{report}");
+    let left: Vec<String> =
+        sqlx::query_scalar("SELECT body_text FROM messages WHERE conversation_id = $1")
+            .bind(talk)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(left, ["Still there?"]);
+}
+
 /// Counts the statements this thread sends about messages, to UNA and to
 /// una-rs.
 struct MessageStatements(Arc<std::sync::atomic::AtomicUsize>);

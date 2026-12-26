@@ -321,6 +321,7 @@ pub(super) async fn set_emergency_stop(
         }),
     )
     .await?;
+    una_admin::revisions::announce_change(&mut tx).await?;
     tx.commit().await?;
     written.committed();
     Ok(Json(load_oversight(&state).await?))

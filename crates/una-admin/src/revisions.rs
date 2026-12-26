@@ -37,8 +37,9 @@ pub const CONFIG_CHANGED_EVENT: &str = "config.changed";
 
 /// Tells every open client, once `conn`'s transaction commits, that the
 /// site's configuration changed without a new revision. It names none: the
-/// phone apps skip a revision they already have.
-pub(crate) async fn announce_change(conn: &mut PgConnection) -> Result<()> {
+/// phone apps skip a revision they already have. Whatever writes a settings
+/// group or a module's switch outside a revision calls it.
+pub async fn announce_change(conn: &mut PgConnection) -> Result<()> {
     una_realtime::broadcast(conn, CONFIG_CHANGED_EVENT, json!({})).await
 }
 pub(crate) const CHANGE_TOPIC: &str = "admin.revisions";

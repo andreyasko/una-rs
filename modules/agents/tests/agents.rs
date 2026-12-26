@@ -6,7 +6,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_admin::StudioSettings;
-use una_testkit::{Answer, Auth, Member, TestApp, fake_http};
+use una_testkit::{Answer, Asked, Auth, Member, TestApp, fake_http};
 
 /// Where Anthropic's Messages API is asked.
 const MESSAGES: &str = "/v1/messages";
@@ -313,7 +313,11 @@ async fn events_and_webhooks_set_agents_off(pool: PgPool) {
     let (app, boss) = app(&pool).await;
     let ana = app.member("ana").await;
     let claude = fake_http().await;
-    claude.stub(Method::POST, MESSAGES, text("Noted."));
+    claude.stub_with(Method::POST, MESSAGES, |asked| {
+        // Fails the test unless each request is JSON.
+        asked.json();
+        text("Noted.")
+    });
     let base = claude.base();
     let provider = app
         .post(
@@ -479,8 +483,9 @@ async fn an_agents_comment_is_refused_while_comments_are_off(pool: PgPool) {
     let said = json!({ "message": "Comment on my post" });
     let (status, body) = app.post_text(&chat, &ana.auth, said).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let second = claude.assert_called_times(Method::POST, MESSAGES, 2)[1].json();
-    let result = &second["messages"][2]["content"][0];
+    let seen = claude.assert_called_times(Method::POST, MESSAGES, 2);
+    let seen: Vec<Value> = seen.iter().map(Asked::json).collect();
+    let result = &seen[1]["messages"][2]["content"][0];
     assert_eq!(result["is_error"], true, "{result}");
     assert!(result.to_string().contains("feature_off"), "{result}");
     let comments: i64 = sqlx::query_scalar("SELECT count(*) FROM comments")

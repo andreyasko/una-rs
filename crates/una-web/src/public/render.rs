@@ -535,8 +535,9 @@ pub(crate) fn builtin_types() -> ProfileTypes {
     ])
 }
 
-/// Where an item's page is, by its kind.
-pub(crate) fn item_href(kind: &str, id: &str) -> String {
+/// Where an item's page is, by its kind; `None` for a kind a site adds, which
+/// has no page here.
+pub(crate) fn item_href(kind: &str, id: &str) -> Option<String> {
     let base = match kind {
         "post" => "posts",
         "discussion" => "discussions",
@@ -546,9 +547,9 @@ pub(crate) fn item_href(kind: &str, id: &str) -> String {
         "file" => "files",
         "album" => "albums",
         "event" => "events",
-        _ => return format!("/feed-posts/{id}"),
+        _ => return None,
     };
-    format!("/{base}/{id}")
+    Some(format!("/{base}/{id}"))
 }
 
 /// A media row's URL at `size`, a variant's name. A picture (`thumb`,

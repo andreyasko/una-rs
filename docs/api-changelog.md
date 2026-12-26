@@ -44,9 +44,10 @@ before, and by reading the commits between them.
   another when one was closed, as most libraries do.
 - Changed: `inviteToGroup` has a limit, 100 new invitations an hour
   (`groups.invite`, which an admin can change for a role): past it `429
-  rate_limited`. Inviting someone invited already, or letting in someone who
-  asked, costs no use of it. A role without `groups.invite` is refused by
-  `inviteToGroup` and `createInviteLink`, and `Group.viewer.can_invite` says so.
+  rate_limited`, or `403 quota_used_up` where the limit is for good. Inviting
+  someone invited already, or letting in someone who asked, costs no use of
+  it. A role without `groups.invite` is refused by `inviteToGroup` and
+  `createInviteLink`, and `Group.viewer.can_invite` says so.
 - Changed: `createGroup` and `updateGroup` refuse a handle the site reserves
   (`admin`, `support`, ...) as `createProfile` does: `422 invalid_input` on
   `handle` with `reserved`. A group that has one keeps it.

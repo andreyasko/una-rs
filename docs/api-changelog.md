@@ -15,6 +15,10 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: `config.changed` is also sent when an admin saves settings
+  (`updateSettings`) or turns a module on or off (`setModule`), not only when
+  a revision, a type or an app pack is published. Its `data` is then empty:
+  with no `revision` in it, ask for the configuration again.
 - New: `ResolvedBlock.from_path`: whether a segment of the page's path is
   among the block's parameters, so that it is about what the address names. A
   person's, a group's or an item's own block that says so is what the page is

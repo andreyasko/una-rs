@@ -669,6 +669,7 @@ async fn update_settings(
         json!({ "value": written.value() }),
     )
     .await?;
+    revisions::announce_change(&mut tx).await?;
     tx.commit().await?;
     written.committed();
     if taken.is_some() {
@@ -797,6 +798,7 @@ async fn set_module(
         json!({ "enabled": toggle.enabled }),
     )
     .await?;
+    revisions::announce_change(&mut tx).await?;
     tx.commit().await?;
     modules.reloaded(state.db()).await?;
     Ok(StatusCode::NO_CONTENT)

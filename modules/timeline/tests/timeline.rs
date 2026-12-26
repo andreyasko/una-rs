@@ -422,6 +422,14 @@ async fn group_activity_stays_with_members(pool: PgPool) {
         strings(&["posted:Club news"])
     );
     assert!(feed(&app, &cyd.auth, &club).await.is_empty());
+    // Nor does the author's own timeline show it to anyone else.
+    let anas = format!("profiles/{}/timeline", ana.profile_id);
+    assert_eq!(
+        feed(&app, &bob.auth, &anas).await,
+        strings(&["posted:Club news"])
+    );
+    assert!(feed(&app, &cyd.auth, &anas).await.is_empty());
+    assert!(feed(&app, &Auth::None, &anas).await.is_empty());
 
     // The group's owner moderates its posts.
     let bobs = say(

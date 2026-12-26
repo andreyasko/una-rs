@@ -955,6 +955,11 @@ mod tests {
         assert_eq!(db.direct().connect_options().get_host(), host);
         assert_eq!(db.listener_pool().connect_options().get_host(), host);
         assert!(db.direct().options().get_max_connections() <= DIRECT_CONNECTIONS);
+        let jit: String = sqlx::query_scalar("SHOW jit")
+            .fetch_one(db.rw())
+            .await
+            .expect("reads the setting");
+        assert_eq!(jit, "off", "what requests use too");
     }
 
     #[sqlx::test]

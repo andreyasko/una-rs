@@ -44,7 +44,8 @@ public here.
   item is for.
 - `RankHot` scored 28,572 activities, a 48-hour window at this rate, in
   0.6 s. All million in the window (857,143 scored) took 15.5 s and then
-  17.1 s, past the statement's 15.
+  17.1 s, past the statement's 15; with `jit` off, and the test suite running
+  beside it, 0.7 s and 20 to 22 s.
 
 ## 2026-12-27: deep pages under a generic plan
 

@@ -66,6 +66,15 @@ before, and by reading the commits between them.
   was taken out of. One whose category is deleted meanwhile is no longer `500`.
 - Fixed: `deleteDiscussionCategory` with `move_to` at the moment one of its
   discussions is edited or deleted waits for it; either could be `500`.
+- Fixed: `updateGroup` that makes a group closed or secret,
+  `updateDiscussionCategory`, `deleteDiscussionCategory`, `updateAlbum`,
+  `deleteAlbum`, `resolveReport` and `deleteRole`, at the moment something
+  else changes many of the same items, wait for it; either could be `500`.
+- Fixed: `updateDiscussion` that takes a discussion out of its category at the
+  moment that is limited to some roles leaves it without a limit. It
+  kept the category's, and stayed hidden from everybody else.
+- Fixed: `createPost` and `updatePost` with a category deleted at that moment
+  are `422` `unknown_category`, as after it; they could be `500`.
 - Fixed: `updateAlbum` at the moment the album is deleted or taken down
   waits for it, and is `404` for one deleted; either could be `500`.
 - Fixed: `deletePhoto`, `updatePhoto`, `deleteVideo`, `updateVideo`,

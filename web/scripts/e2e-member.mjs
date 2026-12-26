@@ -125,8 +125,9 @@ export async function memberApp(ctx) {
         }
         check(G, 'a member at the page of somebody or something that isn’t there is told so, as una-rs answers it: 404', said.every(([, h, title, status]) => h === words['web.not_found.title'] && title === h && status === 404), said);
 
-        /** Follows a link to `path` in the page, wherever the page has one. */
-        const follow = (path) => js(`(() => { const a = document.createElement('a'); a.href = ${JSON.stringify(path)}; document.body.append(a); a.click(); a.remove(); })()`);
+        /** Follows a link to `path` in the page, as a script and at once. */
+        const following = (path) => `(() => { const a = document.createElement('a'); a.href = ${JSON.stringify(path)}; document.body.append(a); a.click(); a.remove(); })()`;
+        const follow = (path) => js(following(path));
         // Reached in the page too, where the layout's answer says so.
         await go('/about');
         await until(ui('not-here-yet'));
@@ -140,8 +141,8 @@ export async function memberApp(ctx) {
         const late = await hold('GET', '*layout/resolve*terms*');
         await follow('/terms');
         const held = await late.paused;
-        await follow('/no-such-page');
-        await follow('/privacy');
+        // Both before any answer: that there is no such page would load it from the server.
+        await js(['/no-such-page', '/privacy'].map(following).join(';'));
         const drawn = () => js(`(() => { const h = document.querySelector('main [data-ui="not-here-yet"] h1'); return { at: location.pathname, h: h?.textContent ?? null, focus: !!h && document.activeElement === h }; })()`);
         await until(`location.pathname === '/privacy' && ${ui('not-here-yet')} && document.activeElement === document.querySelector('main h1')`, 4000);
         const before = await drawn();

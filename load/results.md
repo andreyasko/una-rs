@@ -1,5 +1,51 @@
 # Load results
 
+## 2026-12-27: timelines and feeds over a million activities
+
+The database of the entry below with a million feed posts, one every five
+seconds: 200,000 by one person, 200,000 in one public group, and 60,000 by
+another person who then went quiet, with 100,000 newer ones by others. The
+same machine, a debug server, one request at a time; each figure is the
+statement of a page of 20 as the server's log of plans has it, once under
+`force_custom_plan` and once under `force_generic_plan`. Everything is
+public here.
+
+| First page | Custom plan, ms | Blocks | Generic plan, ms | Blocks |
+|---|---:|---:|---:|---:|
+| Person, guest | 1.1 → 0.4 | 276 → 495 | 945 → 1.8 | 2,014,722 → 495 |
+| Person, member | 1.4 → 1.5 | 546 → 1,017 | 1,351 → 1.7 | 4,415,280 → 1,017 |
+| Group, guest | 1.2 → 1.0 | 292 → 290 | 916 → 0.8 | 2,013,332 → 290 |
+| Group, member | 1.3 → 1.2 | 574 → 572 | 1,472 → 2.3 | 4,413,128 → 572 |
+| Person gone quiet, guest | 76 → 1.5 | 14,335 → 282 | 245 → 1.0 | 601,608 → 282 |
+| Person gone quiet, member | 94 → 1.6 | 14,587 → 558 | 366 → 1.1 | 1,321,692 → 558 |
+| Public feed, guest | 0.7 → 0.2 | 238 → 238 | 410 → 2.5 | 369 → 369 |
+| Public feed, member | 1.7 → 0.3 | 487 → 487 | 405 → 2.1 | 615 → 615 |
+
+- A timeline was `owner_id = $1 OR (actor_id = $1 AND NOT actor_hidden)`,
+  which no index has in order: a page sorted all the profile's activities, or
+  walked the site's newest until it had enough. It is now two lists, what is
+  on the timeline and what the profile did elsewhere, each read in its
+  index's order (`activities_owner`, and the new `activities_actor_elsewhere`,
+  6 MB here). The next pages cost what the first does. The old and the new
+  build answered the same first six pages of five feeds, for a guest and a
+  member under both plans, with posts by one profile on another's timeline,
+  hidden actors and pins among them.
+- A person who only posts on their own timeline and in a busy group reads
+  both lists for a page, twice the blocks at most.
+- The public feed's 0.4 s under a generic plan was Postgres compiling the
+  query (`jit`), whose plan it thought dear; it ran in milliseconds. Servers'
+  connections now start with `jit = off`. Behind PgBouncer in transaction mode
+  that is for the database user to set (`una.example.toml`).
+- Not solved: a feed whose newest activities the reader may not see still
+  reads past them. With everything for members only, a guest on the person's
+  timeline waits 139 ms (custom plan; 70 before) to 767 ms (generic; 531
+  before) for an empty page. With only the oldest 1% public, a member's public
+  feed took 3.3 s and 10 million blocks. No index of activities knows whom an
+  item is for.
+- `RankHot` scored 28,572 activities, a 48-hour window at this rate, in
+  0.6 s. All million in the window (857,143 scored) took 15.5 s and then
+  17.1 s, past the statement's 15.
+
 ## 2026-12-27: deep pages under a generic plan
 
 A database of 100,010 people (`una seed --people 100000 --follows 2 --posts 0

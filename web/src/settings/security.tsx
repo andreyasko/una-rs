@@ -37,15 +37,15 @@ import { Wait } from '../ui/wait';
 const Setup = lazy(patient(() => import('./two-factor').then((m) => ({ default: m.Setup }))));
 const Codes = lazy(patient(() => import('./two-factor').then((m) => ({ default: m.Codes }))));
 
-/** Focus on what an address's fragment names, once it is drawn (`#two-factor`, `#provider-e2e`). False when it isn't. */
-function focusHash(hash: string): boolean {
+/** Focus on what an address's fragment names, once it is drawn (`#two-factor`, `#provider-e2e`): what took it, or null. */
+function focusHash(hash: string): HTMLElement | null {
     const id = hash.slice(1);
     const el = id ? document.getElementById(id) : null;
-    if (!el) return false;
+    if (!el) return null;
     if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
     el.scrollIntoView({ block: 'start' });
     el.focus({ preventScroll: true });
-    return true;
+    return el;
 }
 
 export function SecuritySection(props: { me: Me }): JSX.Element {
@@ -64,10 +64,14 @@ export function SecuritySection(props: { me: Me }): JSX.Element {
     // Focus goes to the row of the link just made, or to what the address names, once: as soon as the ways in are
     // drawn. They may be drawn from the links the screen asked for (settings.tsx) while this section asks again, and
     // focus that waited for that answer would be taken from whatever the reader had gone on to. What isn't there
-    // until the answer comes gets it then.
+    // until the answer comes gets it then, and so does a row the answer drew anew (unlinked elsewhere meanwhile),
+    // when the focus went with the old one.
     const aim = () => (linked && !linked.code ? `#provider-${linked.provider}` : location.hash);
-    let aimed = false;
-    const land = () => queueMicrotask(() => void (aimed ||= focusHash(aim())));
+    let landed: HTMLElement | null = null;
+    const land = () =>
+        queueMicrotask(() => {
+            if (!landed || (!landed.isConnected && document.activeElement === document.body)) landed = focusHash(aim());
+        });
     createEffect(
         () => !!(how() && links()),
         (drawn) => {

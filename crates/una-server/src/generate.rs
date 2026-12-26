@@ -98,7 +98,8 @@ pub(crate) fn migration(args: &Migration) -> anyhow::Result<()> {
     println!("Created {}", path.display());
     println!("\nNext steps:");
     if args.index.is_none() {
-        println!("  1. Write the change in it. Until then it refuses to run.");
+        println!("  1. Write the change in it. Until then it refuses to run, and `una dev`");
+        println!("     has no server while it waits.");
     } else {
         println!("  1. Check the index's name and columns.");
     }
@@ -278,7 +279,8 @@ fn print_missing_crates(src: &Path) -> anyhow::Result<()> {
         fs::read_to_string(&manifest).with_context(|| format!("reading {}", manifest.display()))?;
     let has = |name: &&&str| {
         text.lines()
-            .any(|line| line.starts_with(&format!("{name} ")))
+            .filter_map(|line| line.split([' ', '.', '=']).next())
+            .any(|key| key == **name)
     };
     let missing: Vec<_> = USED.iter().filter(|name| !has(name)).copied().collect();
     if !missing.is_empty() {

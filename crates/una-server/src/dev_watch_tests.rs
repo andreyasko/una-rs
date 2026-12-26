@@ -96,6 +96,9 @@ async fn a_change_is_built_and_run() {
     let dir = Dir::new();
     let manifest = "[package]\nname = \"tiny\"\nedition = \"2024\"\n[workspace]\n";
     dir.write("Cargo.toml", manifest);
+    // Whatever the developer's own configuration says.
+    fs::create_dir(dir.0.join(".cargo")).unwrap();
+    dir.write(".cargo/config.toml", "[build]\ntarget-dir = \"target\"\n");
     dir.write("src/main.rs", MAIN);
     dir.write("src/version.rs", &version(0));
     dir.write("una.toml", "one");

@@ -265,11 +265,17 @@ fn stamped(path: PathBuf) -> (PathBuf, Stamp) {
 /// The directories and the files in `dir`, but for hidden ones: editors keep
 /// theirs beside what they edit.
 fn list(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
-    entries
-        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
-        .map(|entry| entry.path())
-        .partition(|path| path.is_dir())
+    let (mut dirs, mut files) = (Vec::new(), Vec::new());
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        // A link counts as a file: followed, it might lead back here.
+        let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        let place = if is_dir { &mut dirs } else { &mut files };
+        place.push(entry.path());
+    }
+    (dirs, files)
 }
 
 /// How what `sources` names looked when a build began at `began`, which had

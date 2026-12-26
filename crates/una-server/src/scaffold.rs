@@ -17,7 +17,7 @@ use clap::Subcommand;
 
 use una_kernel::Module;
 
-use crate::{generate, generate_kind};
+use crate::{PLATFORM_EXPORTS, generate, generate_kind};
 
 const DEFAULT_GIT_URL: &str = "https://github.com/andreyasko/una-rs.git";
 
@@ -98,13 +98,17 @@ pub(crate) fn run_make(modules: &[Arc<dyn Module>], cmd: MakeCommand) -> anyhow:
             println!("Created module `{name}` at {}", created.display());
             println!("\nNext steps:");
             println!(
-                "  1. Add `{name} = {{ path = \"modules/{name}\" }}` under [workspace.dependencies] in Cargo.toml"
+                "  1. Add `{name} = {{ path = \"modules/{name}\" }}` under [workspace.dependencies] in Cargo.toml, and `futures = \"0.3\"` if it isn't there"
             );
             println!(
                 "  2. Add `{name} = {{ workspace = true }}` under [dependencies] in site/Cargo.toml"
             );
             println!("  3. Register `Arc::new({name}::{pascal}Module)` in site/src/modules.rs");
             println!("  4. Run `scripts/sqlx-prepare.sh` to prepare checked SQL queries");
+            println!(
+                "  5. In site/tests/guardrails.rs give `list{pascal}Items` a budget and items, and add to"
+            );
+            println!("     `erased` and `exported` what becomes of `{name}_items.profile_id`");
             Ok(())
         }
         MakeCommand::Migration(args) => generate::migration(&args),
@@ -193,6 +197,9 @@ const CRATES: &[&str] = &[
 /// A name a new module's crate can have.
 pub(crate) fn validate_crate_name(name: &str) -> anyhow::Result<()> {
     validate_module_name(name)?;
+    if PLATFORM_EXPORTS.contains(&name) {
+        bail!("`{name}` is a part of the platform's export already: choose another name");
+    }
     if CRATES.contains(&name) {
         bail!("`{name}` is a crate a module uses: choose another name");
     }
@@ -487,6 +494,13 @@ fn site_guardrails_rs(with_module: Option<&str>) -> String {
         }
         None => ("vec![]".into(), "    let _ = app;".into()),
     };
+    let person = with_module.map(|m| {
+        (
+            format!(r#"("{m}_items.profile_id", Erasure::Kept("an item stays, as what else they wrote does"))"#),
+            format!(r#"("{m}_items.profile_id", Exported::In("{m}"))"#),
+        )
+    });
+    let (erased, exported) = person.unwrap_or_default();
     // Those a list's budget and items need, for the site's first module.
     let allow = match with_module {
         Some(_) => "",
@@ -496,6 +510,8 @@ fn site_guardrails_rs(with_module: Option<&str>) -> String {
         .replace("__ALLOW__", allow)
         .replace("__BUDGETS__", &budget_entries)
         .replace("__SEED__", &seed_body)
+        .replace("__ERASED__", &erased)
+        .replace("__EXPORTED__", &exported)
 }
 
 /// Without it, stable Rust leaves a new migration out of the binary.
@@ -520,6 +536,10 @@ pub(crate) fn scaffold_module(
     )?;
     write_file(&root.join("src/lib.rs"), &module_lib_rs(name, &pascal))?;
     write_file(&root.join("src/api.rs"), &module_api_rs(name, &pascal))?;
+    write_file(
+        &root.join("src/export.rs"),
+        &include_str!("templates/module_export.rs.tmpl").replace("__NAME__", name),
+    )?;
     write_file(
         &root.join(format!("tests/{name}.rs")),
         &module_test_rs(name, &pascal),
@@ -547,14 +567,15 @@ una-kernel = {{ workspace = true }}
 anyhow = {{ workspace = true }}
 axum = {{ workspace = true }}
 chrono = {{ workspace = true }}
+futures = {{ workspace = true }}
 serde = {{ workspace = true }}
+serde_json = {{ workspace = true }}
 sqlx = {{ workspace = true }}
 utoipa = {{ workspace = true }}
 utoipa-axum = {{ workspace = true }}
 
 [dev-dependencies]
 una-testkit = {{ workspace = true }}
-serde_json = {{ workspace = true }}
 tokio = {{ workspace = true }}
 
 [lints]

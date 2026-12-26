@@ -82,6 +82,10 @@ async fn what_breaks_a_rule_is_refused(pool: PgPool) {
     let item = write(&app, &ana, json!({})).await;
     let edited = app.patch(&path(&item), &ana.auth, empty).await;
     assert_eq!(edited.status, 422);
+    // The database can't hold this character.
+    let nul = json!({ "title": "a\0b" });
+    let edited = app.patch(&path(&item), &ana.auth, nul).await;
+    assert_eq!(edited.status, 422);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

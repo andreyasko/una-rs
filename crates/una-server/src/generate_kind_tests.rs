@@ -46,11 +46,14 @@ fn names_the_site_has_are_refused() {
         taken.refuse(module, kind).unwrap();
     }
     for (module, kind, why) in [
-        ("posts", "article", "`posts` already"),
+        ("posts", "article", "`posts` is a part"),
         // A module without routes, and tables of modules that have others.
         ("timeline", "milestone", "`timeline` already"),
         ("kernel", "milestone", "`kernel` already"),
         ("branding", "logo", "`branding` already"),
+        // Parts of an export that no route or module is named for.
+        ("views", "outlook", "`views`"),
+        ("account", "ledger", "`account`"),
         ("menu", "dish", "`menu_items`"),
         ("file", "document", "`file_items`"),
         ("articles", "post", "`createPost`"),

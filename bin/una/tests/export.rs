@@ -907,3 +907,15 @@ async fn her_chats_with_agents_as_the_chat_shows_them(pool: PgPool) {
     let expected: Vec<&str> = expected.iter().map(|(_, text)| *text).collect();
     assert_eq!(texts, expected);
 }
+
+/// `una make` refuses a module one of these names: its part of the export
+/// would have the platform's, and the site wouldn't start.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_platforms_parts_are_the_ones_una_make_knows(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let sources = app.state().ext::<una_identity::export::ExportSources>();
+    let mut parts: Vec<&str> = sources.all().iter().map(|s| s.name()).collect();
+    parts.extend(["files", "manifest", "people"]);
+    parts.sort_unstable();
+    assert_eq!(parts, una_server::PLATFORM_EXPORTS);
+}

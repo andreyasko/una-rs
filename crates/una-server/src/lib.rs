@@ -45,7 +45,7 @@ use una_db::{Db, MigrationState, MigrationStatus};
 use una_kernel::{Config, IdSource, Kernel, KernelOptions, Module, Registry, Roles, telemetry};
 
 use listen::Limits;
-pub use modules::{ModuleSet, platform_modules, standard_modules};
+pub use modules::{ModuleSet, PLATFORM_EXPORTS, platform_modules, standard_modules};
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(35);
 

@@ -13,3 +13,5 @@
            let reply = app.post("/api/v1/__MODULE__", &ana.auth, body).await;
            assert_eq!(reply.status, 201, "{}", reply.body);
        }
+       // in exported()
+       ("__MODULE___items.id", Exported::In("__MODULE__")),

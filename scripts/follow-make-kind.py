@@ -28,11 +28,13 @@ def main():
     module = re.search(r"`(.+)`", steps[2])[1]
     put("site/src/modules.rs", "    modules\n}", f"    modules.push({module});\n    modules\n}}")
     budget, seed = steps[3].split("// in budgets()")[1].split("// in seed()")
-    seed = seed.split("     and, where")[0]
+    seed, exported = seed.split("// in exported()")
     guardrails = "site/tests/guardrails.rs"
     budgets = "-> Vec<Budget> {\n    vec!["
     put(guardrails, budgets, budgets + budget)
     put(guardrails, "async fn seed(app: &TestApp) {\n", "async fn seed(app: &TestApp) {" + seed)
+    parts = "-> Vec<(&'static str, Exported)> {\n    vec!["
+    put(guardrails, parts, parts + exported)
 
 
 main()

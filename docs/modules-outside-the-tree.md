@@ -18,8 +18,8 @@ una make module job_board
 
 The first makes the workspace, with its guardrails test, `.sqlx/` script,
 agent skills and `AGENTS.md`. The second, run in the site, adds a module
-crate with a migration, checked queries, a permission, a config section and
-tests, and prints the lines that add it to the site.
+crate with a migration, checked queries, a permission, a config section, a
+part of a member's export and tests, and prints the lines that add it to the site.
 
 To a module that exists, `una make migration`, `make job` and `make event`
 add one file each and print what has it used. `una dev` runs the site,
@@ -31,8 +31,11 @@ with a kind: items with a title and rich text, an audience, groups, comments,
 reactions, moderation and spam checks, a card in feeds with the triggers that
 keep it current, a part of a member's export, both catalogs and tests of the
 refused paths. It prints the rest: the crates the workspace still lacks, the
-registration, and the list's budget and items for the site's guardrails. It
-is a start to change: a kind that needs no code of its own can be a runtime
+registration, and the list's budget, items and export for the site's
+guardrails. Run it with the site's own binary (`cargo run -p site -- make
+kind recipes recipe`), which knows the names the site has and refuses them.
+The web app has no page for the kind: feeds show an item without a link, and
+a link from outside, as an email's, goes to `/recipes/<id>`. It is a start to change: a kind that needs no code of its own can be a runtime
 type instead, made in Studio without a build.
 
 **These need the release after 0.6.** `v0.6.0` has the commands `serve`,

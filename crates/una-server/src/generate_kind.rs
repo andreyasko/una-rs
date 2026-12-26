@@ -326,10 +326,10 @@ fn print_steps(module: &str, kind: &str, missing: &[String]) {
         "  2. Under [dependencies] in site/Cargo.toml add `{module} = {{ workspace = true }}`"
     );
     println!("  3. Add `Arc::new({module}::{pascal}Module)` in site/src/modules.rs");
-    println!("  4. In site/tests/guardrails.rs give its list a budget and three items to list:");
+    println!(
+        "  4. In site/tests/guardrails.rs give its list a budget and three items, and say what exports them:"
+    );
     println!("{}", filled(BUDGET, module, kind));
-    println!("     and, where they are checked, say where the export has its items:");
-    println!("       (\"{module}_items.id\", guardrails::Exported::In(\"{module}\"))");
     println!("  5. `scripts/sqlx-prepare.sh`, and commit .sqlx/ with it");
     println!("  6. Word it in i18n/: ru.json has \"{title}\" in English still");
     println!("The web app has no page for it: its feeds show an item without a link, and what");

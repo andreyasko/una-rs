@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use serde_json::json;
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
-use una_testkit::guardrails::{self, Budget, Guardrails};
+use una_testkit::guardrails::{self, Budget, Erasure, Exported, Guardrails};
 use una_testkit::{Auth, TestApp};
 
 static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| una_testkit::migrator(&site::modules()));
@@ -28,6 +28,16 @@ async fn seed(app: &TestApp) {
 __SEED__
 }
 
+/// What the site's tables keep of a person, and how erasure treats it.
+fn erased() -> Vec<(&'static str, Erasure)> {
+    vec![__ERASED__]
+}
+
+/// Which part of a member's export has it.
+fn exported() -> Vec<(&'static str, Exported)> {
+    vec![__EXPORTED__]
+}
+
 #[test]
 fn every_list_route_has_a_budget() {
     checks().list_routes_have_budgets(budgets().iter().map(|b| b.operation));
@@ -41,6 +51,11 @@ fn every_bare_array_route_is_a_known_short_list() {
 #[test]
 fn problem_codes_are_listed() {
     checks().problem_codes_are_listed(&sources());
+}
+
+#[test]
+fn documented_options_are_always_sent() {
+    guardrails::options_are_always_sent(&sources());
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -76,4 +91,15 @@ async fn kept_cards_have_the_triggers_that_keep_them_current(pool: PgPool) {
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn foreign_keys_to_deleted_rows_are_indexed(pool: PgPool) {
     guardrails::foreign_keys_are_indexed(&pool, &[]).await;
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn what_refers_to_a_person_says_how_it_is_erased(pool: PgPool) {
+    guardrails::erasure_is_declared(&pool, &erased()).await;
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn what_the_site_holds_of_a_person_is_in_their_export(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, site::modules(), |_| {}).await;
+    guardrails::export_is_declared(&app, &exported()).await;
 }

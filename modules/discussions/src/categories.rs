@@ -159,7 +159,28 @@ pub(crate) async fn check_target(
     Ok(tree.effective(id))
 }
 
-/// Gives every discussion under `root` its category's current limit.
+/// The discussions under `root` whose limit isn't their category's.
+async fn limited_otherwise(conn: &mut PgConnection, tree: &Tree, root: Id) -> Result<Vec<i64>> {
+    let mut found = Vec::new();
+    for id in tree.subtree(root) {
+        let roles = tree.effective(id);
+        found.extend(
+            sqlx::query_scalar!(
+                "SELECT c.id FROM discussions d JOIN content c ON c.id = d.id
+                 WHERE d.category_id = $1 AND c.allowed_roles IS DISTINCT FROM $2",
+                id.get(),
+                roles.as_deref() as Option<&[String]>,
+            )
+            .fetch_all(&mut *conn)
+            .await?,
+        );
+    }
+    Ok(found)
+}
+
+/// Gives every discussion under `root` its category's current limit. The
+/// ones it changes are held already (`una_content::hold_all`): it reads
+/// their category after that, which an edit may have taken them out of.
 async fn apply_limits(conn: &mut PgConnection, tree: &Tree, root: Id) -> Result<()> {
     for id in tree.subtree(root) {
         let roles = tree.effective(id);
@@ -445,6 +466,8 @@ async fn update_category(
     .await
     .map_err(|e| Error::taken(e, "slug_taken"))?;
     let tree = Tree::load(&mut tx).await?;
+    let changed = limited_otherwise(&mut tx, &tree, id).await?;
+    una_content::hold_all(&mut tx, &changed).await?;
     apply_limits(&mut tx, &tree, id).await?;
     audit_category(&mut tx, &state, account, ip, "updated", id).await?;
     tx.commit().await?;
@@ -490,13 +513,16 @@ async fn delete_category(
         }
         Some(target) => {
             // Their shared rows before their own, as an edit takes them.
-            sqlx::query_scalar!(
-                "SELECT c.id FROM content c JOIN discussions d ON d.id = c.id
-                 WHERE d.category_id = $1 ORDER BY c.id FOR NO KEY UPDATE OF c",
-                id.get()
-            )
-            .fetch_all(&mut *tx)
-            .await?;
+            let mut changed = limited_otherwise(&mut tx, &tree, target).await?;
+            changed.extend(
+                sqlx::query_scalar!(
+                    "SELECT id FROM discussions WHERE category_id = $1",
+                    id.get()
+                )
+                .fetch_all(&mut *tx)
+                .await?,
+            );
+            una_content::hold_all(&mut tx, &changed).await?;
             sqlx::query!(
                 "UPDATE discussions SET category_id = $2 WHERE category_id = $1",
                 id.get(),

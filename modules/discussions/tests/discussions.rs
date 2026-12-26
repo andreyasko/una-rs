@@ -1846,3 +1846,84 @@ async fn an_edit_and_the_delete_of_its_category_both_go_through(pool: PgPool) {
     );
     assert_eq!(placed(&pool, &id).await, after);
 }
+
+/// A category limited while something else changes many of its discussions,
+/// which takes them in the order of their ids: it takes them in that order
+/// too, those of its subcategories among them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn limiting_a_category_takes_its_discussions_in_order(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let boss = owner(&app).await;
+    let top = category(&app, &boss, "top", json!({})).await;
+    let under = category(&app, &boss, "under", json!({ "parent_id": top })).await;
+    let mut ids = Vec::new();
+    for place in [&under, &top] {
+        let mut plan = simple("Plan");
+        plan["category_id"] = json!(place);
+        ids.push(start(&app, &ana, plan).await);
+    }
+    let rows: Vec<i64> = ids.iter().map(|id| id.parse().unwrap()).collect();
+
+    let mut gate = pool.begin().await.unwrap();
+    una_content::hold_all(&mut gate, &rows[..1]).await.unwrap();
+    let other = async {
+        let mut tx = pool.begin().await.unwrap();
+        let held = una_content::hold_all(&mut tx, &rows).await;
+        tx.commit().await.unwrap();
+        held
+    };
+    let path = format!("/api/v1/admin/discussions/categories/{top}");
+    let limit = json!({ "slug": "top", "name": "top", "visible_to": ["admin"] });
+    let limited = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(app.put(&path, &boss.auth, limit), release).0
+    };
+    let (other, limited) = futures::join!(other, limited);
+    limited.assert_ok();
+    other.unwrap();
+    for id in &ids {
+        assert_eq!(placed(&pool, id).await.2, Some(vec!["admin".into()]));
+    }
+}
+
+/// A discussion taken out of its category while that is being limited is in
+/// none after both, and limited to nobody.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_discussion_leaving_a_category_is_not_limited_with_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let boss = owner(&app).await;
+    let old = category(&app, &boss, "old", json!({})).await;
+    let mut plan = simple("Plan");
+    plan["category_id"] = json!(old);
+    let id = start(&app, &ana, plan).await;
+
+    // The edit has the discussion's shared row and waits for its own.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM discussions WHERE id = $1 FOR UPDATE")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let discussion = format!("/api/v1/discussions/{id}");
+    let path = format!("/api/v1/admin/discussions/categories/{old}");
+    let limit = json!({ "slug": "old", "name": "old", "visible_to": ["admin"] });
+    let limited = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(app.put(&path, &boss.auth, limit), release).0
+    };
+    let leave = app.patch(&discussion, &ana.auth, json!({ "category_id": null }));
+    let (left, limited) = futures::join!(leave, limited);
+    left.assert_ok();
+    limited.assert_ok();
+    assert_eq!(placed(&pool, &id).await, ("Plan".into(), None, None));
+}

@@ -1,4 +1,5 @@
-//! Developer scaffolding commands: `una new site <dir>` and `una make module <name>`.
+//! Developer scaffolding commands: `una new site <dir>` and `una make module <name>`
+//! (what is added to a module that exists is in [`crate::generate`]).
 //!
 //! Generates standalone site workspaces and external module crates that follow
 //! una-rs conventions (Rust 2024, static checked SQL, non-hour-00 UTC
@@ -10,6 +11,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, bail};
 use chrono::{Timelike as _, Utc};
 use clap::Subcommand;
+
+use crate::generate;
 
 const DEFAULT_GIT_URL: &str = "https://github.com/andreyasko/una-rs.git";
 
@@ -50,6 +53,13 @@ pub(crate) enum MakeCommand {
         #[arg(long)]
         force: bool,
     },
+    /// Add a migration to a module, or to una-rs's own, with the version it
+    /// must have.
+    Migration(generate::Migration),
+    /// Add a background job to a module.
+    Job(generate::Part),
+    /// Add a domain event to a module.
+    Event(generate::Part),
 }
 
 pub(crate) fn run_new(cmd: NewCommand) -> anyhow::Result<()> {
@@ -89,6 +99,9 @@ pub(crate) fn run_make(cmd: MakeCommand) -> anyhow::Result<()> {
             println!("  4. Run `scripts/sqlx-prepare.sh` to prepare checked SQL queries");
             Ok(())
         }
+        MakeCommand::Migration(args) => generate::migration(&args),
+        MakeCommand::Job(args) => generate::job(&args),
+        MakeCommand::Event(args) => generate::event(&args),
     }
 }
 
@@ -305,7 +318,7 @@ fn write_site_root_files(
     mark_executable(&prepare)?;
     write_file(
         &dir.join("README.md"),
-        "# UNA Site\n\nGenerated with `una new site`.\n\n- Run locally: `cargo run -p site -- dev`\n- Inspect routes: `cargo run -p site -- routes`\n- Add a module: `cargo run -p site -- make module <name>`\n- Run guardrails: `cargo test -p site --test guardrails`\n- Read una-rs's guides offline: `cargo run -p site -- docs`\n- After moving the una-rs tag, refresh the agent skills and rules: `cargo run -p site -- skills sync`\n",
+        "# UNA Site\n\nGenerated with `una new site`.\n\n- Run locally, built and restarted as you edit: `cargo run -p site -- dev`\n- Inspect routes: `cargo run -p site -- routes`\n- Add a module: `cargo run -p site -- make module <name>`, and to one `make migration`, `make job` or `make event`\n- Run guardrails: `cargo test -p site --test guardrails`\n- Read una-rs's guides offline: `cargo run -p site -- docs`\n- After moving the una-rs tag, refresh the agent skills and rules: `cargo run -p site -- skills sync`\n",
     )
 }
 

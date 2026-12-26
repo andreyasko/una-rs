@@ -454,6 +454,15 @@ jobs:
             --una-path "$GITHUB_WORKSPACE" --with-module bookmarks
           cp Cargo.lock "$RUNNER_TEMP/new-site/"
           cd "$RUNNER_TEMP/new-site"
+          # What `una make` adds to a module, used as it says to.
+          una="$CARGO_TARGET_DIR/debug/site"
+          "$una" make migration bookmarks titles --index "bookmarks_items (title, id)"
+          "$una" make job bookmarks send_reminder
+          "$una" make event bookmarks item_shared
+          lib=modules/bookmarks/src/lib.rs
+          printf 'mod item_shared;\nmod send_reminder;\npub use item_shared::ItemShared;\n' >> $lib
+          sed -i.orig 's/^        r.routes/        r.job::<send_reminder::SendReminder>();\n&/' $lib
+          grep -q 'r.job::<send_reminder' $lib
           scripts/sqlx-prepare.sh
           # Its own .env has to say that builds read .sqlx/.
           cp .env.example .env

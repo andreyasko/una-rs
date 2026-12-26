@@ -21,6 +21,11 @@ agent skills and `AGENTS.md`. The second, run in the site, adds a module
 crate with a migration, checked queries, a permission, a config section and
 tests, and prints the lines that add it to the site.
 
+To a module that exists, `una make migration`, `make job` and `make event`
+add one file each and print what has it used. `una dev` runs the site,
+builds it again as its files change (those of a local una-rs checkout too)
+and restarts it.
+
 **These need the release after 0.6.** `v0.6.0` has the commands `serve`,
 `worker`, `migrate`, `openapi` and `admin`, and no Cargo features on
 `una-server`, `ModuleSet`, `una_kernel::http::Ext`, `Registrar::requires` or

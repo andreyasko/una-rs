@@ -1244,12 +1244,28 @@ if (group('public')) {
     // Loaded at its address, a page about someone keeps the server's title once taken over: a crawler that
     // runs the script indexes the same one.
     const at = await js('location.pathname');
-    const head = /<title>([^<]*)<\/title>/.exec(await (await fetch(BASE + at)).text())?.[1] ?? '';
-    const served_title = head.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-    await go(at);
-    await until(`!document.querySelector('[data-public]') && document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
-    const titled = await js('document.title');
-    check(s, "a profile's page keeps the server's title after the takeover", served_title !== '' && titled === served_title, { served: served_title, now: titled });
+    const titles = async (path) => {
+        const head = /<title>([^<]*)<\/title>/.exec(await (await fetch(BASE + path)).text())?.[1] ?? '';
+        const served = head.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+        await go(path);
+        await until(`!document.querySelector('[data-public]') && document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
+        return { served, now: await js('document.title') };
+    };
+    const own = await titles(at);
+    check(s, "a profile's page keeps the server's title after the takeover", own.served !== '' && own.now === own.served, own);
+
+    // So does one with a group an admin chose beside the person, first in the page, whether or not the group is there.
+    const club = await api('POST', '/groups', { display_name: 'Beside the person' }, admin.token);
+    await confirmed(admin);
+    for (const [how, id] of [['there', club.id], ['gone', '1']]) {
+        const uri = `/beside-${how}-${tag}/{id}`;
+        const blocks = [{ cell: 'side', kind: 'groups.view', params: { id } }, { cell: 'main', kind: 'identity.profile', params: {} }];
+        const page = await api('POST', '/admin/layout/pages', { uri, layout: 'sidebar_left', title: 'Beside', blocks }, admin.token);
+        const named = await titles(uri.replace('{id}', at.split('/').pop()));
+        check(s, `a person's page is named by the person, by the server and once taken over, with a group beside them that is ${how}`, named.served === own.served && named.now === named.served, named);
+        await api('DELETE', `/admin/layout/pages/${page.id}`, undefined, admin.token);
+    }
+    await api('DELETE', `/groups/${club.id}`, undefined, admin.token);
 
     // UNA's old links, which imported posts keep as they were, lead where una-rs redirects them when clicked
     // in the page, as on a full load: a .php address is left to the browser, and a friendly link the layout

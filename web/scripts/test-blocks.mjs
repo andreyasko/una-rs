@@ -142,6 +142,16 @@ for (const name of names(changed, '.tsx')) {
     expect(`a changed component (${name}) fails the guardrail`, tree !== held);
 }
 
+// What a page is about, by the server's rule (crates/una-web/src/public/subject.rs, which reads the same cases).
+{
+    const { nobodyThere, refused } = await import(new URL('../src/blocks/refused.ts', import.meta.url));
+    const cases = read(fileURLToPath(new URL('fixtures/page-subjects.json', import.meta.url)));
+    for (const { why, cells, status } of cases) {
+        const said = refused({ cells });
+        expect(`what a page is about: ${why}`, (said?.status ?? null) === status && nobodyThere({ cells }) === (status === 404), said);
+    }
+}
+
 // The two normalizers agree on what doesn't matter, and on what does.
 expect(
     'markup that means the same is one tree',

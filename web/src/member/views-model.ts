@@ -11,7 +11,7 @@ export type PageLike = {
     layout?: unknown;
     cells: { name: string; blocks: unknown[] }[];
 };
-type Block = { id?: unknown; kind: string; error?: unknown; data?: unknown };
+type Block = { id?: unknown; kind: string; from_path?: boolean; error?: unknown; data?: unknown };
 
 /**
  * What a page is about, when it is one the store keeps as a view: an item's page (its item block), a profile's (its
@@ -25,6 +25,8 @@ export function subjectOf(page: PageLike | undefined): string | null {
             // A page whose own block refused the viewer (or failed) isn't kept: there is nothing of it to keep, and
             // its view would only say it is gone, which isn't so for what never was the viewer's.
             if (b.error || b.data == null) continue;
+            // One an admin set to a certain item or group is beside what the page is about.
+            if (b.from_path === false) continue;
             if (b.kind in ITEM_BLOCKS || b.kind === 'groups.view') return id;
             if (b.kind === 'identity.profile' && (b.data as { id?: string } | null)?.id === id) return id;
         }

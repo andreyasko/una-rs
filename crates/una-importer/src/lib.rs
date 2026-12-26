@@ -141,7 +141,9 @@ pub struct Counts {
     pub notes: BTreeMap<&'static str, u64>,
     /// Rows the source no longer has, removed on a full run.
     pub removed: u64,
-    /// Rows the source has now.
+    /// Rows the source has now: counted there, or, for what isn't a row of
+    /// UNA's by itself (a role in a mask, a field's value, a label), as read
+    /// by a step that reads all of it every time. 0 when neither is known.
     pub source_total: i64,
     /// Rows una-rs holds from the source now.
     pub imported_total: i64,
@@ -243,6 +245,16 @@ impl Report {
 
     pub(crate) fn note(&mut self, entity: &'static str, change: &'static str) {
         *self.counts(entity).notes.entry(change).or_default() += 1;
+    }
+
+    /// Sets what UNA has of a kind and what of it is here. A kind with
+    /// neither, of a module the site lacks, isn't added to the report.
+    pub(crate) fn hold(&mut self, entity: &'static str, source: i64, here: i64) {
+        if source > 0 || here > 0 || self.entities.contains_key(entity) {
+            let counts = self.counts(entity);
+            counts.source_total = source;
+            counts.imported_total = here;
+        }
     }
 }
 
@@ -1026,6 +1038,7 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
         counts.imported_total = imported;
     }
     marks::totals(import).await?;
+    extras::totals(import).await?;
     attachments::totals(import).await
 }
 

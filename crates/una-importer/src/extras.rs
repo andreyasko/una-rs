@@ -11,14 +11,14 @@
 //!   working. UNA's shareable links work any number of times; here every
 //!   invitation is used once, which the report notes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use anyhow::Context as _;
 use sha2::{Digest, Sha256};
 use una_core::Id;
 
 use crate::map::Entity;
-use crate::source::{clip, int, missing_table, rows_if_installed, text, time};
+use crate::source::{clip, count_if_installed, int, missing_table, rows_if_installed, text, time};
 use crate::{BATCH, Import};
 
 /// The modules whose items carry polls and links, with their tables.
@@ -32,6 +32,9 @@ struct Source {
     links: &'static str,
     /// Table and item column joining links to items.
     link_items: (&'static str, &'static str),
+    /// How many votes and links UNA has.
+    votes_count: &'static str,
+    links_count: &'static str,
 }
 
 const SOURCES: [Source; 3] = [
@@ -43,6 +46,8 @@ const SOURCES: [Source; 3] = [
         votes: "bx_posts_polls_answers_votes_track",
         links: "bx_posts_links",
         link_items: ("bx_posts_links2content", "content_id"),
+        votes_count: "SELECT COUNT(*) FROM bx_posts_polls_answers_votes_track",
+        links_count: "SELECT COUNT(*) FROM bx_posts_links2content",
     },
     Source {
         target: Entity::FeedPost,
@@ -52,6 +57,8 @@ const SOURCES: [Source; 3] = [
         votes: "bx_timeline_polls_answers_votes_track",
         links: "bx_timeline_links",
         link_items: ("bx_timeline_links2events", "event_id"),
+        votes_count: "SELECT COUNT(*) FROM bx_timeline_polls_answers_votes_track",
+        links_count: "SELECT COUNT(*) FROM bx_timeline_links2events",
     },
     Source {
         target: Entity::Discussion,
@@ -61,6 +68,8 @@ const SOURCES: [Source; 3] = [
         votes: "bx_forum_polls_answers_votes_track",
         links: "bx_forum_links",
         link_items: ("bx_forum_links2content", "content_id"),
+        votes_count: "SELECT COUNT(*) FROM bx_forum_polls_answers_votes_track",
+        links_count: "SELECT COUNT(*) FROM bx_forum_links2content",
     },
 ];
 
@@ -195,7 +204,14 @@ async fn answers(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()>
     import.set_mark(&mark, after).await
 }
 
+/// What votes and links are counted as.
+const VOTE: &str = "poll_vote";
+const LINK: &str = "link";
+
 async fn votes(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()> {
+    // The votes this run read: one that is here already is a second one of
+    // the member's only when the run brought it, or found it, before.
+    let mut seen: HashSet<(Id, Id)> = HashSet::new();
     let mark = format!("{}:id", source.votes);
     let mut after = import.mark(&mark).await?;
     let sql = format!(
@@ -215,10 +231,11 @@ async fn votes(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()> {
         after = last;
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
+            import.report.counts(VOTE).read += 1;
             let option = import.id(Entity::PollOption, keyed(source, int(row, "object_id")));
             let voter = import.id(Entity::Profile, int(row, "author_id"));
             let (Some(option), Some(voter)) = (option, voter) else {
-                import.report.skip("poll_vote", "no_option_or_voter");
+                import.report.skip(VOTE, "no_option_or_voter");
                 continue;
             };
             // One vote per voter and poll, as una-rs counts them.
@@ -233,9 +250,19 @@ async fn votes(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()> {
             .execute(&mut *tx)
             .await?;
             if added.rows_affected() > 0 {
-                import.report.counts("poll_vote").imported += 1;
-            } else {
-                import.report.skip("poll_vote", "already_voted");
+                import.report.counts(VOTE).imported += 1;
+                seen.insert((option, voter));
+                continue;
+            }
+            let held = sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM poll_votes WHERE option_id = $1 AND profile_id = $2) AS "held!""#,
+                option.get(),
+                voter.get(),
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            if !held || !seen.insert((option, voter)) {
+                import.report.skip(VOTE, "already_voted");
             }
         }
         tx.commit().await?;
@@ -310,9 +337,11 @@ pub(crate) async fn links(import: &mut Import<'_>) -> anyhow::Result<()> {
         let (joins, item_column) = source.link_items;
         let mark = format!("{joins}:id");
         let mut after = import.mark(&mark).await?;
+        // The links this run read, as `votes` keeps its votes.
+        let mut seen: HashSet<(Id, i64)> = HashSet::new();
         let sql = format!(
             "SELECT j.id, j.{item_column} AS item_id, l.url, l.title, l.text, l.added
-             FROM {joins} j JOIN {} l ON l.id = j.link_id
+             FROM {joins} j LEFT JOIN {} l ON l.id = j.link_id
              WHERE j.id > ? ORDER BY j.id LIMIT ?",
             source.links
         );
@@ -329,13 +358,13 @@ pub(crate) async fn links(import: &mut Import<'_>) -> anyhow::Result<()> {
             after = last;
             let mut tx = import.state.db().rw().begin().await?;
             for row in &rows {
-                import.report.counts("link").read += 1;
+                import.report.counts(LINK).read += 1;
                 let Some(item) = import.id(source.target, int(row, "item_id")) else {
-                    import.report.skip("link", "no_item");
+                    import.report.skip(LINK, "no_item");
                     continue;
                 };
                 let Some(url) = una_social::extract_urls(&text(row, "url"), 1).pop() else {
-                    import.report.skip("link", "not_a_web_address");
+                    import.report.skip(LINK, "not_a_web_address");
                     continue;
                 };
                 let title = clip(text(row, "title").trim(), 300);
@@ -362,7 +391,7 @@ pub(crate) async fn links(import: &mut Import<'_>) -> anyhow::Result<()> {
                 )
                 .fetch_one(&mut *tx)
                 .await?;
-                sqlx::query!(
+                let shown = sqlx::query!(
                     "INSERT INTO content_links (content_id, link_id, position)
                      VALUES ($1, $2, (SELECT count(*) FROM content_links WHERE content_id = $1)::smallint)
                      ON CONFLICT DO NOTHING",
@@ -371,12 +400,44 @@ pub(crate) async fn links(import: &mut Import<'_>) -> anyhow::Result<()> {
                 )
                 .execute(&mut *tx)
                 .await?;
-                import.report.counts("link").imported += 1;
+                if !seen.insert((item, link)) {
+                    import.report.skip(LINK, "same_link");
+                } else if shown.rows_affected() > 0 {
+                    import.report.counts(LINK).imported += 1;
+                }
             }
             tx.commit().await?;
         }
         import.set_mark(&mark, after).await?;
     }
+    Ok(())
+}
+
+/// Counts the votes and links UNA has, and those of imported polls and
+/// items here.
+pub(crate) async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
+    let (mut votes, mut links) = (0, 0);
+    for source in &SOURCES {
+        votes += count_if_installed(&import.source, source.votes_count).await?;
+        links += count_if_installed(&import.source, source.links_count).await?;
+    }
+    let voted = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM poll_votes v
+           JOIN import_ids i ON i.entity = $1 AND i.id = v.poll_id"#,
+        Entity::Poll.name(),
+    )
+    .fetch_one(import.state.db().rw())
+    .await?;
+    let items: Vec<String> = SOURCES.iter().map(|s| s.target.name().to_owned()).collect();
+    let shown = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM content_links l
+           JOIN import_ids i ON i.entity = ANY($1) AND i.id = l.content_id"#,
+        &items,
+    )
+    .fetch_one(import.state.db().rw())
+    .await?;
+    import.report.hold(VOTE, votes, voted);
+    import.report.hold(LINK, links, shown);
     Ok(())
 }
 

@@ -166,7 +166,7 @@ use una_layout::model::{Action, BlockDesign, Frame, Layout, Screen, Target};
 
 use crate::map::{self, Entity};
 use crate::php;
-use crate::source::{clip, int, missing, text};
+use crate::source::{clip, count_if_installed, int, missing, text};
 use crate::{BATCH, Import, Report};
 
 const BLOCK: &str = "page_block";
@@ -1233,6 +1233,10 @@ pub(crate) async fn pages(import: &mut Import<'_>) -> anyhow::Result<()> {
             Ok(plan) => plan,
             Err(reason) => {
                 import.report.skip(entity, reason);
+                for _ in page_blocks {
+                    import.report.counts(BLOCK).read += 1;
+                    import.report.skip(BLOCK, "page_not_brought");
+                }
                 continue;
             }
         };
@@ -1241,6 +1245,15 @@ pub(crate) async fn pages(import: &mut Import<'_>) -> anyhow::Result<()> {
     if import.full {
         remove_pages(import, &records, &seen).await?;
     }
+    let source = count_if_installed(
+        &import.source,
+        "SELECT COUNT(*) FROM sys_pages_blocks b JOIN sys_objects_page p ON p.object = b.object
+         WHERE p.module = 'custom'",
+    )
+    .await?;
+    // Every page is gone through on every run.
+    let brought = import.report.entities.get(BLOCK).map_or(0, |c| c.imported);
+    import.report.hold(BLOCK, source, brought as i64);
     Ok(())
 }
 

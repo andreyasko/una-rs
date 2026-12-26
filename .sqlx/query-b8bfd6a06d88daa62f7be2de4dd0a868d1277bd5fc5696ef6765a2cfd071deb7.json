@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM content_links l\n           JOIN import_ids i ON i.entity = ANY($1) AND i.id = l.content_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b8bfd6a06d88daa62f7be2de4dd0a868d1277bd5fc5696ef6765a2cfd071deb7"
+}

@@ -12,7 +12,7 @@ use una_kernel::roles;
 
 use crate::fields::{Raw, raw};
 use crate::map::{self, Entity, Held};
-use crate::source::{clip, int, rows_if_installed, text, time};
+use crate::source::{clip, count_if_installed, int, rows_if_installed, text, time};
 use crate::{BATCH, Import};
 
 pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
@@ -1390,11 +1390,11 @@ fn plan(
                 (Some(_), Some(_)) | (None, Some(_)) => {}
                 // Taken away here, now or on an earlier run.
                 (Some(_), None) => {
-                    import.report.note(name, "role_removed_in_una_rs");
+                    import.report.skip(name, "role_removed_in_una_rs");
                     mine.removed.insert((*role).to_owned());
                 }
                 (None, None) if before.removed.contains(*role) => {
-                    import.report.note(name, "role_removed_in_una_rs");
+                    import.report.skip(name, "role_removed_in_una_rs");
                     mine.removed.insert((*role).to_owned());
                 }
                 (None, None) => plan.inserts.push((*legacy, holder.get(), role, *until)),
@@ -1707,7 +1707,31 @@ pub(crate) async fn roles(import: &mut Import<'_>) -> anyhow::Result<()> {
     remember(&mut tx, On::Account, for_accounts.now).await?;
     remember(&mut tx, On::Profile, for_profiles.now).await?;
     report_admins(import, &mut tx, &ours, &masters).await?;
+    count_roles(import, &mut tx, On::Account, &accounts_given, &accounts).await?;
+    count_roles(import, &mut tx, On::Profile, &profiles_given, &profiles).await?;
     tx.commit().await?;
+    Ok(())
+}
+
+/// Counts the roles UNA gives that their holders have, read back from the
+/// table: one nothing accounts for shows in the report.
+async fn count_roles(
+    import: &mut Import<'_>,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    on: On,
+    given: &Given,
+    holders: &BTreeMap<i64, Id>,
+) -> anyhow::Result<()> {
+    let ids: Vec<i64> = holders.values().map(|id| id.get()).collect();
+    let rows = rows_of(tx, on, &ids).await?;
+    let here = given
+        .iter()
+        .filter_map(|(legacy, roles)| Some((holders.get(legacy)?.get(), roles)))
+        .flat_map(|(holder, roles)| roles.keys().map(move |role| (holder, (*role).to_owned())))
+        .filter(|key| rows.contains_key(key))
+        .count();
+    let read = import.report.counts(on.name()).read;
+    import.report.hold(on.name(), read as i64, here as i64);
     Ok(())
 }
 
@@ -2129,9 +2153,12 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
             )
         })
         .collect();
-    let fans = sqlx::query("SELECT initiator, content, mutual, added FROM bx_groups_fans")
-        .fetch_all(&import.source)
-        .await;
+    let fans = sqlx::query(
+        "SELECT f.initiator, f.content, f.mutual, f.added, p.type AS content_type
+         FROM bx_groups_fans f LEFT JOIN sys_profiles p ON p.id = f.content",
+    )
+    .fetch_all(&import.source)
+    .await;
     let fans = rows_if_installed(fans)?;
     let mut tx = import.state.db().rw().begin().await?;
     for row in &owners {
@@ -2152,8 +2179,9 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
         .execute(&mut *tx)
         .await?;
     }
+    let mut brought = Vec::new();
     for row in &fans {
-        member(import, &mut tx, row, &roles).await?;
+        brought.extend(member(import, &mut tx, row, &roles).await?);
     }
     let groups: Vec<i64> = import
         .groups
@@ -2172,20 +2200,62 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    count_members(import, &brought).await
+}
+
+/// Counts UNA's memberships, and those of them that are here, read back
+/// from the table.
+async fn count_members(import: &mut Import<'_>, brought: &[(Id, Id)]) -> anyhow::Result<()> {
+    // The member's row of each two, and what a group asked of someone.
+    let source = count_if_installed(
+        &import.source,
+        "SELECT COUNT(*) FROM bx_groups_fans f LEFT JOIN sys_profiles p ON p.id = f.content
+         WHERE p.type = 'bx_groups' OR f.mutual = 0",
+    )
+    .await?;
+    let mut here = 0;
+    for chunk in brought.chunks(5_000) {
+        let groups: Vec<i64> = chunk.iter().map(|b| b.0.get()).collect();
+        let members: Vec<i64> = chunk.iter().map(|b| b.1.get()).collect();
+        here += sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!" FROM UNNEST($1::bigint[], $2::bigint[]) AS u (g, m)
+               JOIN group_members x ON x.group_id = u.g AND x.profile_id = u.m"#,
+            &groups,
+            &members,
+        )
+        .fetch_one(import.state.db().rw())
+        .await?;
+    }
+    import.report.hold(MEMBER, source, here);
     Ok(())
 }
 
+/// What memberships of groups are counted as.
+const MEMBER: &str = "group_member";
+
+/// Brings one of UNA's memberships; answers the group and the member here.
 async fn member(
     import: &mut Import<'_>,
     tx: &mut PgConnection,
     row: &MySqlRow,
     roles: &HashMap<(i64, i64), i64>,
-) -> anyhow::Result<()> {
-    let name = "group_member";
+) -> anyhow::Result<Option<(Id, Id)>> {
+    let name = MEMBER;
     let (member, group) = (int(row, "initiator"), int(row, "content"));
-    // Accepted fans have a row each way; read the member's.
-    if !import.groups.contains_key(&group) {
-        return Ok(());
+    // Accepted fans have a row each way; read the member's. The group's
+    // alone is an invitation nobody has answered.
+    if text(row, "content_type") != "bx_groups" {
+        if int(row, "mutual") == 0 {
+            import.report.counts(name).read += 1;
+            let of_group = import.groups.contains_key(&member);
+            let reason = if of_group {
+                "invited_by_group"
+            } else {
+                "no_profile"
+            };
+            import.report.skip(name, reason);
+        }
+        return Ok(None);
     }
     import.report.counts(name).read += 1;
     let (Some(group_id), Some(member_id)) = (
@@ -2193,7 +2263,7 @@ async fn member(
         import.id(Entity::Profile, member),
     ) else {
         import.report.skip(name, "no_profile");
-        return Ok(());
+        return Ok(None);
     };
     let status = if int(row, "mutual") != 0 {
         "active"
@@ -2225,7 +2295,7 @@ async fn member(
         .execute(&mut *tx)
         .await?;
     import.report.counts(name).imported += 1;
-    Ok(())
+    Ok(Some((group_id, member_id)))
 }
 
 #[cfg(test)]

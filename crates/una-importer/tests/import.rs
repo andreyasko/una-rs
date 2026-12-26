@@ -1321,6 +1321,24 @@ impl Scratch {
         format!("{}/{}", self.root, self.name)
     }
 
+    /// Adds a page of the site's own, with its blocks, as another of them
+    /// is but for one column.
+    async fn copy_page(&self, object: &str, column: &str, value: &str) {
+        self.alter(&format!(
+            "CREATE TEMPORARY TABLE a_page AS
+                 SELECT p.* FROM sys_objects_page p JOIN sys_pages_blocks b ON b.object = p.object
+                 WHERE p.module = 'custom' ORDER BY p.id LIMIT 1;
+             CREATE TEMPORARY TABLE its_blocks AS
+                 SELECT b.* FROM sys_pages_blocks b JOIN a_page p ON p.object = b.object;
+             UPDATE a_page SET id = 9001, uri = '{object}', object = '{object}', {column} = {value};
+             UPDATE its_blocks SET id = id + 90000, object = '{object}';
+             INSERT INTO sys_objects_page SELECT * FROM a_page;
+             INSERT INTO sys_pages_blocks SELECT * FROM its_blocks;
+             DROP TEMPORARY TABLE a_page, its_blocks"
+        ))
+        .await;
+    }
+
     /// Changes the source's schema, which changes no rows.
     async fn alter(&self, sql: &str) {
         sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_owned()))
@@ -5845,6 +5863,22 @@ const MARKS: [&str; 10] = [
 
 /// Bans and mutes are read whole on every run; the others once, by id.
 const READ_WHOLE: [&str; 2] = ["mute", "group_ban"];
+
+/// The kinds that once had no number for UNA: a loss of them didn't show.
+const COUNTED: [&str; 12] = [
+    "account_role",
+    "account_studio_role",
+    "field_label",
+    "field_list_value",
+    "field_value",
+    "group_member",
+    "link",
+    "page_block",
+    "poll_vote",
+    "profile_role",
+    "studio_role",
+    "poll",
+];
 
 /// Every row a run read of these kinds was brought or left out for a
 /// reason, on every kind of run.
@@ -11767,7 +11801,7 @@ async fn a_role_taken_away_here_stays_away(pool: PgPool) {
         let report = import(&app, &source, full).await;
         assert_eq!(
             counts(&report, "account_role")
-                .notes
+                .skipped
                 .get("role_removed_in_una_rs"),
             Some(&1),
             "full: {full}: {report}"
@@ -12544,8 +12578,9 @@ async fn a_wider_role_of_the_same_name_is_not_given(pool: PgPool) {
         ["studio.configuration", "studio.roles"]
     );
     let roles = counts(&report, "studio_role");
-    assert!(
-        notes(roles).contains(&("studio_role_not_ours_not_granted", 1)),
+    assert_eq!(
+        roles.skipped.get("studio_role_not_ours_not_granted"),
+        Some(&1),
         "{roles:?}"
     );
 
@@ -12900,6 +12935,81 @@ async fn invitations_come_from_every_version(pool: PgPool) {
             counts(&report, "invite").notes["shared_link_now_single_use"],
             1,
             "{report}"
+        );
+    }
+}
+
+/// Everything the import brings has a number for UNA, so what is lost
+/// shows: here, and left out for a reason, come to it on every run that
+/// reads everything, a second one too.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_loss_of_any_kind_shows(pool: PgPool) {
+    let Some(fixture) = fixture() else { return };
+    let app = app(&pool).await;
+    let source = Scratch::new(&fixture, "losses", None).await;
+    // A vote and a link given twice, a link without its page, a question a
+    // group asked that nobody has answered, a page of no layout with a
+    // block, and a role with no name an operator holds.
+    for sql in [
+        "INSERT INTO bx_forum_polls_answers_votes_track (object_id, author_id, date)
+         SELECT object_id, author_id, date FROM bx_forum_polls_answers_votes_track LIMIT 1",
+        "INSERT INTO bx_posts_links (id, profile_id, media_id, url, title, text, added)
+         SELECT 901, profile_id, media_id, url, title, text, added FROM bx_posts_links LIMIT 1",
+        "INSERT INTO bx_posts_links2content (id, content_id, link_id)
+         SELECT 901, j.content_id, 901 FROM bx_posts_links2content j
+         JOIN bx_posts_links l ON l.id = j.link_id ORDER BY l.id LIMIT 1",
+        "INSERT INTO bx_posts_links2content (id, content_id, link_id) VALUES (902, 1, 999)",
+        "INSERT INTO bx_groups_fans (initiator, content, mutual, added) VALUES (8, 4, 0, 1750004400)",
+        "INSERT INTO sys_std_roles (id, name, title) VALUES (20, '9', 'Nine')",
+        "UPDATE sys_std_roles_members SET role = role | (1 << 19) LIMIT 1",
+    ] {
+        source.run(sql).await;
+    }
+    source
+        .copy_page("custom_nowhere", "layout_id", "9999")
+        .await;
+    let held = |report: &Report, name: &str| {
+        for kind in COUNTED {
+            let c = counts(report, kind);
+            assert!(c.source_total > 0, "{kind}, {name}: {c:?}");
+            let accounted = c.imported_total + c.skipped.values().sum::<u64>() as i64;
+            assert_eq!(accounted, c.source_total, "{kind}, {name}: {c:?}");
+        }
+    };
+    let report = import(&app, &source.url(), false).await;
+    held(&report, "first");
+    for (kind, reason) in [
+        ("poll_vote", "already_voted"),
+        ("link", "same_link"),
+        ("link", "not_a_web_address"),
+        ("group_member", "invited_by_group"),
+        ("page_block", "page_not_brought"),
+        ("studio_role", "unnamed"),
+        ("account_studio_role", "role_not_brought"),
+    ] {
+        assert!(
+            counts(&report, kind).skipped.contains_key(reason),
+            "{kind}, {reason}: {report}"
+        );
+    }
+    held(&import(&app, &source.url(), true).await, "full");
+    held(&import(&app, &source.url(), true).await, "full again");
+
+    // A vote and a link that go missing here come up short on the next run,
+    // which doesn't read them again.
+    let whole = import(&app, &source.url(), false).await;
+    for (kind, table) in [("poll_vote", "poll_votes"), ("link", "content_links")] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE ctid = (SELECT min(ctid) FROM {table})"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let short = import(&app, &source.url(), false).await;
+        assert_eq!(
+            counts(&short, kind).imported_total,
+            counts(&whole, kind).imported_total - 1,
+            "{kind}"
         );
     }
 }

@@ -366,3 +366,9 @@ export function ago(at: string, now: number): [number, 'second' | 'minute' | 'ho
 
 /** A poll option's share of the votes, in whole percent; 0 while results are hidden. */
 export const share = (votes: number | null | undefined, voters: number): number => (votes && voters > 0 ? Math.round((votes / voters) * 100) : 0);
+
+// ---------- Addresses ----------
+
+/** Whether `path` is one of the screens main.tsx routes by itself, which the member's page never draws. */
+export const ownScreen = (path: string): boolean =>
+    /^\/(?:(?:(?:sign-in|recover-account|sign-up|forgot-password|reset-password|verify-email|notifications)\/?)?|auth\/callback\/.*|(?:studio|ui)(?:\/.*)?)$/.test(path);

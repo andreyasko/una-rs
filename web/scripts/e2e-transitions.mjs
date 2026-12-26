@@ -255,6 +255,25 @@ export async function transitionChecks(ctx) {
         const carded = await until(`!!document.querySelector('${cardOf(article.id)}') && !document.querySelector('${feed} [data-ui="feed-row"]')`, 5000);
         check(S, 'and List → Cards redraws every row as a card, none left behind', carded);
 
+        // ---------- Between pages this app doesn't answer yet ----------
+        // The layout says what is at each, so the one being left stays until it has.
+        await ready('/about', `[data-ui="not-here-yet"]`);
+        const elsewhere = async (go) => {
+            await js(`window.__vts.length = 0; window.__left = document.querySelector('[data-ui="not-here-yet"]'); window.__blank = 0; window.__see = new MutationObserver(() => { if (document.querySelector('main > [aria-busy]:empty, main .page[aria-busy]:empty')) window.__blank++; }); window.__see.observe(document.querySelector('main'), { childList: true, subtree: true })`);
+            await go();
+            await until(`document.querySelector('[data-ui="not-here-yet"]') && document.querySelector('[data-ui="not-here-yet"]') !== window.__left`, 5000);
+            await sleep(450);
+            return { vts: await records(), blank: await js(`window.__see.disconnect(), window.__blank`), path: await js(`location.pathname`), focus: await js(`document.activeElement === document.querySelector('main h1')`) };
+        };
+        const toTerms = () => js(`(() => { const a = document.createElement('a'); a.href = '/terms'; document.querySelector('main').append(a); a.click(); a.remove(); })()`);
+        const onward = await elsewhere(toTerms);
+        const homeward = await elsewhere(() => js(`history.back()`));
+        check(S, 'About → Terms, pages this app doesn’t answer, crossfades once, the page left shown until the next is known, and back', [[onward, 'forward', '/terms'], [homeward, 'back', '/about']].every(([r, way, path]) => r.path === path && r.blank === 0 && r.focus && ranOne(r.vts)?.vt === way && unique(ranOne(r.vts).old) && unique(ranOne(r.vts).new)), [onward, homeward].map((r) => ({ ...r, vts: r.vts.map((v) => ({ vt: v.vt, ready: v.ready })) })));
+        await media({ reduce: true });
+        const plainly = await elsewhere(toTerms);
+        check(S, 'and with reduced motion without one', plainly.path === '/terms' && plainly.vts.length === 0, plainly);
+        await media();
+
         // ---------- The picture into the viewer, and back ----------
         await ready(`/feed-posts/${pictured.object.id}`, `${ui('item-view')}[data-whole] [data-ui="media-open"]`);
         await clickOn(`[data-ui="item-view"] [data-ui="media-open"]`);

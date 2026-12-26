@@ -30,6 +30,7 @@ import {
     mediaUrl,
     newer,
     olderPath,
+    ownScreen,
     placeOwn,
     reveal,
     safeUrl,
@@ -85,6 +86,15 @@ test('every address the app draws without the layout is in the list una-rs answe
         // `{id}` is a number in every one of them, which `may_draw` counts on.
         for (const path of paths) if (path.includes('7')) assert.equal(at(path.replace('7', 'x')), null, `${name}: ${path} without a number`);
     }
+});
+
+// A move to one is no page the member app draws, so it has nothing to wait for (member/elsewhere.tsx).
+test('every screen main.tsx routes by itself is known as one, and no other address', () => {
+    const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8');
+    const own = [...main.matchAll(/\{ path: '([^']+)', component/g)].map((m) => m[1]).filter((p) => p !== '*path');
+    assert.ok(own.length > 10, own.join());
+    for (const path of own.map((p) => p.replace(/\*\w+$/, 'x/y'))) assert.ok(ownScreen(path), path);
+    for (const path of ['/about', '/terms', '/studios', '/uix', '/sign-in/x', '/auth/callback', '/people/7', '/messages']) assert.ok(!ownScreen(path), path);
 });
 
 // ---------- A profile's section lists (src/profiles/held.ts) ----------

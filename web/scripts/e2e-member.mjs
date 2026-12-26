@@ -116,7 +116,7 @@ export async function memberApp(ctx) {
             check(G, `and una-rs answers ${path} 404`, status === 404, status);
         }
         // A page the layout has, about somebody or something that isn't there: a page this app answers, and one it doesn't.
-        const nobodys = ['/people/999', '/people/999/followers', '/people/999/tabs/3', '/organizations/999', '/groups/999', '/groups/999/members'];
+        const nobodys = ['/people/999', '/people/999/followers', '/people/999/tabs/3', '/organizations/999', '/groups/999', '/groups/999/members', '/agents/999'];
         const said = [];
         for (const path of nobodys) {
             await go(path);
@@ -125,6 +125,42 @@ export async function memberApp(ctx) {
         }
         check(G, 'a member at the page of somebody or something that isn’t there is told so, as una-rs answers it: 404', said.every(([, h, title, status]) => h === words['web.not_found.title'] && title === h && status === 404), said);
 
+        /** Follows a link to `path` in the page, wherever the page has one. */
+        const follow = (path) => js(`(() => { const a = document.createElement('a'); a.href = ${JSON.stringify(path)}; document.body.append(a); a.click(); a.remove(); })()`);
+        // Reached in the page too, where the layout's answer says so.
+        await go('/about');
+        await until(ui('not-here-yet'));
+        await follow('/agents/999');
+        await until(ui('not-found'), 5000);
+        check(G, 'and so is one who follows a link there from a page this app doesn’t answer', (await js('location.pathname')) === '/agents/999' && (await text('main h1')) === words['web.not_found.title'], await text('main h1'));
+
+        // Moves between such addresses, each asked of the layout: only the last one's answer is drawn.
+        await go('/about');
+        await until(ui('not-here-yet'));
+        const late = await hold('GET', '*layout/resolve*terms*');
+        await follow('/terms');
+        const held = await late.paused;
+        await follow('/no-such-page');
+        await follow('/privacy');
+        const drawn = () => js(`(() => { const h = document.querySelector('main [data-ui="not-here-yet"] h1'); return { at: location.pathname, h: h?.textContent ?? null, focus: !!h && document.activeElement === h }; })()`);
+        await until(`location.pathname === '/privacy' && ${ui('not-here-yet')} && document.activeElement === document.querySelector('main h1')`, 4000);
+        const before = await drawn();
+        await late.release();
+        await sleep(600);
+        const after = await drawn();
+        check(G, 'an answer for an address the member has left since changes nothing on the page they are on', held && [before, after].every((d) => d.at === '/privacy' && d.h === words['web.not_here.title'] && d.focus), { held, before, after });
+
+        // Nobody answers: that isn't a page the site has, nor one it lacks.
+        await js(`window.__fetch = window.fetch; window.fetch = (what, how) => (String(what?.url ?? what).includes('/layout/resolve') ? Promise.reject(new TypeError('no network')) : window.__fetch(what, how))`);
+        await follow('/no-such-page');
+        await until(`${ui('member-failed')} || location.pathname === '/no-such-page' && !document.querySelector('main [aria-busy="true"]')`, 4000);
+        await sleep(400);
+        const failed = { text: await text('main [data-ui="member-failed"] [role="alert"]'), here: await js(`!!${ui('not-here-yet')}`) };
+        check(G, 'an address that can’t be asked about says why, not that its page is still to come', failed.text === words['web.problem.network'] && !failed.here, failed);
+        await js(`window.fetch = window.__fetch`);
+        if (failed.text) await clickOn('main [data-ui="member-failed"] button');
+        await until(ui('not-found'), 5000);
+        check(G, 'and Try again asks again', (await text('main h1')) === words['web.not_found.title'], await text('main h1'));
         await go('/');
         await until(`${ui('feed')}`);
         await js(`window.__kept = true`);

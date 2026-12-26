@@ -56,8 +56,8 @@ it comes with their chunk.
 | `swap(update, motion, plan?, dir?)` | Runs `update` as a transition where one may run (`animates()`), else at once. The update runs once, with Solid's updates flushed (`flush()`) inside the transition's callback, so the new picture is the new view. Settles once it has run, rejecting with its error. |
 | `go(address, from, link?, scroll?, leaving?)` | A router navigation between history entries: `forward` for a link or Forward, `back` for Back, `section` between an entity's sections. `address` changes the address and `scroll` puts a new entry at its top or its `#fragment`: together where the view changes with the address, and apart where the page is drawn later (`landed`). The router's links and `popstate` come through it. A `replace`, a move within the page (only the hash) and a `navigate` from the app's own code swap at once (below). |
 | `arrive(ready, draw)` | A draw that waits for something first (the member page's `draw`, which waits for what a page needs, `prepare`). See "Ready to draw". |
-| `drawsLater(check)` | Set by the member page while it shows: which addresses it draws through `arrive` rather than at once, so a navigation to one starts its transition when that draw comes. |
-| `landed()` | Called by the member page once it has drawn what a navigation led to, or a placeholder for it: puts that navigation's scroll, once, so the page being left never jumps. |
+| `drawsLater(check)` | Set by the member page while it shows, and by the page for addresses it doesn't answer (`member/elsewhere.tsx`): which addresses it draws through `arrive` rather than at once, so a navigation to one starts its transition when that draw comes. |
+| `landed()` | Called by those pages once they have drawn what a navigation led to, or a placeholder for it: puts that navigation's scroll, once, so the page being left never jumps. |
 | `tag(el, name)` | Names a part that morphs. See "Names". |
 | `animates()` | The API is there, the tab is visible, and `prefers-reduced-motion` isn't `reduce`. |
 | `updating()` | Whether a transition's update is running: what is drawn now is in its picture (`member/scroll.ts` puts the scroll back at once then, not two frames later). |
@@ -107,6 +107,9 @@ have to be skipped.
    Another list of the same section keeps the one it leaves for as long as
    it takes, as their header and columns are the same. Through
    history the leaving view is kept where its reader left it until then.
+   Moves between two addresses this app doesn't answer (About, Terms:
+   `member/elsewhere.tsx`) go the same way, the layout asked what is at the
+   next while the one left stays.
 2. **Every other change** (a section, an item a feed held, which `Pending`
    draws at once, the messenger, a dialog) runs its update inside the
    transition, with one macrotask more for a draw a few microtasks behind

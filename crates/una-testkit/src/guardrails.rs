@@ -19,6 +19,8 @@
 //!   database has the triggers and indexes those rules need.
 //! - [`erasure_is_declared`]: every column that refers to an account or a
 //!   profile says what becomes of it when that is deleted.
+//! - [`export_is_declared`]: every such column, and every content kind's
+//!   table, says where a member's export has it, or why it hasn't.
 //! - [`role_names_are_not_checked`]: checks ask for a permission, never
 //!   for a role by name.
 //! - [`permission_defaults_are_not_read`]: nothing reads who holds a
@@ -3400,22 +3402,7 @@ pub const PLATFORM_ERASURE: &[(&str, Erasure)] = &[
 /// is in [`PLATFORM_ERASURE`] or, for a site's own tables, in `declared`
 /// (`table.column` and how erasure treats it).
 pub async fn erasure_is_declared(pool: &PgPool, declared: &[(&str, Erasure)]) {
-    let columns: Vec<String> = sqlx::query_scalar(
-        "SELECT t.relname || '.' || a.attname
-         FROM pg_class t
-         JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
-         WHERE t.relnamespace = 'public'::regnamespace AND t.relkind IN ('r', 'p')
-           AND NOT t.relispartition
-           AND (EXISTS (SELECT 1 FROM pg_constraint c
-                        WHERE c.conrelid = t.oid AND c.contype = 'f' AND a.attnum = ANY(c.conkey)
-                          AND c.confrelid IN ('accounts'::regclass, 'profiles'::regclass))
-                OR (a.atttypid IN ('bigint'::regtype, 'bigint[]'::regtype, 'text'::regtype)
-                    AND a.attname ~ '(^|_)(account|profile|author|actor|member|viewer|recipient|user|person)(s|_ids?)?$'))
-         ORDER BY 1",
-    )
-    .fetch_all(pool)
-    .await
-    .unwrap();
+    let columns = person_columns(pool).await;
     let known: HashMap<&str, Erasure> = PLATFORM_ERASURE.iter().chain(declared).copied().collect();
     for (key, how) in &known {
         let (By(why) | Expires(why) | Kept(why)) = how;
@@ -3434,15 +3421,302 @@ pub async fn erasure_is_declared(pool: &PgPool, declared: &[(&str, Erasure)]) {
          so nothing removes these rows: erase them on `identity.profile_deleted` or \
          `identity.account_deleted` (docs/access-model.md) and say so, or why they stay, in `PLATFORM_ERASURE`:\n{missing:?}"
     );
-    // One whose table is gone needs no entry; nor does a renamed column.
+    let stale = stale(&columns, known.keys().copied());
+    assert!(stale.is_empty(), "no such columns any more: {stale:?}");
+}
+
+/// Every column of `pool`'s database that refers to an account or a
+/// profile, by a foreign key or by its name, as `table.column`.
+async fn person_columns(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT t.relname || '.' || a.attname
+         FROM pg_class t
+         JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
+         WHERE t.relnamespace = 'public'::regnamespace AND t.relkind IN ('r', 'p')
+           AND NOT t.relispartition
+           AND (EXISTS (SELECT 1 FROM pg_constraint c
+                        WHERE c.conrelid = t.oid AND c.contype = 'f' AND a.attnum = ANY(c.conkey)
+                          AND c.confrelid IN ('accounts'::regclass, 'profiles'::regclass))
+                OR (a.atttypid IN ('bigint'::regtype, 'bigint[]'::regtype, 'text'::regtype)
+                    AND a.attname ~ '(^|_)(account|profile|author|actor|member|viewer|recipient|user|person)(s|_ids?)?$'))
+         ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// The declared columns that aren't there though their table is, as after a
+/// rename. One whose table is gone needs no entry.
+fn stale<'a>(columns: &[String], declared: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
     let tables: HashSet<&str> = columns.iter().filter_map(|c| c.split('.').next()).collect();
-    let stale: Vec<&str> = known
-        .keys()
-        .copied()
+    declared
         .filter(|k| {
             k.split('.').next().is_some_and(|t| tables.contains(t))
                 && !columns.iter().any(|c| c == k)
         })
+        .collect()
+}
+
+/// Where a member's export of their data has the rows a column leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exported {
+    /// In this part (`posts` is `posts.json`), by the name of the
+    /// `una_identity::export::ExportSource` that makes it.
+    In(&'static str),
+    /// In none: why the member doesn't get them.
+    Out(&'static str),
+}
+
+use Exported::{In, Out};
+
+const BY_STAFF: Exported =
+    Out("the site's, by whom of the staff; what they did in Studio is in their audit.json");
+const ANOTHERS: Exported = Out("another member's row that names them, which is the other's");
+const DERIVED: Exported = Out("made from rows that are in it: a feed, a count or a mark");
+const SPAM_CHECK: Exported = Out("the spam check's, which saying would help get past");
+const SECRETS: Exported = Out("a sign-in or a link under way: secrets, gone within days");
+const INVITATIONS: Exported = Out("an invitation, whose address is the invitee's");
+
+/// Every column of the platform's tables that refers to an account or a
+/// profile, and the key of every content kind's own table, and where a
+/// member's export has them: [`export_is_declared`].
+pub const PLATFORM_EXPORT: &[(&str, Exported)] = &[
+    ("account_roles.account_id", In("account")),
+    ("account_roles.granted_by", BY_STAFF),
+    ("account_storage.account_id", DERIVED),
+    ("account_studio_roles.account_id", In("account")),
+    ("account_studio_roles.granted_by", BY_STAFF),
+    ("activities.actor_id", DERIVED),
+    ("activities.context_id", DERIVED),
+    ("activities.owner_id", DERIVED),
+    ("admin_audit.account_id", In("audit")),
+    ("admin_audit.profile_id", In("audit")),
+    ("admin_audit.subject_account_id", In("audit")),
+    ("admin_audit.subject_profile_id", In("audit")),
+    ("agent_approvals.decided_by", BY_STAFF),
+    ("agent_rules.created_by", BY_STAFF),
+    ("agent_threads.account_id", In("agents")),
+    (
+        "agents.profile_id",
+        Out("the site's agent, which staff made"),
+    ),
+    ("albums.id", In("albums")),
+    ("app_packs.created_by", BY_STAFF),
+    ("app_packs.installed_by", BY_STAFF),
+    ("auth_tokens.account_id", SECRETS),
+    (
+        "blocks.blocked_id",
+        Out("who blocks them, which the app keeps from them too"),
+    ),
+    ("blocks.blocker_id", In("graph")),
+    ("comments.id", In("content")),
+    ("config_revisions.created_by", BY_STAFF),
+    ("config_revisions.published_by", BY_STAFF),
+    ("content.author_id", In("content")),
+    ("content.context_id", In("content")),
+    ("content_defaults.profile_id", In("content")),
+    ("content_mentions.profile_id", ANOTHERS),
+    ("content_docs.content_id", DERIVED),
+    ("content_picks.profile_id", In("content")),
+    ("content_search.content_id", DERIVED),
+    ("content_stats.content_id", DERIVED),
+    ("conversation_members.profile_id", In("messages")),
+    (
+        "conversation_typing.profile_id",
+        Out("a sign to the others that lasts seconds"),
+    ),
+    (
+        "conversations.created_by",
+        Out("who opened a conversation; those they are in are in messages.json"),
+    ),
+    (
+        "conversations.direct_high",
+        Out("a direct conversation's pair, in messages.json as its members"),
+    ),
+    (
+        "conversations.direct_low",
+        Out("a direct conversation's pair, in messages.json as its members"),
+    ),
+    ("conversations.group_id", In("messages")),
+    ("declared_signals.created_by", BY_STAFF),
+    ("discussion_reads.profile_id", In("discussions")),
+    ("discussion_subscriptions.profile_id", In("discussions")),
+    ("discussions.id", In("discussions")),
+    ("discussions.last_reply_by", ANOTHERS),
+    ("discussions.resolved_by", BY_STAFF),
+    ("dismissed_profiles.dismissed_id", In("account")),
+    ("dismissed_profiles.profile_id", In("account")),
+    ("elevations.account_id", In("account")),
+    (
+        "elevations.profile_id",
+        Out("the profile staff acted as; the elevation is in account.json by its account"),
+    ),
+    ("event_attendees.profile_id", In("events")),
+    ("events.id", In("events")),
+    (
+        "export_deleted.account_id",
+        Out("their exports themselves; asking and downloading are in audit.json"),
+    ),
+    (
+        "exports.account_id",
+        Out("their exports themselves; asking and downloading are in audit.json"),
+    ),
+    ("external_flows.account_id", SECRETS),
+    ("external_identities.account_id", In("account")),
+    ("favorites.profile_id", In("content")),
+    ("feed_posts.id", In("content")),
+    ("feed_inbox.actor_id", DERIVED),
+    ("feed_inbox.profile_id", DERIVED),
+    ("field_unique_values.profile_id", DERIVED),
+    ("file_items.id", In("file_items")),
+    ("follows.followee_id", In("graph")),
+    ("follows.follower_id", In("graph")),
+    ("friend_requests.from_id", In("graph")),
+    ("friend_requests.to_id", In("graph")),
+    ("friendships.a_id", In("graph")),
+    ("friendships.b_id", In("graph")),
+    (
+        "group_invite_links.created_by",
+        Out("a group's link, made as one of its admins"),
+    ),
+    ("group_members.invited_by", In("groups")),
+    ("group_members.profile_id", In("groups")),
+    (
+        "groups.id",
+        Out("a group, which is its members'; theirs is their membership"),
+    ),
+    (
+        "idempotency_keys.profile_id",
+        Out("answers to their own requests, kept for days so that a retry isn't done twice"),
+    ),
+    (
+        "import_picks.content_id",
+        Out("audiences being imported, until the import is over"),
+    ),
+    (
+        "import_picks.profiles",
+        Out("audiences being imported, until the import is over"),
+    ),
+    ("invite_requests.handled_by", BY_STAFF),
+    ("invites.inviter_id", INVITATIONS),
+    ("invites.joined_account_id", INVITATIONS),
+    ("layout_saved_views.profile_id", In("views")),
+    ("media.account_id", In("media")),
+    ("media.owner_id", In("media")),
+    ("message_mentions.profile_id", ANOTHERS),
+    ("message_reactions.profile_id", In("messages")),
+    ("message_saves.profile_id", In("messages")),
+    ("messages.author_id", In("messages")),
+    (
+        "mutes.muted_id",
+        Out("who mutes them, which the app keeps from them too"),
+    ),
+    ("mutes.muter_id", In("graph")),
+    (
+        "notification_deliveries.recipient_id",
+        Out("that a notification was made once; the notification is in notifications.json"),
+    ),
+    ("notification_prefs.profile_id", In("notifications")),
+    ("notifications.actor_id", In("notifications")),
+    ("notifications.recipient_id", In("notifications")),
+    ("payment_orders.account_id", In("payments")),
+    ("payment_orders.payee_id", Out("who is paid: the site")),
+    ("payment_orders.profile_id", In("payments")),
+    ("payment_refunds.by_account", BY_STAFF),
+    ("payment_subscriptions.account_id", In("payments")),
+    ("payment_subscriptions.profile_id", In("payments")),
+    (
+        "permission_usage.account_id",
+        Out("how much of a quota is used, which starts again"),
+    ),
+    ("poll_votes.profile_id", In("content")),
+    ("post_revisions.editor_id", In("posts")),
+    ("posts.id", In("posts")),
+    ("profile_field_values.profile_id", In("account")),
+    ("profile_roles.account_id", In("account")),
+    ("profile_roles.granted_by", BY_STAFF),
+    ("profile_roles.profile_id", In("account")),
+    ("profile_stats.profile_id", DERIVED),
+    ("profile_tabs.profile_id", In("views")),
+    ("profiles.account_id", In("account")),
+    ("push_devices.account_id", In("account")),
+    ("reactions.profile_id", In("content")),
+    ("recovery_codes.account_id", In("account")),
+    ("reports.handled_by", BY_STAFF),
+    ("reports.reporter_id", In("content")),
+    ("role_prices.created_by", BY_STAFF),
+    ("role_terms.profile_id", In("payments")),
+    ("sessions.account_id", In("account")),
+    (
+        "sessions.active_profile_id",
+        Out("which of their profiles a session acts as"),
+    ),
+    ("spam_fingerprints.author_id", SPAM_CHECK),
+    ("spam_log.account_id", SPAM_CHECK),
+    ("studio_bookmarks.account_id", In("studio")),
+    ("totp_credentials.account_id", In("account")),
+    ("type_items.id", In("type_items")),
+    ("type_items.ref_slot_1", ANOTHERS),
+    ("type_manifests.created_by", BY_STAFF),
+    ("type_manifests.published_by", BY_STAFF),
+    (
+        "view_marks.viewer",
+        Out("that they opened an item, kept so that a day counts it once"),
+    ),
+    ("votes.profile_id", In("content")),
+];
+
+/// "Download your data" is a copy of what the site holds about a member, so
+/// a table that holds something of theirs is in it or is left out on
+/// purpose. Every column that [`erasure_is_declared`] looks at, and the key
+/// of every table that holds a content kind's items (one that is also a
+/// foreign key to `content`), is in [`PLATFORM_EXPORT`] or, for a site's own
+/// tables, in `declared` (`table.column` and where the export has it). A
+/// part it names is one that the app's modules install.
+pub async fn export_is_declared(app: &TestApp, declared: &[(&str, Exported)]) {
+    let pool = app.state().db().rw();
+    let mut columns = person_columns(pool).await;
+    let kinds: Vec<String> = sqlx::query_scalar(
+        "SELECT t.relname || '.' || a.attname
+         FROM pg_class t
+         JOIN pg_constraint p ON p.conrelid = t.oid AND p.contype = 'p'
+         JOIN pg_constraint f ON f.conrelid = t.oid AND f.contype = 'f' AND f.conkey = p.conkey
+         JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = p.conkey[1]
+         WHERE t.relnamespace = 'public'::regnamespace AND f.confrelid = 'content'::regclass
+         ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    columns.extend(kinds);
+    let known: HashMap<&str, Exported> = PLATFORM_EXPORT.iter().chain(declared).copied().collect();
+    let parts: HashSet<&str> = app
+        .state()
+        .ext::<una_identity::export::ExportSources>()
+        .all()
+        .iter()
+        .map(|source| source.name())
         .collect();
+    for (key, whereabouts) in &known {
+        match whereabouts {
+            In(part) => assert!(
+                parts.contains(part),
+                "{key} is said to be in {part}.json, which no module makes"
+            ),
+            Out(why) => assert!(!why.is_empty(), "{key} needs a word on why it is left out"),
+        }
+    }
+    let missing: Vec<&String> = columns
+        .iter()
+        .filter(|c| !known.contains_key(c.as_str()))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "these columns lead to what a member wrote, did or chose: put the rows in their export with an \
+         `una_identity::export::ExportSource` (docs/web-member-settings.md, \"S3 as built\") and name its \
+         part, or say why they are left out, in `PLATFORM_EXPORT`:\n{missing:?}"
+    );
+    let stale = stale(&columns, known.keys().copied());
     assert!(stale.is_empty(), "no such columns any more: {stale:?}");
 }

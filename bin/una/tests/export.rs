@@ -223,6 +223,8 @@ async fn an_export_holds_the_members_own_and_nothing_private_of_others(pool: PgP
         "payments.json",
         "people.json",
         "posts.json",
+        "studio.json",
+        "type_items.json",
         "views.json",
     ] {
         assert!(files.contains_key(name), "{name} in {:?}", files.keys());
@@ -365,6 +367,177 @@ async fn archive_of(app: &TestApp, who: &Member) -> std::collections::BTreeMap<S
     let (status, _, bytes) = app.raw_as(&link, &who.auth).await;
     assert_eq!(status, StatusCode::OK);
     unzip(&bytes)
+}
+
+/// A published custom type, `boat`, whose fields hold a text, a list of
+/// choices and another profile.
+async fn boat_type(app: &TestApp, boss: &Member) {
+    let draft = created(
+        app,
+        "/api/v1/admin/types",
+        boss,
+        json!({
+            "type_key": "boat",
+            "label_en": "Boat", "label_ru": "Лодка", "plural_en": "Boats", "plural_ru": "Лодки",
+            "fields": [
+                { "name": "berth", "label_en": "Berth", "label_ru": "Причал", "kind": "text", "slot": "text_slot_1" },
+                { "name": "rig", "label_en": "Rig", "label_ru": "Парус", "kind": "select", "choices": ["sloop", "ketch"] },
+                { "name": "skipper", "label_en": "Skipper", "label_ru": "Шкипер", "kind": "profile_ref" }
+            ]
+        }),
+    )
+    .await;
+    let publish = format!("/api/v1/admin/types/{}/publish", id(&draft));
+    created(app, &publish, boss, json!({ "digest": draft["digest"] })).await;
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_a_card_leaves_out_is_in_the_kinds_own_part(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let (boss, ana, bob) = (
+        app.member("boss").await,
+        app.member("ana").await,
+        app.member("bob").await,
+    );
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            una_admin::StudioSettings {
+                require_two_factor: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
+    app.confirm(&boss).await;
+    boat_type(&app, &boss).await;
+
+    // A boat each: what they filled in is in no card.
+    let boat = |berth: &str, skipper: &Member| {
+        json!({
+            "title": format!("Boat at {berth}"),
+            "summary": "For the summer",
+            "data_json": json!({
+                "berth": berth, "rig": "ketch", "skipper": skipper.profile_id,
+            }).to_string(),
+        })
+    };
+    let hers = created(&app, "/api/v1/types/boat/items", &ana, boat("Pier 9", &bob)).await;
+    created(&app, "/api/v1/types/boat/items", &bob, boat("Pier 4", &ana)).await;
+
+    // A post she corrected, and one of Bob's.
+    for (who, was, is) in [
+        (&ana, "Ana's first words", "Ana's second thoughts"),
+        (&bob, "Bob's first words", "Bob's second thoughts"),
+    ] {
+        let post = created(
+            &app,
+            "/api/v1/posts",
+            who,
+            json!({ "title": "Harbour", "body_html": format!("<p>{was}</p>") }),
+        )
+        .await;
+        let edited = app
+            .patch(
+                &format!("/api/v1/posts/{}", id(&post)),
+                &who.auth,
+                json!({ "body_html": format!("<p>{is}</p>"), "revision": post["revision"] }),
+            )
+            .await;
+        assert!(edited.status.is_success(), "{}", edited.body);
+    }
+
+    // A discussion of Bob's that both have opened.
+    let category = id(&created(
+        &app,
+        "/api/v1/admin/discussions/categories",
+        &boss,
+        json!({ "name": "Moorings", "slug": "moorings" }),
+    )
+    .await);
+    let talk = id(&created(
+        &app,
+        "/api/v1/discussions",
+        &bob,
+        json!({ "title": "Tides", "body_html": "<p>When?</p>", "category_id": category }),
+    )
+    .await);
+    for who in [&ana, &bob] {
+        let read = app
+            .put(
+                &format!("/api/v1/discussions/{talk}/read"),
+                &who.auth,
+                json!({}),
+            )
+            .await;
+        assert!(read.status.is_success(), "{}", read.body);
+    }
+
+    let files = archive_of(&app, &ana).await;
+    let part = |name: &str| -> Value { serde_json::from_str(&files[name]).unwrap() };
+
+    let items = part("type_items.json")["items"].clone();
+    assert_eq!(items.as_array().unwrap().len(), 1, "{items}");
+    assert_eq!(items[0]["id"], hers["id"]);
+    assert_eq!(items[0]["type"], "boat");
+    assert_eq!(
+        items[0]["fields"],
+        json!({ "berth": "Pier 9", "rig": "ketch", "skipper": bob.profile_id })
+    );
+    // Whom a field names is named, as anyone the archive names is.
+    let people = part("people.json");
+    assert!(
+        people
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == json!(bob.profile_id) && p["name"] == "bob"),
+        "{people}"
+    );
+
+    let posts = part("posts.json");
+    let earlier = posts["earlier_versions"].as_array().unwrap();
+    assert_eq!(
+        earlier.len(),
+        1,
+        "the one that stands isn't repeated: {posts}"
+    );
+    assert_eq!(earlier[0]["body_html"], "<p>Ana's first words</p>");
+    assert_eq!(earlier[0]["editor"], json!(ana.profile_id));
+    assert_eq!(
+        posts["posts"][0]["body_html"],
+        "<p>Ana's second thoughts</p>"
+    );
+
+    let read = part("discussions.json")["read"].clone();
+    assert_eq!(read.as_array().unwrap().len(), 1, "{read}");
+    assert_eq!(read[0]["discussion"], json!(talk));
+    assert_eq!(read[0]["profile"], json!(ana.profile_id));
+
+    // Hers is nobody else's: not Bob's boat, his words, or his drafts of
+    // them.
+    let everything: String = files.values().cloned().collect();
+    for theirs in ["Pier 4", "Bob's first words", "Bob's second thoughts"] {
+        assert!(!everything.contains(theirs), "the export holds {theirs:?}");
+    }
+
+    // An admin's apps kept at hand are in the admin's, and in no one
+    // else's.
+    let kept = app
+        .put(
+            "/api/v1/admin/studio/bookmarks/settings",
+            &boss.auth,
+            json!({}),
+        )
+        .await;
+    assert!(kept.status.is_success(), "{}", kept.body);
+    assert_eq!(part("studio.json")["bookmarks"], json!([]));
+    let studio: Value =
+        serde_json::from_str(&archive_of(&app, &boss).await["studio.json"]).unwrap();
+    assert_eq!(studio["bookmarks"][0]["app"], "settings", "{studio}");
 }
 
 /// Sends `text` to conversation `room` as `who`; the message's id.

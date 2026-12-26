@@ -8,6 +8,7 @@
 //! and live `config.changed` client updates with zero runtime DDL.
 
 mod admin;
+mod export;
 mod items;
 mod packs;
 pub mod schema;
@@ -62,6 +63,7 @@ impl Module for TypesModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.requires::<una_acl::Acl>();
         r.requires::<una_content::Cards>();
+        r.requires::<una_identity::export::ExportSources>();
         r.requires::<una_social::ModerationRegistry>();
         r.extension(|state: AppState| async move {
             let registry = TypeRegistry::default();
@@ -92,6 +94,9 @@ impl Module for TypesModule {
         r.install(|state: AppState| async move {
             state.ext::<Cards>().install(KIND, Arc::new(TypeItemCards));
             una_social::kind::install_path(&state, &SPEC);
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(Arc::new(export::TypeItemsExport))?;
             state
                 .ext::<una_social::ModerationRegistry>()
                 .install(KIND, Arc::new(una_social::Announced));

@@ -11,7 +11,8 @@
 //!
 //! A page a guest can't see (its item is private, a profile restricts who
 //! sees it, the page is for members) answers the shell, as before, and
-//! the app asks again as the viewer. The shell for a signed-in browser
+//! the app asks again as the viewer; with `404` when what a guest is told
+//! is that nothing is there ([`missing`]). The shell for a signed-in browser
 //! carries the first answers the app would ask for (`/me` and the page),
 //! as `private` (`una-first`), which saves the round trips after the
 //! script loads.
@@ -38,6 +39,7 @@ use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 use una_kernel::digest::hex;
 use una_kernel::http::{ApiRouter, SESSION_COOKIE, if_none_match};
+use una_kernel::layout::GuestPages;
 use una_kernel::{AppState, SiteSettings};
 
 use self::render::{
@@ -146,17 +148,101 @@ pub(crate) struct Asked<'a> {
     pub(crate) api: Option<&'a ApiRouter>,
 }
 
-/// The page for guests at `asked.path`, or `None` when guests get the
-/// shell there.
-pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool, Response)> {
+/// What guests get at `asked.path`.
+pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Guest {
+    rendered(pages, asked).await.unwrap_or(Guest::Shell)
+}
+
+/// What a guest gets at a path.
+pub(crate) enum Guest {
+    /// The page as HTML, and whether it is a `304` for one the browser holds.
+    Page(bool, Response),
+    /// Nothing is there, as far as a guest may know: [`missing`].
+    Missing,
+    /// The shell, whose app asks: its own pages, those that wait for a sign-in.
+    Shell,
+}
+
+/// Whether the layout says there is nothing at `path`: no page the viewer
+/// may see, and none the app draws itself. `navigation`, the layout's
+/// other answer, tells it from a server without the layout, where
+/// `resolve` isn't a route and every page is the app's.
+fn no_page(pages: &Pages, path: &str, resolved: StatusCode, navigation: &Value) -> bool {
+    resolved == StatusCode::NOT_FOUND && !navigation.is_null() && !pages.gate.may_draw(path)
+}
+
+/// Whether no page a guest may see is at `path`, by what this process
+/// holds in memory: for a page that is the app's to draw, with what its
+/// query asks, so nothing is asked of the database only to say this.
+fn unknown_path(pages: &Pages, path: &str) -> bool {
+    pages
+        .state
+        .try_ext::<GuestPages>()
+        .is_some_and(|may_have| !(may_have.0)(&pages.state, path) && !pages.gate.may_draw(path))
+}
+
+/// What a request in this process answered with `200`, or `null`.
+fn answered(answer: Option<(StatusCode, Value)>) -> Value {
+    match answer {
+        Some((StatusCode::OK, value)) => value,
+        _ => Value::Null,
+    }
+}
+
+/// Whether what a page is about isn't there for the viewer: the block of
+/// it answered `404`, for one that never was, one deleted and one that
+/// isn't theirs to see alike. The app draws its not-found page then
+/// (`refused` in `web/src/pages/resolved.tsx`).
+fn no_subject(resolved: &Value) -> bool {
+    let named = resolved["params"]
+        .as_object()
+        .is_some_and(|p| !p.is_empty());
+    let mut blocks = resolved["cells"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|cell| cell["blocks"].as_array())
+        .flatten();
+    let subject = blocks.find(|block| {
+        renderer(block["kind"].as_str().unwrap_or_default())
+            .is_some_and(|renderer| SUBJECTS.contains(&renderer))
+    });
+    named && subject.is_some_and(|block| block["error"]["status"] == 404)
+}
+
+/// `404` with the app's shell, which draws its frame and says so. Nothing
+/// keeps it: a page made at the address, or a sign-in, changes the answer.
+pub(crate) fn missing(pages: &Pages, head: bool) -> Response {
+    let shell = &pages.shell;
+    let mut response = Response::new(if head {
+        Body::empty()
+    } else {
+        Body::from(shell.body.clone())
+    });
+    *response.status_mut() = StatusCode::NOT_FOUND;
+    let headers = response.headers_mut();
+    headers.insert(CONTENT_TYPE, shell.content_type.clone());
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(shell.body.len()));
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(VARY, HeaderValue::from_static("accept-encoding, cookie"));
+    headers.insert(CONTENT_SECURITY_POLICY, pages.build.csp.clone());
+    response
+}
+
+/// The page at a path as guests see it, rendered. `None` when the app is to
+/// draw it.
+async fn rendered(pages: &Pages, asked: &Asked<'_>) -> Option<Guest> {
     let api = asked.api?;
     // A shell with nowhere to put a page answers every page as itself.
     pages.build.page.as_ref()?;
     // The app's own pages are its own for guests too (sign-up and the pages a
     // mailed link opens), whatever the layout holds at the same path: the
     // home alone is a page of the layout's.
-    if !plain_query(asked.query) || (asked.path != "/" && is_app_path(asked.path)) {
+    if asked.path != "/" && is_app_path(asked.path) {
         return None;
+    }
+    if !plain_query(asked.query) {
+        return unknown_path(pages, asked.path).then_some(Guest::Missing);
     }
     let started = std::time::Instant::now();
     let resolve = format!(
@@ -168,17 +254,15 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
         internal(api, "/api/v1/branding", None),
         internal(api, "/api/v1/layout/navigation?platform=web", None),
     );
-    let (StatusCode::OK, resolved) = resolved? else {
+    let (status, resolved) = resolved?;
+    let branding = answered(branding);
+    let navigation = answered(navigation);
+    if no_page(pages, asked.path, status, &navigation) || no_subject(&resolved) {
+        return Some(Guest::Missing);
+    }
+    if status != StatusCode::OK {
         return None;
-    };
-    let branding = match branding {
-        Some((StatusCode::OK, branding)) => branding,
-        _ => Value::Null,
-    };
-    let navigation = match navigation {
-        Some((StatusCode::OK, nav)) => nav,
-        _ => Value::Null,
-    };
+    }
     let (nav, phone_bar) = nav_arrangement(&navigation);
     let resolved_in = started.elapsed();
     let shown = public_blocks(&resolved, asked.path, &pages.renderer)?;
@@ -241,7 +325,8 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
         render_us = (started.elapsed() - resolved_in).as_micros() as u64,
         "rendered a page for guests"
     );
-    Some(answer(pages, asked, html, &resolved))
+    let (held, response) = answer(pages, asked, html, &resolved);
+    Some(Guest::Page(held, response))
 }
 
 /// How guests' navigation runs on desktops, tablets and phones, and whether
@@ -728,13 +813,14 @@ pub(crate) async fn member_shell(pages: &Pages, asked: &Asked<'_>) -> Option<Res
     if let Some(me) = me.as_object_mut() {
         me.remove("csrf_token");
     }
-    let page = match page {
-        Some((StatusCode::OK, page)) => page,
-        _ => Value::Null,
-    };
-    let navigation = match navigation {
-        Some((StatusCode::OK, nav)) => nav,
-        _ => Value::Null,
+    let navigation = answered(navigation);
+    let (status, page) = match page {
+        Some((StatusCode::OK, page)) if no_subject(&page) => (StatusCode::NOT_FOUND, page),
+        Some((StatusCode::OK, page)) => (StatusCode::OK, page),
+        Some((status, _)) if no_page(pages, asked.path, status, &navigation) => {
+            (StatusCode::NOT_FOUND, Value::Null)
+        }
+        _ => (StatusCode::OK, Value::Null),
     };
     let mut data = pages.gate_data.clone();
     data.push_str(
@@ -750,6 +836,7 @@ pub(crate) async fn member_shell(pages: &Pages, asked: &Asked<'_>) -> Option<Res
     } else {
         Body::from(html.clone())
     });
+    *response.status_mut() = status;
     let headers = response.headers_mut();
     headers.insert(
         CONTENT_TYPE,

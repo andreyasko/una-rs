@@ -58,11 +58,40 @@ For a `GET` or `HEAD` outside the API, after the build's files
   answers restricted (its `visible_to` doesn't reach guests), the page answers
   the shell, and the app asks again as the viewer: a private item, a
   members-only post, a profile closed to the public, a secret group, a path
-  that names nothing. The app then draws the not-found page when that block
+  that names nothing. When the block answered `404` the shell does too
+  ("Addresses with no page"). The app then draws the not-found page when that block
   answered `404`, else what una-rs said (`refused` in
   `web/src/pages/resolved.tsx`). A page about something with no subject block
   is the shell too. Other blocks that failed are left out.
 - A page with nothing to render is the shell.
+
+### Addresses with no page
+
+An address with nothing at it for whoever asks answers `404` with the shell
+and `X-Robots-Tag: noindex`, and the app draws its frame and the not-found
+page. The status is what the page's own request in this process answered, as
+the guest or as the member, so it costs no request more:
+
+- `GET /layout/resolve` answered `404`: the layout has no page there, or one
+  whose roles the viewer has none of, which it doesn't tell apart.
+- The block the page is about answered `404`: an item that never was, one
+  deleted, or one that isn't theirs to see, which the API doesn't tell apart
+  either. One that answered anything else (a profile closed to the public)
+  is `200`, as the app says what it is.
+
+An address the app draws itself is never one, though the layout has no page
+there (the messenger, settings, a group's invite link): those are the app's
+own pages (`OWN` in `gate.rs`) and `MEMBER_ROUTES`, where `{id}` is a number
+(`Gate::may_draw`). `cargo test -p una-web` fails when `web/src/main.tsx`
+gains a route neither knows, and `npm test` when a member's page draws a
+screen of its own that `MEMBER_ROUTES` lacks.
+
+With a query string of its own (`/page.php?i=…`) a guest's page isn't
+resolved. The layout then says from memory whether it may have a page for
+guests there (`una_kernel::layout::GuestPages`), and the address is a `404`
+when it has none. An item that isn't there is a `200` in that case, as only
+the database knows. So is anything under `/studio` and `/ui`, which the app
+alone knows.
 
 The page is the shell with its `<title>` replaced by the page's head
 ([meta](#page-meta)), `lang` set to the site's default language, in

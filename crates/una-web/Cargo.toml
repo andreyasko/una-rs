@@ -43,6 +43,7 @@ utoipa = { workspace = true }
 
 [dev-dependencies]
 una-acl = { workspace = true }
+una-admin = { workspace = true }
 una-db = { workspace = true }
 una-layout = { workspace = true }
 una-server = { workspace = true }

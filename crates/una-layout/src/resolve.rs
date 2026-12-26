@@ -803,6 +803,32 @@ fn find_page(pages: &[PageRow], parts: &[&str]) -> Option<(PageRow, BTreeMap<Str
         .map(|(_, p, captured)| (p.clone(), captured))
 }
 
+/// Whether [`resolve`] may answer a guest at `path`, without asking the
+/// database ([`una_kernel::layout::GuestPages`]): it says yes where only
+/// the database knows, an old profile's address.
+pub(crate) fn may_have_for_guests(state: &AppState, path: &str) -> bool {
+    let Some(parts) = segments(path) else {
+        return false;
+    };
+    let cache = state.ext::<LayoutCache>();
+    let viewer = MaybeViewer(None);
+    let roles = viewer.roles();
+    let pages = cache.pages();
+    let of_profile = || {
+        let at = state.profile_types().read(path)?;
+        find_page(&pages, &[at.ty.segment, at.id]).map(|(page, _)| page)
+    };
+    let page = find_page(&pages, &parts)
+        .or_else(|| home_page(state, &viewer, &roles, &pages).filter(|_| parts.is_empty()))
+        .map(|(page, _)| page)
+        .or_else(|| item_section(state, &cache, &pages, &parts).map(|(page, ..)| page))
+        .or_else(of_profile);
+    match page {
+        Some(page) => allows(page.visible_to.as_deref(), &roles),
+        None => parts.first() == Some(&una_kernel::profile_type::OLD_SEGMENT),
+    }
+}
+
 /// The item's page a path of one of its parts names, when the layout has no
 /// page of its own for it, and the part: `/events/12/attendees` is
 /// `/events/12`, for the event's block says it has attendees.

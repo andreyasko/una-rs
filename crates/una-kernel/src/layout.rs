@@ -22,6 +22,13 @@ use utoipa::ToSchema;
 
 use crate::AppState;
 
+/// Whether the layout may have a page for guests at a path, answered from
+/// memory: `false` only where there is none, one that isn't for guests
+/// being as absent as one that never was. The layout module's extension,
+/// for whoever answers a path without resolving it.
+#[derive(Clone, Copy)]
+pub struct GuestPages(pub fn(&AppState, &str) -> bool);
+
 /// Parameters a block type takes. `{name}` segments of its endpoint are
 /// filled from fields of the same name; the other fields become the query.
 pub trait BlockParams: Serialize + DeserializeOwned + ToSchema + 'static {}

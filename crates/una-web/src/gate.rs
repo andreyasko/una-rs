@@ -52,6 +52,10 @@ pub(crate) const OWN: &[&str] = &[
     "/ui",
 ];
 
+/// Those of [`OWN`] with pages of their own under them: the entry's routes
+/// `/studio/*area`.
+const OWN_UNDER: &[&str] = &["/auth/callback", "/studio", "/ui"];
+
 /// The most patterns a list holds: every request with a session walks it.
 const MAX_ROUTES: usize = 256;
 
@@ -66,6 +70,8 @@ enum Segment {
 pub(crate) struct Gate {
     patterns: Vec<String>,
     routes: Vec<Vec<Segment>>,
+    /// The pages the app is built with ([`crate::MEMBER_ROUTES`]).
+    built: Vec<Vec<Segment>>,
     /// The other client's address, without a trailing `/`; empty for none.
     neo_url: String,
     /// The first segment of each type of profile's pages, by kind.
@@ -82,7 +88,12 @@ impl Gate {
             .iter()
             .map(|p| parse(p).with_context(|| format!("[web] member_routes: {p:?}")))
             .collect::<anyhow::Result<Vec<_>>>()?;
+        let built = crate::MEMBER_ROUTES
+            .iter()
+            .map(|p| parse(p))
+            .collect::<anyhow::Result<Vec<_>>>()?;
         Ok(Self {
+            built,
             patterns: config.member_routes.clone(),
             routes,
             neo_url: neo_url(&config.neo_url).context("[web] neo_url")?,
@@ -105,6 +116,34 @@ impl Gate {
                 && route.iter().zip(&asked).all(|(want, got)| match want {
                     Segment::Literal(text) => text == got,
                     Segment::Any => !got.is_empty(),
+                })
+        })
+    }
+
+    /// Whether the app may have a page of its own at `path`, one the layout
+    /// has none for: one of its own pages, or a member's (the messenger, a
+    /// group's invite link). An address the layout has no page for is a
+    /// `404` anywhere else. `{id}` is a number here, as it is in every
+    /// address the app draws without the layout (`web/scripts/test-member.mjs`),
+    /// so `/people/nobody/about` isn't one.
+    pub(crate) fn may_draw(&self, path: &str) -> bool {
+        let page = path.strip_suffix('/').unwrap_or(path);
+        if OWN.contains(&page)
+            || OWN_UNDER.iter().any(|own| {
+                path.strip_prefix(own)
+                    .is_some_and(|rest| rest.starts_with('/'))
+            })
+        {
+            return true;
+        }
+        let asked = segments(path);
+        // The default list too: a site that lists fewer pages still has the
+        // app that draws the others.
+        self.routes.iter().chain(&self.built).any(|route| {
+            route.len() == asked.len()
+                && route.iter().zip(&asked).all(|(want, got)| match want {
+                    Segment::Literal(text) => text == got,
+                    Segment::Any => !got.is_empty() && got.bytes().all(|b| b.is_ascii_digit()),
                 })
         })
     }
@@ -253,6 +292,11 @@ mod tests {
                 entry.contains(&format!("path: '{own}'"))
                     || entry.contains(&format!("path: '{own}/*")),
                 "{own} isn't a route of web/src/main.tsx"
+            );
+            assert_eq!(
+                entry.contains(&format!("path: '{own}/*")),
+                OWN_UNDER.contains(own),
+                "{own}: OWN_UNDER has the routes with pages under them"
             );
         }
         // Every other route is the home, the catch-all, or a member's page,

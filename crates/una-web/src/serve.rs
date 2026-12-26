@@ -44,7 +44,7 @@ use una_kernel::http::{ApiError, ApiRouter, if_none_match};
 use una_kernel::{AppState, Environment};
 
 use crate::build::{ASSETS, Build, File, WELL_KNOWN};
-use crate::public::{self, Asked, Pages};
+use crate::public::{self, Asked, Guest, Pages};
 use crate::{messenger, og, redirect, seo, settings};
 
 const IMMUTABLE: HeaderValue = HeaderValue::from_static("public, max-age=31536000, immutable");
@@ -151,7 +151,8 @@ fn is_ui(path: &str) -> bool {
 
 /// In order: what search engines read, the build's files, an old UNA
 /// address, one of a page the app has under another name, a page guests
-/// may see, the shell with a member's first answers, and the shell.
+/// may see, the shell with a member's first answers, and the shell. An
+/// address with no page is a `404` with the shell.
 async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Response) {
     let build = &pages.build;
     let (path, query, headers) = (request.uri.path(), request.uri.query(), &request.headers);
@@ -226,22 +227,32 @@ async fn dynamic(pages: &Pages, request: &Parts, head: bool) -> (Answer, Respons
     // until their own page arrives, which the app asks for.
     let member_first = public::is_app_path(path) && public::has_session_cookie(headers);
     if member_first && let Some(response) = public::member_shell(pages, &asked).await {
-        return (Answer::Shell, response);
+        return shell_or_missing(response);
     }
-    if let Some((held, response)) = public::guest_page(pages, &asked).await {
-        return (
-            if held {
-                Answer::NotModified
-            } else {
-                Answer::Page
-            },
-            response,
-        );
-    }
+    let nothing_there = match public::guest_page(pages, &asked).await {
+        Guest::Page(true, response) => return (Answer::NotModified, response),
+        Guest::Page(false, response) => return (Answer::Page, response),
+        Guest::Missing => true,
+        Guest::Shell => false,
+    };
+    // What a guest doesn't find may be the member's to see.
     if !member_first && let Some(response) = public::member_shell(pages, &asked).await {
-        return (Answer::Shell, response);
+        return shell_or_missing(response);
+    }
+    if nothing_there {
+        return shell_or_missing(public::missing(pages, head));
     }
     send(build, &pages.shell, NO_CACHE, headers, head, Answer::Shell)
+}
+
+/// The app's shell, or its `404` at an address with no page for the viewer,
+/// which no search engine keeps.
+fn shell_or_missing(mut response: Response) -> (Answer, Response) {
+    if response.status() != StatusCode::NOT_FOUND {
+        return (Answer::Shell, response);
+    }
+    response.headers_mut().insert(X_ROBOTS_TAG, NOINDEX);
+    (Answer::NotFound, response)
 }
 
 /// `path` with the request's query after it.

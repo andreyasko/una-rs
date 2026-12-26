@@ -5701,6 +5701,7 @@ dependencies = [
  "tower",
  "tracing",
  "una-acl",
+ "una-admin",
  "una-content",
  "una-core",
  "una-db",

@@ -39,6 +39,11 @@ import {
 } from '../src/member/model.ts';
 import { wrote } from '../src/app/clipboard.ts';
 import { closed, heldPages } from '../src/profiles/held.ts';
+import { screenAt as groupScreenAt } from '../src/groups/routes.ts';
+import { messagesAt } from '../src/messages/routes.ts';
+import { searchAt } from '../src/search/routes.ts';
+import { paymentsAt } from '../src/payments/routes.ts';
+import { NEW_PROFILE, SECTIONS, settingsAt } from '../src/settings/routes.ts';
 
 let passed = 0;
 function test(name, run) {
@@ -50,6 +55,36 @@ function test(name, run) {
         process.exitCode = 1;
     }
 }
+
+// ---------- The addresses the app draws itself ----------
+// una-rs answers 404 for an address the layout has no page for, unless the gate's default list has it
+// (crates/una-web/src/gate.rs, `may_draw`): a screen of the app's own that the list lacks would be a 404.
+test('every address the app draws without the layout is in the list una-rs answers by', () => {
+    const src = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+    const rs = src('../../crates/una-web/src/lib.rs');
+    const routes = [...rs.slice(rs.indexOf('pub const MEMBER_ROUTES')).split('];')[0].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    // By the function that knows a screen's address, the module it is of and an address of each of its screens.
+    const screens = {
+        screenAt: [groupScreenAt, ['/groups/7/join']],
+        messagesAt: [messagesAt, ['/messages', '/messages/new', '/messages/saved', '/messages/search', '/messages/7', '/messages/7/details']],
+        searchAt: [searchAt, ['/search']],
+        paymentsAt: [paymentsAt, ['/payments/roles', '/payments/orders/7']],
+        settingsAt: [settingsAt, ['/confirm', '/settings', NEW_PROFILE, ...SECTIONS.map((s) => s.path)]],
+    };
+    const page = src('../src/member/page.tsx');
+    // What MemberPage asks before it asks the layout, one memo each.
+    const own = page.slice(page.indexOf('export function MemberPage'));
+    const asked = [...own.slice(0, own.indexOf('return (')).matchAll(/createMemo\(\(\) => (\w+At)\(/g)].map((m) => m[1]);
+    assert.deepEqual(asked.sort(), Object.keys(screens).sort(), "MemberPage's screens, each with its addresses here and in MEMBER_ROUTES");
+    for (const [name, [at, paths]] of Object.entries(screens)) {
+        for (const path of paths) {
+            assert.ok(at(path), `${name} knows ${path}`);
+            assert.ok(answers(routes, path), `${path} is in MEMBER_ROUTES`);
+        }
+        // `{id}` is a number in every one of them, which `may_draw` counts on.
+        for (const path of paths) if (path.includes('7')) assert.equal(at(path.replace('7', 'x')), null, `${name}: ${path} without a number`);
+    }
+});
 
 // ---------- A profile's section lists (src/profiles/held.ts) ----------
 test('a section list is held until the viewer changes, the latest few of them', () => {

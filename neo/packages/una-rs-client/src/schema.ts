@@ -3948,6 +3948,7 @@ export interface paths {
          * Invites a person or organization. Any member may invite into an open
          *     group; where joining needs approval or an invitation, moderators and
          *     above do. Inviting someone who asked to join, as a moderator, lets them in.
+         *     Only an invitation that wasn't there counts against the hourly limit.
          * @description Not across a block: `403 blocked` when the viewer blocks the profile,
          *     `404` when it blocks the viewer, as for a profile that isn't there.
          */
@@ -13662,12 +13663,14 @@ export interface components {
             /**
              * @description Whether the profile may answer requests to join, list who asked,
              *     was invited or is banned, remove and ban members whose role is
-             *     below its own, and make invite links: moderators and above.
+             *     below its own, and, when it may invite, make invite links:
+             *     moderators and above.
              */
             can_moderate: boolean;
             /**
              * @description Whether the profile may invite people: any member of an open
-             *     group, moderators and above of any other.
+             *     group, moderators and above of any other, whose role on the site
+             *     allows it.
              */
             can_invite: boolean;
             /**
@@ -31177,7 +31180,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `blocked`, `banned` or `permission_denied`. */
+            /** @description `blocked`, `banned`, `permission_denied` or `quota_used_up`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];

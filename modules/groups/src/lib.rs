@@ -44,6 +44,8 @@ use crate::model::{PostPolicy as Policy, Visibility as Seen, load_group, members
 
 pub mod permissions {
     pub const CREATE: &str = "groups.create";
+    /// Invite people into a group one may invite into, and make its links.
+    pub const INVITE: &str = "groups.invite";
     /// Staff power over any group: see secret groups, edit, delete.
     pub const MANAGE_ANY: &str = "groups.manage_any";
 }
@@ -424,6 +426,17 @@ fn declare_permissions(r: &mut Registrar<'_>) {
         quota: Some(Quota {
             count: 10,
             period_secs: 86_400,
+        }),
+        sensitive: false,
+    });
+    // Each tells someone, by email too.
+    r.permission(PermissionSpec {
+        key: permissions::INVITE,
+        description: "Invite people into groups.",
+        granted_to: roles::MEMBERS,
+        quota: Some(Quota {
+            count: 100,
+            period_secs: 3_600,
         }),
         sensitive: false,
     });

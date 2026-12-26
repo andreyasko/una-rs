@@ -23036,7 +23036,7 @@
         "tags": [
           "groups"
         ],
-        "summary": "Invites a person or organization. Any member may invite into an open\ngroup; where joining needs approval or an invitation, moderators and\nabove do. Inviting someone who asked to join, as a moderator, lets them in.",
+        "summary": "Invites a person or organization. Any member may invite into an open\ngroup; where joining needs approval or an invitation, moderators and\nabove do. Inviting someone who asked to join, as a moderator, lets them in.\nOnly an invitation that wasn't there counts against the hourly limit.",
         "description": "Not across a block: `403 blocked` when the viewer blocks the profile,\n`404` when it blocks the viewer, as for a profile that isn't there.",
         "operationId": "inviteToGroup",
         "parameters": [
@@ -23075,7 +23075,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`blocked`, `banned` or `permission_denied`.",
+            "description": "`blocked`, `banned`, `permission_denied` or `quota_used_up`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -55632,11 +55632,11 @@
           },
           "can_moderate": {
             "type": "boolean",
-            "description": "Whether the profile may answer requests to join, list who asked,\nwas invited or is banned, remove and ban members whose role is\nbelow its own, and make invite links: moderators and above."
+            "description": "Whether the profile may answer requests to join, list who asked,\nwas invited or is banned, remove and ban members whose role is\nbelow its own, and, when it may invite, make invite links:\nmoderators and above."
           },
           "can_invite": {
             "type": "boolean",
-            "description": "Whether the profile may invite people: any member of an open\ngroup, moderators and above of any other."
+            "description": "Whether the profile may invite people: any member of an open\ngroup, moderators and above of any other, whose role on the site\nallows it."
           },
           "can_delete": {
             "type": "boolean",

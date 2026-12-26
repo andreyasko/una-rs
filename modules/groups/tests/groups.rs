@@ -234,6 +234,163 @@ async fn a_group_refused_costs_no_use_of_the_quota(pool: PgPool) {
         .assert_problem(StatusCode::FORBIDDEN, "quota_used_up");
 }
 
+/// An invitation tells someone, so there is a limit on new ones; asking for
+/// one that is there already, or that is refused, is no use of it. A role
+/// that may not invite makes no links either, and is told so.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn new_invitations_are_counted(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, dee) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dee").await,
+    );
+    let id = group(&app, &ana, json!({ "display_name": "Crabs" })).await;
+    let grant = async |allowed: bool| {
+        let quota = una_kernel::Quota {
+            count: 1,
+            period_secs: 0,
+        };
+        let grant = una_acl::Grant {
+            allowed,
+            quota: Some(quota),
+        };
+        app.state()
+            .ext::<una_acl::Acl>()
+            .set_grant(app.state().db(), "member", "groups.invite", Some(grant))
+            .await
+            .unwrap();
+    };
+    let path = format!("/api/v1/groups/{id}/invitations");
+    let invite = async |who: &Member| {
+        let body = json!({ "profile_id": who.profile_id });
+        app.post(&path, &ana.auth, body).await
+    };
+    let can_invite = async || {
+        let seen = app.get(&format!("/api/v1/groups/{id}"), &ana.auth).await;
+        seen.assert_ok()["viewer"]["can_invite"].clone()
+    };
+    grant(true).await;
+    assert_eq!(can_invite().await, true);
+    join(&app, &dee, &id, json!({})).await;
+    invite(&dee)
+        .await
+        .assert_problem(StatusCode::CONFLICT, "already_member");
+    for _ in 0..2 {
+        invite(&bob).await.assert_status(StatusCode::NO_CONTENT);
+    }
+    invite(&cyd)
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "quota_used_up");
+    // Refused, it left no invitation.
+    let invited: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM group_members WHERE status = 'invited'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(invited, 1);
+
+    grant(false).await;
+    assert_eq!(can_invite().await, false);
+    invite(&cyd)
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "permission_denied");
+    app.post(
+        &format!("/api/v1/groups/{id}/invite-links"),
+        &ana.auth,
+        json!({}),
+    )
+    .await
+    .assert_problem(StatusCode::FORBIDDEN, "permission_denied");
+}
+
+/// Two members invite the same person at once, and someone asks twice to
+/// join: the second is answered as after the first, and an invitation that
+/// is there by then is no use of the limit.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_same_person_twice_at_once_is_once(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let open = group(&app, &ana, json!({ "display_name": "Open" })).await;
+    let asks = json!({ "display_name": "Asks", "join_policy": "approval" });
+    let asks = group(&app, &ana, asks).await;
+    join(&app, &bob, &open, json!({})).await;
+
+    // The first to write stops at the row it refers to.
+    let gate = async || {
+        let mut gate = pool.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM profiles WHERE id = $1 FOR UPDATE")
+            .bind(cyd.profile_id)
+            .execute(&mut *gate)
+            .await
+            .unwrap();
+        gate
+    };
+    let release = async |mut gate: sqlx::Transaction<'_, sqlx::Postgres>| {
+        blocked(&mut gate, 2).await;
+        gate.commit().await.unwrap();
+    };
+
+    let path = format!("/api/v1/groups/{open}/invitations");
+    let body = json!({ "profile_id": cyd.profile_id });
+    let held = gate().await;
+    let (first, second, ()) = futures::join!(
+        app.post(&path, &ana.auth, body.clone()),
+        app.post(&path, &bob.auth, body.clone()),
+        release(held),
+    );
+    first.assert_status(StatusCode::NO_CONTENT);
+    second.assert_status(StatusCode::NO_CONTENT);
+    let used: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum(used), 0)::bigint FROM permission_usage WHERE permission = 'groups.invite'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(used, 1);
+
+    let held = gate().await;
+    let (first, second, ()) = futures::join!(
+        join(&app, &cyd, &asks, json!({})),
+        join(&app, &cyd, &asks, json!({})),
+        release(held),
+    );
+    assert_eq!(first, (StatusCode::OK, Some("pending".into())));
+    assert_eq!(second, first);
+}
+
+/// Two members who act on each other at once don't wait for each other.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn members_who_act_on_each_other_at_once_are_both_answered(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = group(&app, &ana, json!({ "display_name": "Crabs" })).await;
+    join(&app, &bob, &id, json!({})).await;
+
+    // Each may read its own row, and waits to change the other's.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM group_members FOR SHARE")
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let path = format!("/api/v1/groups/{id}/invitations");
+    let (one, other, ()) = futures::join!(
+        app.post(&path, &ana.auth, json!({ "profile_id": bob.profile_id })),
+        app.post(&path, &bob.auth, json!({ "profile_id": ana.profile_id })),
+        async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        },
+    );
+    one.assert_problem(StatusCode::CONFLICT, "already_member");
+    other.assert_problem(StatusCode::CONFLICT, "already_member");
+}
+
 /// The site's own names (`admin`, `support`) aren't a group's to take, as
 /// they aren't a person's. One that has such a handle from before keeps it
 /// while its other fields change.

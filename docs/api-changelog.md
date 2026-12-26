@@ -42,6 +42,11 @@ before, and by reading the commits between them.
   WebSocket aren't concerned, and a site can set each of the three
   (`una.example.toml`, `[http]`). A client that keeps connections opens
   another when one was closed, as most libraries do.
+- Changed: `inviteToGroup` has a limit, 100 new invitations an hour
+  (`groups.invite`, which an admin can change for a role): past it `429
+  rate_limited`. Inviting someone invited already, or letting in someone who
+  asked, costs no use of it. A role without `groups.invite` is refused by
+  `inviteToGroup` and `createInviteLink`, and `Group.viewer.can_invite` says so.
 - Changed: `createGroup` and `updateGroup` refuse a handle the site reserves
   (`admin`, `support`, ...) as `createProfile` does: `422 invalid_input` on
   `handle` with `reserved`. A group that has one keeps it.
@@ -89,6 +94,10 @@ before, and by reading the commits between them.
 - Fixed: `updateDiscussion` that takes a discussion out of its category at the
   moment that is limited to some roles leaves it without a limit. It
   kept the category's, and stayed hidden from everybody else.
+- Fixed: `inviteToGroup` at the moment somebody else invites or bans the same
+  person, `joinGroup` twice at once, and two members who act on each other
+  (`inviteToGroup`, `removeMember`, `banMember`, `setMemberRole`) answer one
+  after the other; any could be `500`.
 - Fixed: `createPost` and `updatePost` with a category deleted at that moment
   are `422` `unknown_category`, as after it; they could be `500`.
 - Fixed: `updateAlbum` at the moment the album is deleted or taken down

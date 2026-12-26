@@ -253,9 +253,11 @@ export function Editor(props: {
         e.preventDefault();
         const files = Array.from(data.files);
         const text = data.getData('text/plain');
+        const names = new Set(files.map((f) => f.name));
         if (files.length && props.onFiles) props.onFiles(files);
-        // What an office app copies is its text and a picture of it.
-        else if (files.length && !text) notify({ title: t('web.editor.no_files') });
+        // What an office app copies is its text and a picture of it: the text is taken. A file copied from its folder may
+        // come with its name for text, which nobody means to write.
+        else if (files.length && text.split(/[\r\n]+/).every((line) => !line || names.has(line))) notify({ title: t('web.editor.no_files') });
         else if (text) {
             box?.focus();
             document.execCommand('insertText', false, text);

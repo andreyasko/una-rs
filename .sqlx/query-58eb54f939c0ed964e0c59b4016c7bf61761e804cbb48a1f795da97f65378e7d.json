@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE content SET audience = $2, selected_roles = $3, comments_enabled = $4, updated_at = now()\n         WHERE id = $1",
+  "query": "UPDATE content SET audience = COALESCE($2, audience),\n                            selected_roles = COALESCE($3, selected_roles),\n                            comments_enabled = COALESCE($4, comments_enabled),\n                            updated_at = now()\n         WHERE id = $1",
   "describe": {
     "columns": [],
     "parameters": {
@@ -28,5 +28,5 @@
     },
     "nullable": []
   },
-  "hash": "3db25c48535b1a3d8cc48885205a0dc2aefb32bd72d434117b216ca977a54c8e"
+  "hash": "58eb54f939c0ed964e0c59b4016c7bf61761e804cbb48a1f795da97f65378e7d"
 }

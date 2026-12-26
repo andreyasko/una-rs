@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_util::sync::CancellationToken;
 use una_kernel::{Job, Roles};
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, meanwhile};
 
 async fn app(pool: &PgPool) -> TestApp {
     app_with(pool, |_| {}).await
@@ -1322,4 +1322,24 @@ async fn the_composer_says_where_a_post_goes(pool: PgPool) {
         app.get(&at(None), &ana.auth).await.status,
         StatusCode::FORBIDDEN
     );
+}
+
+/// An edit that read a feed post before it was deleted writes nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_writes_nothing_in_a_feed_post_deleted_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let id = say(&app, &ana, text("Plan")).await["object"]["id"].clone();
+    let id = id.as_str().unwrap();
+    let path = format!("/api/v1/feed-posts/{id}");
+    let edit = app.patch(&path, &ana.auth, text("Again"));
+    let deleted = "UPDATE content SET state = 'deleted' WHERE id = $1";
+    let edited = meanwhile(&pool, deleted, id, edit).await;
+    edited.assert_status(StatusCode::NOT_FOUND);
+    let body: String = sqlx::query_scalar("SELECT body_text FROM feed_posts WHERE id = $1")
+        .bind(id.parse::<i64>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(body, "Plan");
 }

@@ -370,8 +370,14 @@ async fn update_discussion(
 
     let mut tx = state.db().rw().begin().await?;
     let category = changes.category_id.unwrap_or(current.category_id);
-    if category != current.category_id {
-        let limit = categories::check_target(&mut tx, &ctx, category).await?;
+    // The categories before the discussion, as a change to a category does.
+    let moved = if category == current.category_id {
+        None
+    } else {
+        Some(categories::check_target(&mut tx, &ctx, category).await?)
+    };
+    una_content::hold(&mut tx, id).await?;
+    if let Some(limit) = moved {
         una_content::set_allowed_roles(&mut tx, &[id], limit.as_deref()).await?;
     }
     sqlx::query!(
@@ -389,15 +395,7 @@ async fn update_discussion(
     )
     .execute(&mut *tx)
     .await?;
-    una_content::set_shared(
-        &mut tx,
-        &state,
-        id,
-        shared.audience,
-        &shared.picks,
-        item.comments_enabled,
-    )
-    .await?;
+    kind::save_shared(&mut tx, &state, id, shared.as_ref(), None).await?;
     if text_changed {
         kind::check_edit(&mut tx, &state, &viewer, ip.0, &SPEC, id, &document(&text)).await?;
         index(&mut tx, &state, id, item.author_id, &text).await?;

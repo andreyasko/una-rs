@@ -817,6 +817,7 @@ async fn update(
 
     let mut tx = state.db().rw().begin().await?;
     hold_album(&mut tx, id).await?;
+    una_content::hold(&mut tx, id).await?;
     kind::audit_staff_change_in(
         &mut tx,
         state,
@@ -836,14 +837,12 @@ async fn update(
     )
     .execute(&mut *tx)
     .await?;
-    let comments_enabled = changes.comments_enabled.unwrap_or(current.comments_enabled);
-    una_content::set_shared(
+    kind::save_shared(
         &mut tx,
         state,
         id,
-        shared.audience,
-        &shared.picks,
-        comments_enabled,
+        shared.as_ref(),
+        changes.comments_enabled,
     )
     .await?;
     if text_changed {

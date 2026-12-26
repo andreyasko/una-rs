@@ -1038,3 +1038,28 @@ async fn a_deleted_reply_erased_as_its_placeholder_takes_it_waits_its_turn(pool:
         .unwrap();
     assert_eq!(left, 0);
 }
+
+/// A comment nobody answered goes with no placeholder: an edit that read it
+/// before finds nothing to write either.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_puts_no_words_in_an_unanswered_comment_deleted_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let (_, first, path) = commented(&app, &ana, &bob).await;
+    let (deleted, edited) = overlap(
+        &pool,
+        REPLIES,
+        first.parse().unwrap(),
+        app.delete(&path, &ana.auth),
+        app.patch(&path, &bob.auth, json!({ "body": "Still here" })),
+    )
+    .await;
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    edited.assert_status(StatusCode::NOT_FOUND);
+    let body: String = sqlx::query_scalar("SELECT body FROM comments WHERE id = $1")
+        .bind(first.parse::<i64>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_ne!(body, "Still here");
+}

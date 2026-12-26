@@ -15,7 +15,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Postgres, QueryBuilder};
 use una_acl::{Acl, RoleSet};
-use una_content::{Audience, ContentMeta, Contexts, Moderation, Picks, ViewerCtx};
+use una_content::{Audience, ContentMeta, ContentState, Contexts, Moderation, Picks, ViewerCtx};
 use una_core::{Error, Id, Page, PageRequest, Result};
 use una_identity::{MaybeViewer, Profile, Viewer};
 use una_kernel::AppState;
@@ -153,8 +153,9 @@ pub async fn resolve_audience(
     Ok(Shared { audience, picks })
 }
 
-/// The audience and picks after an edit of item `item`: what the edit asks
-/// for, and what the item has where it asks for nothing. Picks that stay
+/// The audience and picks an edit of `item` gives it, with what the item has
+/// for the half it doesn't ask for; `None` when it asks for neither, and
+/// they stay as they are when it is written. Picks that stay
 /// aren't checked again; a friend picked before who isn't one any more
 /// stays picked and sees nothing until they are friends again.
 pub async fn resolve_change(
@@ -164,7 +165,10 @@ pub async fn resolve_change(
     audience: Option<Audience>,
     profiles: Option<&[Id]>,
     roles: Option<&[String]>,
-) -> Result<Shared> {
+) -> Result<Option<Shared>> {
+    if audience.is_none() && profiles.is_none() && roles.is_none() {
+        return Ok(None);
+    }
     let current = if item.audience == Audience::Selected {
         una_content::picks_of(state.db(), &[item.id])
             .await?
@@ -197,7 +201,49 @@ pub async fn resolve_change(
         (None, _) => item.audience,
     };
     let picks = check_picks(state, item.author_id, audience, picks, &current).await?;
-    Ok(Shared { audience, picks })
+    Ok(Some(Shared { audience, picks }))
+}
+
+/// Saves what an edit asks for of the audience ([`resolve_change`]) and of
+/// comments; what it doesn't ask for stays ([`una_content::set_shared`]).
+pub async fn save_shared(
+    conn: &mut PgConnection,
+    state: &AppState,
+    id: Id,
+    shared: Option<&Shared>,
+    comments_enabled: Option<bool>,
+) -> Result<()> {
+    let audience = shared.map(|shared| (shared.audience, &shared.picks));
+    una_content::set_shared(conn, state, id, audience, comments_enabled).await
+}
+
+/// Writes the state an edit leaves its item in, and answers it. `read` is
+/// the item as the edit's checks saw it, `now` as [`una_content::hold`]
+/// answers it, and `asked` the state the edit names. Where the two differ,
+/// someone changed it meanwhile, and that stands: an edit that keeps the
+/// state it read, or names none, keeps the one there is, and nothing but an
+/// edit that saw the item hidden shows it again. One published meanwhile
+/// can't be a draft or wait for its time any more (`409 already_published`),
+/// as for an edit that came later.
+pub async fn save_state(
+    conn: &mut PgConnection,
+    read: &ContentMeta,
+    now: &ContentMeta,
+    asked: Option<ContentState>,
+) -> Result<ContentState> {
+    let Some(asked) = asked else {
+        return Ok(now.state);
+    };
+    if now.published_at.is_some() && matches!(asked, ContentState::Draft | ContentState::Scheduled)
+    {
+        return Err(Error::conflict("already_published"));
+    }
+    let hidden = now.state == ContentState::Hidden && read.state != ContentState::Hidden;
+    if asked == read.state || hidden || asked == now.state {
+        return Ok(now.state);
+    }
+    una_content::set_state(conn, now.id, asked).await?;
+    Ok(asked)
 }
 
 /// An item's audience and, with `selected`, who was picked.

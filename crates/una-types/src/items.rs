@@ -432,7 +432,9 @@ async fn update_item(
         None => existing.data,
     };
     let slots = validate_item_data(&manifest.fields, &raw_data).map_err(Error::Invalid)?;
+    let shared = kind::resolve_change(&state, &SPEC, &meta, req.audience, None, None).await?;
     let mut tx = state.db().rw().begin().await?;
+    una_content::hold(&mut tx, id).await?;
     sqlx::query!(
         "UPDATE type_items
          SET manifest_version = $2, title = $3, summary = $4,
@@ -457,16 +459,7 @@ async fn update_item(
     .execute(&mut *tx)
     .await?;
     if req.audience.is_some() || req.comments_enabled.is_some() {
-        let shared = kind::resolve_change(&state, &SPEC, &meta, req.audience, None, None).await?;
-        una_content::set_shared(
-            &mut tx,
-            &state,
-            id,
-            shared.audience,
-            &shared.picks,
-            req.comments_enabled.unwrap_or(meta.comments_enabled),
-        )
-        .await?;
+        kind::save_shared(&mut tx, &state, id, shared.as_ref(), req.comments_enabled).await?;
     }
     kind::audit_staff_change_in(
         &mut tx,

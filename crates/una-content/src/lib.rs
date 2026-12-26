@@ -518,6 +518,26 @@ pub async fn load(conn: &mut PgConnection, id: Id) -> Result<Option<ContentMeta>
     Ok(row.map(ContentMeta::from))
 }
 
+/// Holds the item's shared row until the transaction ends and answers it as
+/// it is now; `404` once it is deleted, as a read of it would answer. An
+/// edit takes it before the item's other rows, as a delete, a hide and a
+/// takedown do, and decides on what it answers: what it read before its
+/// transaction may be gone or hidden since. An item in an album holds the
+/// album first, and a comment its own row.
+pub async fn hold(conn: &mut PgConnection, id: Id) -> Result<ContentMeta> {
+    let mut query = QueryBuilder::new(format!(
+        "SELECT {META_COLUMNS} FROM content c WHERE c.id = "
+    ));
+    // Not `FOR UPDATE`: rows that reference the item (reactions, comments,
+    // what the spam check records) are still written meanwhile.
+    query
+        .push_bind(id.get())
+        .push(" AND c.state <> 'deleted' FOR NO KEY UPDATE");
+    let row: Option<MetaRow> = query.build_query_as().fetch_optional(conn).await?;
+    row.map(ContentMeta::from)
+        .ok_or_else(|| Error::not_found("content"))
+}
+
 /// The rows of `content` among `ids` without visibility checks, in one
 /// query; ids with no row are left out.
 pub async fn load_all(conn: &mut PgConnection, ids: &[Id]) -> Result<Vec<ContentMeta>> {
@@ -609,34 +629,39 @@ pub async fn set_state(conn: &mut PgConnection, id: Id, state: ContentState) -> 
 }
 
 /// Saves an edit to what every kind lets its author change: the audience,
-/// with its picks, and whether the item takes comments. `picks` are
-/// written only with audience `selected`; any other audience takes the
-/// item's picks away. Profiles newly picked are announced
-/// ([`PicksAdded`]), so they get the item in their home feeds.
+/// with its picks, and whether the item takes comments. `None` for what the
+/// edit doesn't ask for, which stays as it is now rather than as the edit
+/// read it. Picks are written only with audience `selected`; any other
+/// audience takes the item's picks away. Profiles newly picked are
+/// announced ([`PicksAdded`]), so they get the item in their home feeds.
 pub async fn set_shared(
     conn: &mut PgConnection,
     state: &AppState,
     id: Id,
-    audience: Audience,
-    picks: &Picks,
-    comments_enabled: bool,
+    audience: Option<(Audience, &Picks)>,
+    comments_enabled: Option<bool>,
 ) -> Result<()> {
     let none = Picks::default();
-    let picks = if audience == Audience::Selected {
-        picks
-    } else {
-        &none
-    };
+    let picks = audience.map(|(audience, picks)| match audience {
+        Audience::Selected => picks,
+        _ => &none,
+    });
     sqlx::query!(
-        "UPDATE content SET audience = $2, selected_roles = $3, comments_enabled = $4, updated_at = now()
+        "UPDATE content SET audience = COALESCE($2, audience),
+                            selected_roles = COALESCE($3, selected_roles),
+                            comments_enabled = COALESCE($4, comments_enabled),
+                            updated_at = now()
          WHERE id = $1",
         id.get(),
-        audience as Audience,
-        &picks.roles,
+        audience.map(|(audience, _)| audience) as Option<Audience>,
+        picks.map(|picks| picks.roles.as_slice()) as Option<&[String]>,
         comments_enabled,
     )
     .execute(&mut *conn)
     .await?;
+    let Some(picks) = picks else {
+        return Ok(());
+    };
     let added = set_picked_profiles(&mut *conn, id, &picks.profiles).await?;
     if !added.is_empty() {
         let event = PicksAdded {

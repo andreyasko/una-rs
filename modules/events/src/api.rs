@@ -511,6 +511,7 @@ async fn update_event(
         .ok_or(Error::not_found("event"))?;
     let edit = EventEdit::check(&state, &item, &current, &changes).await?;
     let mut tx = state.db().rw().begin().await?;
+    let now = una_content::hold(&mut tx, id).await?;
     kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -522,7 +523,8 @@ async fn update_event(
     )
     .await?;
     let editing = Editing {
-        item: &item,
+        read: &item,
+        now: &now,
         current: &current,
         changes: &changes,
         edit: &edit,
@@ -546,9 +548,8 @@ struct EventEdit {
     starts_at: DateTime<Utc>,
     ends_at: Option<DateTime<Utc>>,
     capacity: Option<i32>,
-    shared: kind::Shared,
+    shared: Option<kind::Shared>,
     cover: Option<Id>,
-    state: ContentState,
 }
 
 impl EventEdit {
@@ -595,8 +596,8 @@ impl EventEdit {
             changes.selected_roles.as_deref(),
         )
         .await?;
-        let new_state = changes.status.map(ContentState::from).unwrap_or(item.state);
-        if item.published_at.is_some() && new_state == ContentState::Draft {
+        let asked = changes.status.map(ContentState::from);
+        if item.published_at.is_some() && asked == Some(ContentState::Draft) {
             return Err(Error::conflict("already_published"));
         }
         Ok(Self {
@@ -607,15 +608,15 @@ impl EventEdit {
             capacity,
             shared,
             cover: changes.cover_media_id.unwrap_or(current.cover_media_id),
-            state: new_state,
         })
     }
 }
 
-/// An edit about to be saved: the item as stored, what was asked, and
-/// what checking made of it.
+/// An edit about to be saved: the item as the checks read it and as it is
+/// held now, what was asked, and what checking made of it.
 struct Editing<'a> {
-    item: &'a una_content::ContentMeta,
+    read: &'a una_content::ContentMeta,
+    now: &'a una_content::ContentMeta,
     current: &'a view::Row,
     changes: &'a EventChanges,
     edit: &'a EventEdit,
@@ -631,12 +632,13 @@ async fn save_edit(
     editing: Editing<'_>,
 ) -> Result<()> {
     let Editing {
-        item,
+        read,
+        now,
         current,
         changes,
         edit,
     } = editing;
-    let id = item.id;
+    let id = now.id;
     let settings = state.settings().get::<EventsSettings>();
     una_media::change_attachments(
         &mut *tx,
@@ -670,26 +672,23 @@ async fn save_edit(
     )
     .execute(&mut *tx)
     .await?;
-    let comments_enabled = changes.comments_enabled.unwrap_or(current.comments_enabled);
-    una_content::set_shared(
+    kind::save_shared(
         &mut *tx,
         state,
         id,
-        edit.shared.audience,
-        &edit.shared.picks,
-        comments_enabled,
+        edit.shared.as_ref(),
+        changes.comments_enabled,
     )
     .await?;
-    if edit.state != item.state {
-        una_content::set_state(&mut *tx, id, edit.state).await?;
-    }
+    let asked = changes.status.map(ContentState::from);
+    let saved = kind::save_state(&mut *tx, read, now, asked).await?;
     let mut held = false;
     if edit.text_changed {
         held = kind::check_edit(&mut *tx, state, viewer, ip.0, &SPEC, id, &document(text)).await?;
-        index(&mut *tx, state, id, item.author_id, text).await?;
+        index(&mut *tx, state, id, now.author_id, text).await?;
     }
-    if item.first_published_by(edit.state, held) {
-        publish(&mut *tx, state.ids(), &ItemPublished::of(item)).await?;
+    if now.first_published_by(saved, held) {
+        publish(&mut *tx, state.ids(), &ItemPublished::of(now)).await?;
     } else {
         publish(&mut *tx, state.ids(), &EventUpdated { event_id: id }).await?;
     }

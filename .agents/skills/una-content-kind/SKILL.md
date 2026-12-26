@@ -19,7 +19,8 @@ Never copy visibility, attachment, or listing boilerplate from another module. D
 
 - Audience & access: `resolve_audience`, `visible`, `require_edit`, `require_delete`.
 - Moderation & spam: `check_new`, `check_edit`, and register `una_social::Announced` (or custom `ModerationHooks`) in `Registrar::install`.
-- Announcements: call `una_content::announce` (`ItemPublished`) and `una_content::set_shared`.
+- Announcements: call `una_content::announce` (`ItemPublished`).
+- Edits: first in the transaction `una_content::hold` (the shared row; `404` once deleted), then `save_state` and `save_shared`, which write only what the edit asks for, so a delete or a hide made since the edit read the item stands. Test it with `una_testkit::meanwhile`.
 - Listings & hydration: `list_ids` + `kind::load` (loads authors, attachments, polls, link previews and viewer marks once per page, and answers `can_edit` and `can_delete` by the rules the writes check).
 - Covers and attachments: `una_media::with_cover`, `check_count`, `change_attachments` and `split_cover`.
 - The dashboard tile: `install_authored_tile`. A moderator's edit of someone else's item: `audit_staff_change_in`.

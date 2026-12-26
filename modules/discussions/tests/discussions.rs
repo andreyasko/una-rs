@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_discussions::DiscussionsSettings;
-use una_testkit::{Auth, Member, TestApp, blocked};
+use una_testkit::{Auth, Member, TestApp, blocked, meanwhile};
 
 async fn app(pool: &PgPool) -> TestApp {
     let app = TestApp::new(
@@ -1712,4 +1712,25 @@ async fn a_categorys_count_is_bounded(pool: PgPool) {
     let (reply, many) = app.count_queries(read).await;
     assert_eq!(reply.body.as_array().unwrap().len(), 39);
     assert_eq!(few, many);
+}
+
+/// An edit that read a discussion before it was deleted writes nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_writes_nothing_in_a_discussion_deleted_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let id = start(&app, &ana, simple("Plan")).await;
+    let path = format!("/api/v1/discussions/{id}");
+    let edit = app.patch(&path, &ana.auth, json!({ "title": "Again" }));
+    let deleted = "UPDATE content SET state = 'deleted' WHERE id = $1";
+    let edited = meanwhile(&pool, deleted, &id, edit).await;
+    edited.assert_status(StatusCode::NOT_FOUND);
+    let title: String = sqlx::query_scalar("SELECT title FROM discussions WHERE id = $1")
+        .bind(id.parse::<i64>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(title, "Plan");
+    let updated = app.published::<una_discussions::events::DiscussionUpdated>();
+    assert_eq!(updated.await.len(), 0);
 }

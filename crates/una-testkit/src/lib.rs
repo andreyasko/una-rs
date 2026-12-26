@@ -79,6 +79,41 @@ pub async fn blocked(conn: &mut sqlx::PgConnection, n: i64) {
     panic!("{n} statements should be waiting for a row by now");
 }
 
+/// Answers `request` when `change`, a statement on the row `$1`, is
+/// committed after the request has read the row and before it writes: the
+/// change is made in a transaction of its own, let go of once the request
+/// waits for it. For a test of what a write does with a row that is no
+/// longer what it read:
+///
+/// ```ignore
+/// let hidden = "UPDATE content SET state = 'hidden' WHERE id = $1";
+/// let edited = meanwhile(&pool, hidden, id, app.patch(&path, &ana.auth, edit)).await;
+/// ```
+///
+/// # Panics
+/// When the request hasn't waited for the row after half a minute.
+pub async fn meanwhile<R: Future>(
+    pool: &PgPool,
+    change: &'static str,
+    id: &str,
+    request: R,
+) -> R::Output {
+    let id: Id = id.parse().expect("an id");
+    let mut other = pool.begin().await.expect("a connection of its own");
+    let changed = sqlx::query(change)
+        .bind(id.get())
+        .execute(&mut *other)
+        .await
+        .expect("the change made meanwhile");
+    assert_ne!(changed.rows_affected(), 0, "nothing to change at {id}");
+    let release = async {
+        blocked(&mut other, 1).await;
+        other.commit().await.expect("committing the change");
+    };
+    let (answer, ()) = tokio::join!(request, release);
+    answer
+}
+
 /// What a module outside the tree tests on: the platform's migrations and
 /// those `modules` bring, as a server composes them. `#[sqlx::test]` wants
 /// a static, so keep it in one:

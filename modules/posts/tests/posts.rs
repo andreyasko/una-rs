@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_core::Clock;
 use una_posts::PostsSettings;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, meanwhile};
 
 async fn app(pool: &PgPool) -> TestApp {
     let app = TestApp::new(
@@ -955,4 +955,113 @@ async fn categories_count_the_posts_the_viewer_may_see(pool: PgPool) {
         let listed = app.get("/api/v1/posts?category=1", who).await.body;
         assert_eq!(listed["items"].as_array().unwrap().len(), news);
     }
+}
+
+/// What the row of the post `id` says of its state, and its title.
+async fn stored(pool: &PgPool, id: &str) -> (String, String) {
+    sqlx::query_as(
+        "SELECT c.state::text, p.title FROM content c JOIN posts p USING (id) WHERE c.id = $1",
+    )
+    .bind(id.parse::<i64>().unwrap())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// An edit decides on the post as it is when it is written: one that read
+/// it before it was deleted or hidden doesn't bring it back.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_brings_back_no_post_deleted_or_hidden_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let draft = json!({ "title": "Plan", "body_html": "<p>Plan</p>", "status": "draft" });
+    let deleted = "UPDATE content SET state = 'deleted' WHERE id = $1";
+    let hidden = "UPDATE content SET state = 'hidden' WHERE id = $1";
+    for (written, edit) in [
+        (draft.clone(), json!({ "status": "published" })),
+        (
+            simple("Plan"),
+            json!({ "title": "Again", "status": "hidden" }),
+        ),
+        (simple("Plan"), json!({ "title": "Again" })),
+    ] {
+        let id = post(&app, &ana, written).await["id"].clone();
+        let id = id.as_str().unwrap();
+        let path = format!("/api/v1/posts/{id}");
+        let edited = meanwhile(&pool, deleted, id, app.patch(&path, &ana.auth, edit)).await;
+        edited.assert_status(StatusCode::NOT_FOUND);
+        assert_eq!(
+            stored(&pool, id).await,
+            ("deleted".into(), "Plan".to_owned())
+        );
+    }
+
+    // A moderator's hide stays, whatever state the edit asked for, and the
+    // rest of the edit is kept. Its author may show it again once they see
+    // that it is hidden, as before.
+    let id = post(&app, &ana, draft).await["id"].clone();
+    let id = id.as_str().unwrap();
+    let path = format!("/api/v1/posts/{id}");
+    let edit = json!({ "title": "Again", "status": "published" });
+    let edited = meanwhile(&pool, hidden, id, app.patch(&path, &ana.auth, edit.clone())).await;
+    assert_eq!(edited.assert_ok()["state"], "hidden");
+    assert_eq!(
+        stored(&pool, id).await,
+        ("hidden".into(), "Again".to_owned())
+    );
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(app.published::<una_content::ItemPublished>().await.len(), 2);
+    let shown = app.patch(&path, &ana.auth, edit).await;
+    assert_eq!(shown.assert_ok()["state"], "published");
+}
+
+/// A scheduled post whose time came while it was edited stays published: a
+/// new time or a return to the drafts comes too late.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_takes_back_no_post_published_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let at = |days| (app.clock.now() + chrono::Duration::days(days)).to_rfc3339();
+    let published =
+        "UPDATE content SET state = 'published', published_at = now(), publish_at = NULL
+                     WHERE id = $1";
+    let refused = StatusCode::CONFLICT;
+    for (edit, answer) in [
+        (json!({ "status": "draft" }), refused),
+        (
+            json!({ "status": "scheduled", "publish_at": at(3) }),
+            refused,
+        ),
+        (json!({ "publish_at": at(3) }), StatusCode::OK),
+    ] {
+        let mut body = simple("Soon");
+        body["status"] = json!("scheduled");
+        body["publish_at"] = json!(at(1));
+        let id = post(&app, &ana, body).await["id"].clone();
+        let id = id.as_str().unwrap();
+        let path = format!("/api/v1/posts/{id}");
+        let edited = meanwhile(&pool, published, id, app.patch(&path, &ana.auth, edit)).await;
+        edited.assert_status(answer);
+        let after = app.get(&path, &ana.auth).await;
+        assert_eq!(after.assert_ok()["state"], "published");
+        assert_eq!(after.body["publish_at"], Value::Null);
+    }
+}
+
+/// An edit writes the audience and whether there are comments only where it
+/// asks for them: what someone else changed meanwhile stays.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_of_the_text_keeps_an_audience_narrowed_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let id = post(&app, &ana, simple("Plan")).await["id"].clone();
+    let id = id.as_str().unwrap();
+    let path = format!("/api/v1/posts/{id}");
+    let narrowed =
+        "UPDATE content SET audience = 'private', comments_enabled = false WHERE id = $1";
+    let edit = app.patch(&path, &ana.auth, json!({ "title": "Again" }));
+    let edited = meanwhile(&pool, narrowed, id, edit).await;
+    assert_eq!(edited.assert_ok()["title"], "Again");
+    assert_eq!(edited.body["audience"], "private");
+    assert_eq!(edited.body["comments_enabled"], false);
 }

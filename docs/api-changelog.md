@@ -51,6 +51,15 @@ before, and by reading the commits between them.
   it; it could be `500`.
 - Fixed: `listOpenReports` no longer has reports of comments that went with their
   item, or with the comment they answered, when that was deleted for good.
+- Fixed: an edit (`updatePost`, `updateEvent`, `updateDiscussion`,
+  `updateFeedPost`, `updatePhoto`, `updateVideo`, `updateFileItem`,
+  `updateTypeItem`, `editComment`) at the moment its item is deleted, hidden
+  or published answers as after it. One of an item deleted is `404`; it could
+  be `200`, and one naming a `status` brought the post or the event back. One
+  that didn't see the item hidden leaves it hidden, and a post published as
+  its time came can't go back to a draft (`409` `already_published`). What an
+  edit doesn't name of the audience and `comments_enabled` stays as it is by
+  then, not as the edit read it.
 - Fixed: `updateAlbum` at the moment the album is deleted or taken down
   waits for it, and is `404` for one deleted; either could be `500`.
 - Fixed: `deletePhoto`, `updatePhoto`, `deleteVideo`, `updateVideo`,

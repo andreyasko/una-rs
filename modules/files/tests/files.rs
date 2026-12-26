@@ -6,7 +6,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, meanwhile};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::with_config(
@@ -490,4 +490,31 @@ async fn lists_are_searched_by_words(pool: PgPool) {
     assert_eq!(found(&bob.auth, "files?q=beach").await.len(), 1);
     assert!(found(&bob.auth, "files?q=hills").await.is_empty());
     assert!(found(&bob.auth, "videos?q=beach").await.is_empty());
+}
+
+/// An edit that read a photo before it was deleted writes nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_writes_nothing_in_a_photo_deleted_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let media = upload(&app, &ana, "plan.jpg", &jpeg()).await;
+    let posted = app
+        .post("/api/v1/photos", &ana.auth, json!({ "media_ids": [media] }))
+        .await;
+    posted.assert_status(StatusCode::CREATED);
+    let id = posted.body[0]["id"].as_str().unwrap();
+    let title = || async {
+        sqlx::query_scalar::<_, String>("SELECT title FROM file_items WHERE id = $1")
+            .bind(id.parse::<i64>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let before = title().await;
+    let path = format!("/api/v1/photos/{id}");
+    let edit = app.patch(&path, &ana.auth, json!({ "title": "Again" }));
+    let deleted = "UPDATE content SET state = 'deleted' WHERE id = $1";
+    let edited = meanwhile(&pool, deleted, id, edit).await;
+    edited.assert_status(StatusCode::NOT_FOUND);
+    assert_eq!(title().await, before);
 }

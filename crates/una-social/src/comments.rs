@@ -562,6 +562,9 @@ async fn edit_comment(
         // Deleted since it was read, and kept as a placeholder.
         return Err(Error::not_found("comment").into());
     }
+    // Deleted since with no placeholder. After the comment's own row, as a
+    // delete takes them.
+    una_content::hold(&mut tx, id).await?;
     crate::check_edit(
         &mut tx,
         &state,

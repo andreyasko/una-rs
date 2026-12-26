@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_core::Clock;
 use una_events::EventsSettings;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, meanwhile};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
@@ -878,4 +878,46 @@ async fn across_a_block_attendees_and_answers(pool: PgPool) {
     for auth in [Auth::None, cyd.auth.clone(), staff.auth.clone()] {
         assert_eq!(attendees(auth).await, ["ana", "bob"]);
     }
+}
+
+/// An edit decides on the event as it is when it is written: one that read
+/// it before it was deleted or hidden doesn't bring it back.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_brings_back_no_event_deleted_or_hidden_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let state = |id: String| {
+        let pool = &pool;
+        async move {
+            let of = "SELECT c.state::text, e.title FROM content c JOIN events e USING (id) WHERE c.id = $1";
+            let id: i64 = id.parse().unwrap();
+            let row: (String, String) = sqlx::query_as(of).bind(id).fetch_one(pool).await.unwrap();
+            row
+        }
+    };
+    let edit = json!({ "title": "Again", "status": "published" });
+    let mut plan = simple(&app, "Plan", 24);
+    plan["status"] = json!("draft");
+    for (change, answer, after) in [
+        (
+            "UPDATE content SET state = 'deleted' WHERE id = $1",
+            StatusCode::NOT_FOUND,
+            ("deleted", "Plan"),
+        ),
+        (
+            "UPDATE content SET state = 'hidden' WHERE id = $1",
+            StatusCode::OK,
+            ("hidden", "Again"),
+        ),
+    ] {
+        let id = create(&app, &ana, plan.clone()).await;
+        let path = format!("/api/v1/events/{id}");
+        let edited = app.patch(&path, &ana.auth, edit.clone());
+        let edited = meanwhile(&pool, change, &id, edited).await;
+        edited.assert_status(answer);
+        let (state, title) = state(id).await;
+        assert_eq!((&*state, &*title), after);
+    }
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(app.published::<una_content::ItemPublished>().await.len(), 0);
 }

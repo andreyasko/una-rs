@@ -454,6 +454,7 @@ async fn update_post(
         .ok_or(Error::not_found("post"))?;
     let edit = PostEdit::check(&state, &item, &current, &changes).await?;
     let mut tx = state.db().rw().begin().await?;
+    let now = una_content::hold(&mut tx, id).await?;
     kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -465,7 +466,8 @@ async fn update_post(
     )
     .await?;
     let editing = Editing {
-        item: &item,
+        read: &item,
+        now: &now,
         current: &current,
         changes: &changes,
         edit: &edit,
@@ -486,11 +488,14 @@ fn own_summary(current: &view::Row) -> Option<&str> {
 struct PostEdit {
     text_changed: bool,
     text: Validated,
-    shared: kind::Shared,
+    shared: Option<kind::Shared>,
     category: Option<Id>,
     cover: Option<Id>,
+    /// The state asked for, or the one the post had when the edit read it.
     state: ContentState,
-    publish_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// When it is published once it is in that state; `None` when the edit
+    /// says nothing of it.
+    publish_at: Option<Option<DateTime<Utc>>>,
 }
 
 impl PostEdit {
@@ -527,12 +532,12 @@ impl PostEdit {
         }
         let now = state.clock().now();
         let publish_at = match (changes.status, changes.publish_at) {
-            (Some(status), at) => check_schedule(status, at.or(current.publish_at), now)?,
+            (Some(status), at) => Some(check_schedule(status, at.or(current.publish_at), now)?),
             // A new time alone moves a scheduled post.
             (None, Some(at)) if item.state == ContentState::Scheduled => {
-                check_schedule(Status::Scheduled, Some(at), now)?
+                Some(check_schedule(Status::Scheduled, Some(at), now)?)
             }
-            _ => current.publish_at,
+            _ => None,
         };
         Ok(Self {
             text_changed,
@@ -546,10 +551,11 @@ impl PostEdit {
     }
 }
 
-/// An edit about to be saved: the item as stored, what was asked, and
-/// what checking made of it.
+/// An edit about to be saved: the item as the checks read it and as it is
+/// held now, what was asked, and what checking made of it.
 struct Editing<'a> {
-    item: &'a una_content::ContentMeta,
+    read: &'a una_content::ContentMeta,
+    now: &'a una_content::ContentMeta,
     current: &'a view::Row,
     changes: &'a PostChanges,
     edit: &'a PostEdit,
@@ -565,12 +571,13 @@ async fn save_edit(
     editing: Editing<'_>,
 ) -> una_core::Result<()> {
     let Editing {
-        item,
+        read,
+        now,
         current,
         changes,
         edit,
     } = editing;
-    let id = item.id;
+    let id = now.id;
     let editor = viewer.require_profile()?;
     let settings = state.settings().get::<PostsSettings>();
     una_media::change_attachments(
@@ -601,33 +608,34 @@ async fn save_edit(
     )
     .execute(&mut *tx)
     .await?;
-    sqlx::query!(
-        "UPDATE content SET publish_at = $2 WHERE id = $1",
-        id.get(),
-        edit.publish_at,
-    )
-    .execute(&mut *tx)
-    .await?;
-    una_content::set_shared(
+    kind::save_shared(
         &mut *tx,
         state,
         id,
-        edit.shared.audience,
-        &edit.shared.picks,
-        changes.comments_enabled.unwrap_or(current.comments_enabled),
+        edit.shared.as_ref(),
+        changes.comments_enabled,
     )
     .await?;
-    if edit.state != item.state {
-        una_content::set_state(&mut *tx, id, edit.state).await?;
+    let asked = changes.status.map(ContentState::from);
+    let saved = kind::save_state(&mut *tx, read, now, asked).await?;
+    // The time belongs to the state the edit asked for.
+    if let Some(publish_at) = edit.publish_at.filter(|_| saved == edit.state) {
+        sqlx::query!(
+            "UPDATE content SET publish_at = $2 WHERE id = $1",
+            id.get(),
+            publish_at,
+        )
+        .execute(&mut *tx)
+        .await?;
     }
     let mut held = false;
     if edit.text_changed {
         held = kind::check_edit(&mut *tx, state, viewer, ip.0, &SPEC, id, &document(text)).await?;
         save_revision(&mut *tx, id, revision, editor, text).await?;
-        index(&mut *tx, state, id, item.author_id, text).await?;
+        index(&mut *tx, state, id, now.author_id, text).await?;
     }
-    if item.first_published_by(edit.state, held) {
-        publish(&mut *tx, state.ids(), &ItemPublished::of(item)).await?;
+    if now.first_published_by(saved, held) {
+        publish(&mut *tx, state.ids(), &ItemPublished::of(now)).await?;
     } else {
         publish(&mut *tx, state.ids(), &PostUpdated { post_id: id }).await?;
     }

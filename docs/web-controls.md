@@ -166,7 +166,9 @@ The bar under an item, in a feed and on its page, and under a comment
   with none of one's own, the count stands alone with React's icon and opens
   who reacted. A count of none draws nothing. An open page follows the site's
   switch: what an item said of its viewer holds only while `/me` agrees
-  (`denied`, `web/src/app/session.ts`), for reactions, votes and comments.
+  (`denied`, `web/src/app/session.ts`), for reactions, votes and comments;
+  what the page holds is asked again after `/me`, so what was answered
+  while they were off comes back once they are on.
 - **On** (a reaction or a vote given): the segment takes the soft fill and the
   pill's own edge the accent, all round (the danger colour for a vote down); a
   segment inside a group has no edge of its own.

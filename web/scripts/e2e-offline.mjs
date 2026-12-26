@@ -61,7 +61,7 @@ const SIZES = `(async () => {
 })()`;
 
 export async function offlineChecks(t) {
-    const { api, check, send, signInAs, clearSession, me, counterpart, second, tag, BASE, CDP_PORT } = t;
+    const { api, check, send, signInAs, clearSession, admin, confirmed, me, counterpart, second, tag, BASE, CDP_PORT } = t;
     const s = 'offline';
     const b = await browserClient(CDP_PORT);
     const troubles = [];
@@ -338,6 +338,33 @@ export async function offlineChecks(t) {
     numbers.after_reconnect = await inbox.js(SIZES);
     await inbox.close();
     tab = home;
+
+    // ---------- A switch turned while the network was gone ----------
+    {
+        // The hint of it is sent once, to who is connected: the page asks anew when its stream opens again.
+        await confirmed(admin);
+        const were = (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'feature_switches').value;
+        const react = `!!document.querySelector('[data-ui="feed-card"] [data-ui="react"]')`;
+        const offered = await tab.until(react, 10_000);
+        await tab.js(`(window.__page = 'the same', true)`);
+        try {
+            // An open socket outlives DevTools' "no network": the server starting again ends it.
+            await setOffline(true);
+            await restartServer(null);
+            const lost = await tab.until(`${ui('live')}?.textContent !== ${JSON.stringify(t.words['web.live.live'])}`, 15_000);
+            await api('PUT', '/admin/settings/feature_switches', { ...were, reactions_enabled: false }, admin.token);
+            await sleep(500);
+            const held = await tab.js(react);
+            await setOffline(false);
+            const followed = await tab.until(`!(${react})`, 30_000);
+            check(s, 'reactions switched off while the network was gone: back online, the open page offers them no more, with no reload', offered && lost && held && followed && (await tab.js(`window.__page === 'the same'`)), { offered, lost, held, followed });
+        } finally {
+            if (offline) await setOffline(false);
+            await api('PUT', '/admin/settings/feature_switches', were, admin.token);
+        }
+        // The feed may have been read again before `/me` was: its items come again, though `/me` never said less.
+        check(s, 'and offers them again once they are on', await tab.until(react, 15_000));
+    }
 
     // ---------- Another session's page draws nothing ----------
     {

@@ -269,6 +269,35 @@ export async function transitionChecks(ctx) {
         const onward = await elsewhere(toTerms);
         const homeward = await elsewhere(() => js(`history.back()`));
         check(S, 'About → Terms, pages this app doesn’t answer, crossfades once, the page left shown until the next is known, and back', [[onward, 'forward', '/terms'], [homeward, 'back', '/about']].every(([r, way, path]) => r.path === path && r.blank === 0 && r.focus && ranOne(r.vts)?.vt === way && unique(ranOne(r.vts).old) && unique(ranOne(r.vts).new)), [onward, homeward].map((r) => ({ ...r, vts: r.vts.map((v) => ({ vt: v.vt, ready: v.ready })) })));
+        // The layout's answer held back once: the page left stays, and nothing starts before it has come.
+        const wait = 150;
+        await js(`window.__fetch = window.fetch; window.__asked = window.__came = null; window.fetch = async (what, how) => {
+            if (!String(what?.url ?? what).includes('/layout/resolve')) return window.__fetch(what, how);
+            window.__asked = performance.now();
+            const answer = await window.__fetch(what, how);
+            await new Promise((r) => setTimeout(r, Math.max(0, ${wait} - (performance.now() - window.__asked))));
+            window.__came = Math.round(performance.now());
+            window.fetch = window.__fetch;
+            return answer;
+        }`);
+        const later = await elsewhere(toTerms);
+        const heldBack = await js(`({ waited: Math.round(window.__came - window.__asked), came: window.__came })`);
+        const started = later.vts.map((v) => ({ vt: v.vt, ready: v.ready, after: v.at - heldBack.came }));
+        check(S, 'About → Terms with the answer held back: no transition before it, one with it, the page left shown until then', later.path === '/terms' && later.blank === 0 && heldBack.waited >= wait - 1 && ranOne(later.vts)?.vt === 'forward' && started[0].after >= 0, { ...heldBack, started, blank: later.blank });
+        await elsewhere(() => js(`history.back()`));
+
+        // The answer came in time, and the browser is slow to take the pictures: the time limit passes under them.
+        await js(`document.startViewTransition = function (arg) { const update = typeof arg === 'function' ? arg : arg.update; const slow = async () => { await new Promise((r) => setTimeout(r, ${READY_MS + 100})); await update(); }; delete document.startViewTransition; return document.startViewTransition(typeof arg === 'function' ? slow : { ...arg, update: slow }); }`);
+        const slowly = await elsewhere(toTerms);
+        check(S, 'and an answer that has come isn’t preceded by a blank page, however long its transition takes to start', slowly.path === '/terms' && slowly.blank === 0 && ranOne(slowly.vts)?.vt === 'forward', { blank: slowly.blank, vts: slowly.vts.map((v) => ({ vt: v.vt, ready: v.ready, took: v.readyAt - v.at })) });
+        await elsewhere(() => js(`history.back()`));
+
+        // From a page this app does answer, and back to it.
+        await ready('/people', `[data-ui="people-list"] a`);
+        const from = await elsewhere(() => js(`(() => { const a = document.createElement('a'); a.href = '/about'; document.querySelector('main').append(a); a.click(); a.remove(); })()`));
+        check(S, 'People → About, a page this app doesn’t answer, crossfades once, People shown until the answer', from.path === '/about' && from.blank === 0 && from.focus && ranOne(from.vts)?.vt === 'forward' && unique(ranOne(from.vts).old) && unique(ranOne(from.vts).new), { ...from, vts: from.vts.map((v) => ({ vt: v.vt, ready: v.ready })) });
+
+        await ready('/about', `[data-ui="not-here-yet"]`);
         await media({ reduce: true });
         const plainly = await elsewhere(toTerms);
         check(S, 'and with reduced motion without one', plainly.path === '/terms' && plainly.vts.length === 0, plainly);

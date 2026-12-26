@@ -389,6 +389,9 @@ export function rememberPage(path: string, page: ResolvedPage): void {
     while (pages.size > MAX_PAGES) pages.delete(pages.keys().next().value as string);
 }
 
+/** Nothing was at `path` when it was asked for: a copy kept of what was there isn't it any more. */
+export const forgetPage = (path: string): void => void pages.delete(path);
+
 /** The viewer may no longer see what the page is about (its view's tombstone): it says so, and isn't kept here. */
 export function subjectGone(id: string): void {
     for (const [path, page] of [...pages]) if (subjectOf(page) === id) pages.delete(path);

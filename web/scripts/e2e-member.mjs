@@ -156,12 +156,59 @@ export async function memberApp(ctx) {
         await follow('/no-such-page');
         await until(`${ui('member-failed')} || location.pathname === '/no-such-page' && !document.querySelector('main [aria-busy="true"]')`, 4000);
         await sleep(400);
-        const failed = { text: await text('main [data-ui="member-failed"] [role="alert"]'), here: await js(`!!${ui('not-here-yet')}`) };
+        const failing = async () => ({ text: await text('main [data-ui="member-failed"] [role="alert"]'), here: await js(`!!${ui('not-here-yet')}`), h: await text('main h1'), title: await js(`document.title.split(' · ')[0]`), focus: await js(`document.activeElement === document.querySelector('main h1')`) });
+        const failed = await failing();
         check(G, 'an address that can’t be asked about says why, not that its page is still to come', failed.text === words['web.problem.network'] && !failed.here, failed);
+        check(G, 'and names itself: its heading and the tab say so, and focus is on the heading', failed.h === words['web.page.failed.title'] && failed.title === failed.h && failed.focus, failed);
+        // Try again on it while it is being left for another address, whose answer is on its way.
+        await js(`window.fetch = (what, how) => { const url = String(what?.url ?? what); if (!url.includes('/layout/resolve')) return window.__fetch(what, how); return url.includes('terms') ? new Promise((r) => setTimeout(r, 200)).then(() => window.__fetch(what, how)) : Promise.reject(new TypeError('no network')); }`);
+        const pressed = await js(`${following('/terms')}, (() => { const b = document.querySelector('main [data-ui="member-failed"] button'); b?.click(); return !!b; })()`);
+        await until(ui('not-here-yet'), 3000);
+        await sleep(400);
+        const went = await drawn();
+        check(G, 'Try again on a page being left asks for nothing: the one gone to is drawn', pressed && went.at === '/terms' && went.h === words['web.not_here.title'], { pressed, ...went, main: await text('main h1') });
+        await follow('/no-such-page');
+        await until(ui('member-failed'), 4000);
         await js(`window.fetch = window.__fetch`);
         if (failed.text) await clickOn('main [data-ui="member-failed"] button');
         await until(ui('not-found'), 5000);
         check(G, 'and Try again asks again', (await text('main h1')) === words['web.not_found.title'], await text('main h1'));
+
+        // Beside what the address names, a block an admin set to something that isn't there (`from_path`), first in the page.
+        const besides = async (kind, path, sel) => {
+            await go('/about');
+            await until(ui('not-here-yet'));
+            await js(`window.__fetch = window.fetch; window.fetch = async (what, how) => {
+                const answer = await window.__fetch(what, how);
+                if (!String(what?.url ?? what).includes('/layout/resolve')) return answer;
+                const page = await answer.json();
+                const like = page.cells.flatMap((c) => c.blocks).find((b) => b.from_path);
+                page.cells.unshift({ name: 'side', blocks: [{ ...like, id: '1', kind: '${kind}', from_path: false, data: null, error: { status: 404, code: 'not_found' } }] });
+                window.__beside = true;
+                return new Response(JSON.stringify(page), { status: 200, headers: { 'content-type': 'application/json' } });
+            }`);
+            await follow(path);
+            await until(`document.querySelector('main :is([data-ui="not-found"], [data-ui="item-gone"], ${sel})')`, 5000);
+            return js(`({ beside: !!window.__beside, at: location.pathname, there: !!document.querySelector('main ${sel}'), h: document.querySelector('main h1')?.textContent ?? null })`);
+        };
+        const person = await besides('groups.view', `/people/${authorProfile}`, '[data-ui="profile-header"]');
+        const item = await besides('events.view', `/videos/${elsewhere.id}`, '[data-ui="item-view"]');
+        check(G, 'a person and an item that are there are shown, whatever an admin put beside them that isn’t', [person, item].every((p) => p.beside && p.there) && person.h?.includes(author.name), { person, item });
+
+        // What wasn't there when it was opened, and is by the time the reader comes back to it.
+        const soon = await api('POST', '/posts', { title: 'Published while the reader was away', body_html: '<p>Now.</p>', status: 'draft' }, author.token);
+        await go(`/posts/${soon.id}`);
+        await until(ui('not-found'));
+        await follow('/about');
+        await until(ui('not-here-yet'));
+        await api('PATCH', `/posts/${soon.id}`, { status: 'published' }, author.token);
+        await js(`window.__not = 0; window.__see = new MutationObserver(() => { if (document.querySelector('main :is([data-ui="not-found"], [data-ui="item-gone"])')) window.__not++; }); window.__see.observe(document.querySelector('main'), { childList: true, subtree: true })`);
+        await follow(`/posts/${soon.id}`);
+        const came = await until(ui('item-view'), 5000);
+        const not = await js(`window.__see.disconnect(), window.__not`);
+        check(G, 'a page that had nothing there is asked for again, not drawn as not found first', came && not === 0, { came, not, h: await text('main h1') });
+        // Not among what the feeds below count.
+        await api('DELETE', `/posts/${soon.id}`, undefined, author.token);
         await go('/');
         await until(`${ui('feed')}`);
         await js(`window.__kept = true`);

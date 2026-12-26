@@ -51,15 +51,17 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
   none of those is ever redirected. A guest, and a browser with a cookie
   that is no longer a session, get their page as before.
 - **The app.** A member's pages are `web/src/member/page.tsx`. On a path
-  outside the list it shows `elsewhere.tsx`: with `neo_url`,
-  `location.replace` to the same address there (path, query and fragment);
-  without, a page that says "Not here yet", when the site has a page there,
-  and "Page not found" when it has none or what it is about isn't there (the
-  shell came with the page, or the layout is asked). When the layout can't be
-  asked it says why, with Try again. The page being left stays until the
-  answer has come ([web-transitions.md](web-transitions.md), "Ready to draw"),
-  and only the last address's answer is drawn. This is for addresses reached inside the app; a first
-  load is the server's redirect, or its `404`
+  outside the list, with `neo_url`, it shows `elsewhere.tsx`:
+  `location.replace` to the same address there (path, query and fragment).
+  Without, the page is asked for as any other is (the shell came with it, or
+  the layout is asked) and none of it drawn: it says "Not here yet" when the
+  site has a page there, and "Page not found" when it has none or what it is
+  about isn't there. Whatever page is being left, one the app answers or not,
+  stays until the answer has come, or 300 ms
+  ([web-transitions.md](web-transitions.md), "Ready to draw"), and only the
+  last address's answer is drawn. A page that can't be asked for says why
+  under a heading of its own, with Try again. This is for addresses reached
+  inside the app; a first load is the server's redirect, or its `404`
   ([web-public.md](web-public.md), "Addresses with no page").
 - **No open redirect.** `neo_url` is the operator's: it must be an `http` or
   `https` address with a host and at most a path (no sign-in, query or

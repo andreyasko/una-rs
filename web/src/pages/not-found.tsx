@@ -4,7 +4,7 @@ import { t } from '../app/i18n';
 import { loadMe } from '../app/session';
 import { useTitle } from '../frame/title';
 
-export function NotFound(props: { mark?: string; title?: string; text?: string; ui?: string; children?: JSX.Element }): JSX.Element {
+export function NotFound(props: { mark?: string; title?: string; text?: string; ui?: string; alert?: boolean; children?: JSX.Element }): JSX.Element {
     const title = () => props.title ?? t('web.not_found.title');
     useTitle(title);
     return (
@@ -13,7 +13,9 @@ export function NotFound(props: { mark?: string; title?: string; text?: string; 
                 {props.mark ?? '404'}
             </p>
             <h1>{title()}</h1>
-            <p class="muted">{props.text ?? t('web.not_found.text')}</p>
+            <p class="muted" role={props.alert ? 'alert' : undefined}>
+                {props.text ?? t('web.not_found.text')}
+            </p>
             <div class="actions center">
                 {props.children ?? (
                     <a class="button" href="/">

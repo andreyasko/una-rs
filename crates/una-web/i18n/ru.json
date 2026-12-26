@@ -330,6 +330,7 @@
     "web.reactors.more": "Показать ещё",
     "web.reactors.open": "{count, plural, one {# реакция} few {# реакции} many {# реакций} other {# реакции}} — посмотреть, кто отреагировал",
     "web.reactors.title": "Реакции",
+    "web.page.failed.title": "Не удалось открыть страницу",
     "web.problem.field": "Это значение нельзя использовать ({code}).",
     "web.problem.network": "Не удалось связаться с сайтом. Проверьте подключение и повторите.",
     "web.problem.unknown": "Что-то пошло не так ({code}).",

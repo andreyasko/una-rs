@@ -1,4 +1,4 @@
-/** Why a member's page couldn't be asked for, with a way to ask again (member/page.tsx, member/elsewhere.tsx). */
+/** Why a member's page couldn't be asked for, with a way to ask again (member/page.tsx). */
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Problem } from '../app/api';
@@ -29,16 +29,11 @@ export function Failure(props: { error: unknown; retry: () => void }): JSX.Eleme
     if (unknown() && fromServer()) return <Wait class="page narrow" />;
     return (
         <Show when={!unknown()} fallback={<NotFound />}>
-            <div class="page narrow" data-ui="member-failed">
-                <p class="form-error" role="alert">
-                    {problemText(props.error)}
-                </p>
-                <div class="actions start">
-                    <button type="button" class="button primary" onClick={props.retry}>
-                        {t('web.retry')}
-                    </button>
-                </div>
-            </div>
+            <NotFound mark="…" ui="member-failed" alert title={t('web.page.failed.title')} text={problemText(props.error)}>
+                <button type="button" class="button primary" onClick={props.retry}>
+                    {t('web.retry')}
+                </button>
+            </NotFound>
         </Show>
     );
 }

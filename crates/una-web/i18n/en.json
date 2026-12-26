@@ -330,6 +330,7 @@
     "web.reactors.more": "Show more",
     "web.reactors.open": "{count, plural, one {# reaction} other {# reactions}}: see who reacted",
     "web.reactors.title": "Reactions",
+    "web.page.failed.title": "Couldn't open this page",
     "web.problem.field": "This value can't be used ({code}).",
     "web.problem.network": "Couldn't reach the site. Check your connection and try again.",
     "web.problem.unknown": "Something went wrong ({code}).",

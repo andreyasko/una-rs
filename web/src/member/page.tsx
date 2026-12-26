@@ -28,15 +28,15 @@
  *
  * A lazy chunk: guests never load it, nor the first load.
  */
-import { createEffect, createMemo, createSignal, flush, For, lazy, Loading, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, flush, For, lazy, Loading, onCleanup, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type Me, type ResolvedPage, type Schemas } from '../app/api';
 import { pause } from '../app/boot';
 import { resolveAt } from '../app/page-at';
 import { pageWidth } from '../app/page-width';
 import { patient } from '../app/chunks';
-import { firstView, gate, takePage } from '../app/embedded';
-import { answers } from '../app/gate';
+import { firstView, gate, rendered, takePage } from '../app/embedded';
+import { answers, elsewhere } from '../app/gate';
 import { offline, whenBack } from '../app/kept';
 import { viaWorker } from '../app/realtime';
 import { drawable, holdView, keepView, noNetwork, readView, viewNow, type Kept } from '../app/views';
@@ -47,7 +47,7 @@ import { loadDiscussionControls } from '../blocks/discussion_list';
 import { forgetLists } from '../lists/kept';
 import { loadRowMenu } from '../lists/row-menu';
 import { Form, forEveryone } from '../blocks/form';
-import { nobodyThere } from '../blocks/refused';
+import { about as blockAbout, nobodyThere } from '../blocks/refused';
 import { BLOCKS } from '../blocks/registry';
 import type { BlockProps } from '../blocks/parts';
 import { showsSomething } from '../blocks/shows';
@@ -66,11 +66,11 @@ import { focusOn, useTitle } from '../frame/title';
 import { MemberHome } from '../pages/member-home';
 import { Dashboard } from './dashboard';
 import { NotFound } from '../pages/not-found';
-import { Elsewhere } from './elsewhere';
+import { Elsewhere, NotHereYet } from './elsewhere';
 import { Failure, whyNot } from './failure';
 import { LiveFeed } from './feed';
 import { eventSubject, ItemView, itemTitle } from './item';
-import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, type Activity, type Shown } from './model';
+import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, ownScreen, type Activity, type Shown } from './model';
 import { askPage, dropAhead, takeAhead } from './ahead';
 import { arrive, drawsLater, landed, READY_MS, refocus, settled } from './morph';
 import { restore, stay } from './scroll';
@@ -81,7 +81,7 @@ import { hostedList, withCategory, type ViewsBlock } from '../lists/views';
 
 /** A block as its views read it (lists/views.tsx). */
 const asViews = (b: Block): ViewsBlock => ({ kind: b.kind, endpoint: b.endpoint, address: b.address, preset: b.preset, views: b.section_views, searchable: b.searchable, data: b.data });
-import { activity, activityOfItem, claim, drawing, dropped, itemGone, itemKnown, keep, keepPage, pageAt, pageLike, pin, refreshed, rememberPage, subjectGone, tabPages } from './store';
+import { activity, activityOfItem, claim, drawing, dropped, itemGone, itemKnown, keep, forgetPage, keepPage, pageAt, pageLike, pin, refreshed, rememberPage, subjectGone, tabPages } from './store';
 import { pageIs, shape, storedAt, subjectOf } from './views-model';
 import './member.css';
 import { Wait } from '../ui/wait';
@@ -104,6 +104,18 @@ dropped.add(dropAhead).add(forgetLists);
 const ROW_MENUS = new Set(['posts.list', 'photos.list', 'videos.list', 'files.list', 'albums.list', 'events.list']);
 
 /**
+ * Whether this app doesn't answer the page at `at`, a path with or without its query, for members yet (the gate,
+ * docs/web-member.md): what the layout has there is asked for as any page is, and nothing of it drawn but that it isn't
+ * here yet, or that there is none.
+ */
+const outside = (at: string): boolean => {
+    const g = gate();
+    return !!g && !answers(g.member_routes, at.split('?')[0]!);
+};
+/** What a page una-rs rendered for guests at such an address says to a member: that there is one. */
+const THERE = { uri: '', params: {}, cells: [] } as unknown as ResolvedPage;
+
+/**
  * The layout page an address is shown by: a profile's section (`/people/12/about`) and a group's
  * (`/groups/7/members`), a tab added to either (`/people/12/tabs/3`) and an event's parts (`/events/9/attendees`) are
  * their page's, which stays as it is between its sections, header and all (docs/web-member-groups.md, "One page per
@@ -111,6 +123,7 @@ const ROW_MENUS = new Set(['posts.list', 'photos.list', 'videos.list', 'files.li
  */
 const pageFor = (at: string): string => {
     const [path, query] = at.split('?');
+    if (outside(path!)) return path!;
     return groupSectionAt(path!)?.page ?? sectionAt(path!, '')?.page ?? tabAt(path!)?.page ?? eventAt(path!)?.page ?? resolveAt(path!, query ?? '');
 };
 
@@ -198,6 +211,7 @@ const primed = new Map<string, Schemas['Connections']>();
  * chunk that is slow to come is asked for again meanwhile).
  */
 function prepare(page: ResolvedPage, at: string): Promise<unknown> {
+    if (outside(at)) return Promise.resolve();
     const wait: Promise<unknown>[] = [loadRenderer()];
     if (tabAt(at)) wait.push(AddedList.preload(), loadDiscussionControls().catch(() => {}), loadRowMenu().catch(() => {}));
     for (const cell of page.cells) {
@@ -251,22 +265,21 @@ let ahead: { page: ResolvedPage; done: Promise<unknown> } | undefined;
 firstView.ready = (page, at) => (ahead = { page, done: prepare(page, at) }).done;
 
 type ResolvedBlock = Schemas['ResolvedBlock'];
-type Block = { kind: string; title: string; title_key?: string | null; endpoint?: string | null; target?: string | null; address?: string[]; preset?: Record<string, unknown>; searchable?: boolean; section_views?: { path: string; params: Record<string, unknown> }[]; design?: Schemas['BlockDesign'] | null; data?: unknown; error?: { status?: number; code?: string } | null };
+type Block = { kind: string; title: string; from_path?: boolean; title_key?: string | null; endpoint?: string | null; target?: string | null; address?: string[]; preset?: Record<string, unknown>; searchable?: boolean; section_views?: { path: string; params: Record<string, unknown> }[]; design?: Schemas['BlockDesign'] | null; data?: unknown; error?: { status?: number; code?: string } | null };
 
 export function MemberPage(props: { me: Me }): JSX.Element {
     const location = useLocation();
-    const here = () => {
-        const g = gate();
-        return !g || answers(g.member_routes, location.pathname);
-    };
+    const here = () => !outside(location.pathname);
+    // Another client answers it (`neo_url`): the member goes there. Without one, `Answered` says what is there.
+    const away = () => !here() && elsewhere(gate()?.neo_url ?? '', location) !== null;
     // A group's sections, its invite link and a new group are the app's own pages, not the layout's; so is the messenger.
-    const screen = createMemo(() => screenAt(location.pathname));
-    const messages = createMemo(() => messagesAt(location.pathname, location.search));
-    const search = createMemo(() => searchAt(location.pathname) !== null);
-    const payment = createMemo(() => paymentsAt(location.pathname, location.search), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
-    const setting = createMemo(() => settingsAt(location.pathname, location.search), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+    const screen = createMemo(() => (here() ? screenAt(location.pathname) : null));
+    const messages = createMemo(() => (here() ? messagesAt(location.pathname, location.search) : null));
+    const search = createMemo(() => here() && searchAt(location.pathname) !== null);
+    const payment = createMemo(() => (here() ? paymentsAt(location.pathname, location.search) : null), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+    const setting = createMemo(() => (here() ? settingsAt(location.pathname, location.search) : null), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
     return (
-        <Show when={here()} fallback={<Elsewhere neoUrl={gate()?.neo_url ?? ''} />}>
+        <Show when={!away()} fallback={<Elsewhere neoUrl={gate()?.neo_url ?? ''} />}>
             <Show
                 when={!setting()}
                 fallback={
@@ -327,6 +340,7 @@ const sameSection = (page: ResolvedPage | undefined, at: string): boolean => {
     const path = at.split('?')[0]!;
     return (
         !!page &&
+        !outside(path) &&
         (trimmed(page.uri) === trimmed(path) ||
             (page.header?.tabs ?? []).some((tab) => tab.target.type === 'route' && trimmed(tab.target.path) === trimmed(path)))
     );
@@ -334,6 +348,7 @@ const sameSection = (page: ResolvedPage | undefined, at: string): boolean => {
 /** Whether the layout answers `at`, rather than one of the app's own screens. */
 const ours = (at: string): boolean => {
     const p = at.split('?')[0]!;
+    if (outside(p)) return !ownScreen(p);
     return !screenAt(p) && !messagesAt(p) && !searchAt(p) && !settingsAt(p) && !paymentsAt(p);
 };
 /** The entry whose `#fragment` was gone to: once for each, not when its page is drawn anew. */
@@ -369,6 +384,7 @@ function Answered(props: { me: Me }): JSX.Element {
      */
     const start = (at: string): State => {
         const path = pageFor(at);
+        if (outside(path)) return { path, page: takePage(at, true) ?? takePage(path, true) ?? (rendered(path) ? THERE : undefined) };
         // The server's copy for a section's address is the entity's page only when it says which section, or which
         // added tab, it was resolved for: a group's settings have a layout page of their own (`/groups/{id}/edit`), not the group's.
         const shell = takePage(at, true);
@@ -380,13 +396,15 @@ function Answered(props: { me: Me }): JSX.Element {
             if (tab && added.list?.data != null) tabPages.set(tab.endpoint, added.list.data);
             added.shown = added.list = null;
         }
-        if (came) keepPage(path, came);
+        if (came) hold(path, came);
         const page = came ?? pageAt(path);
         return { path, page, held: !came && !!page && !arrival.back, back: !came && !!page && arrival.back };
     };
     const [state, setState] = createSignal<State>({ path: pageFor(location.pathname + location.search) });
     /** The page on its way, or shown when none is: a press on it again asks for nothing, one on the page shown drops it. */
     let going = state().path;
+    /** The turn whose page, or whose failure, is ready to be drawn: what it is drawn over isn't taken away any more. */
+    let comes = 0;
     const address = () => location.pathname + location.search;
     /** Whether the page the address names isn't drawn yet: the one shown is being left. */
     const leaving = createMemo(() => ours(address()) && !!state().page && pageFor(address()) !== state().path);
@@ -434,6 +452,7 @@ function Answered(props: { me: Me }): JSX.Element {
         // Drawn in a navigation's view transition when it comes in time (morph.ts, docs/web-transitions.md).
         const prepared = ahead?.page === next.page ? ahead.done : prepare(next.page, location.pathname);
         ahead = undefined;
+        void prepared.then(() => void (comes = mine));
         arrive(prepared, () => {
             if (mine !== turn) return done?.();
             // Begun to be edited while this was on its way: drawn once that is over.
@@ -450,6 +469,8 @@ function Answered(props: { me: Me }): JSX.Element {
             // mounted so the page header, categories sidebar, and sort controls stay motionless while rows update.
             const stays =
                 cur.page &&
+                !outside(cur.path) &&
+                !outside(next.path) &&
                 // The same page searched for other words, in no section: its field is being typed in.
                 ((cur.path.split('?')[0] === next.path.split('?')[0] && searched(cur.page)) ||
                     (!!cur.page.header?.section && cur.page.header.section === next.page!.header?.section));
@@ -477,7 +498,7 @@ function Answered(props: { me: Me }): JSX.Element {
         askPage(held.path).then(
             (page) => {
                 if (mine !== turn) return;
-                keepPage(held.path, page);
+                hold(held.path, page);
                 anew(held, page, mine);
             },
             () => {},
@@ -521,7 +542,7 @@ function Answered(props: { me: Me }): JSX.Element {
             askPage(next.path).then(
                 (page) => {
                     if (mine !== turn) return;
-                    keepPage(next.path, page);
+                    hold(next.path, page);
                     if (editor()) behind = { path: next.path, page };
                     else draw({ path: next.path, page }, mine, after);
                 },
@@ -556,7 +577,7 @@ function Answered(props: { me: Me }): JSX.Element {
         const shown = state();
         const page = await askPage(shown.path);
         if (state().path !== shown.path) return;
-        keepPage(shown.path, page);
+        hold(shown.path, page);
         await new Promise<void>((done) => anew(shown, page, turn, done));
         flush();
     };
@@ -573,9 +594,17 @@ function Answered(props: { me: Me }): JSX.Element {
         rememberPage(shown.path, now.data);
         anew(shown, now.data, turn);
     };
-    const refused = (path: string, error: unknown) => {
-        setState({ path, error: whyNot(error) });
-        landed();
+    /** The page at `path` couldn't be asked for: drawn over the one being left as its answer would be. */
+    const refused = (path: string, error: unknown, mine: number, then?: () => void) => {
+        if (mine !== turn) return;
+        comes = mine;
+        arrive(Promise.resolve(), () => {
+            if (mine !== turn) return;
+            setState({ path, error: whyNot(error) });
+            flush();
+            landed();
+            then?.();
+        });
     };
     /** Asks for the page at `path` again, where it is the page shown: another profile's, a retry, a write that changed it. */
     const ask = (path: string, then?: () => void, inPlace = false) => {
@@ -585,12 +614,12 @@ function Answered(props: { me: Me }): JSX.Element {
         askPage(path).then(
             (page) => {
                 if (mine !== turn) return;
-                keepPage(path, page);
+                hold(path, page);
                 // An editor opened while it was on its way stays open.
                 if (inPlace && editor()) return anew(state(), page, mine, then);
                 draw({ path, page }, mine, then);
             },
-            (error: unknown) => mine === turn && refused(path, error),
+            (error: unknown) => refused(path, error, mine, inPlace ? undefined : toHeading),
         );
     };
     /**
@@ -611,16 +640,16 @@ function Answered(props: { me: Me }): JSX.Element {
                 async (page) => {
                     if (mine !== turn) return;
                     answered = true;
-                    keepPage(path, page);
+                    hold(path, page);
                     if (stored) return anew(await stored, page, mine);
                     await after;
                     draw({ path, page }, mine, landing);
                 },
-                (error: unknown) => mine === turn && !stored && refused(path, error),
+                (error: unknown) => !stored && refused(path, error, mine),
             );
         };
         const id = storedAt(path);
-        if (!id || !viaWorker() || !drawable()) return network();
+        if (!id || !viaWorker() || !drawable() || outside(path)) return network();
         const alone = noNetwork() ? OFFLINE_READ_MS : STORE_ALONE_MS;
         const timer = setTimeout(network, alone);
         void readView<ResolvedPage>('page', id, noNetwork() ? OFFLINE_READ_MS : STORE_READ_MS).then(async (kept) => {
@@ -658,11 +687,11 @@ function Answered(props: { me: Me }): JSX.Element {
         }
         // Any other page: the one being left stays until its answer has come, for as long as a page drawn late has its
         // transition, and then its room (`Pending`). Another list of the same section stays longer: its tabs are there.
-        if (!state().page) setState(next);
+        if (!state().page && state().error === undefined) setState(next);
         else if (!sameSection(state().page, at)) {
             const mine = turn + 1;
             setTimeout(() => {
-                if (mine !== turn || state().path === next.path) return;
+                if (mine !== turn || comes === mine || state().path === next.path) return;
                 setState(next);
                 landed();
             }, READY_MS);
@@ -700,30 +729,30 @@ function Answered(props: { me: Me }): JSX.Element {
         () => props.me.active_profile_id,
         (now) => {
             if (!claim(now)) return;
-            ask(pageFor(location.pathname + location.search), () => {
-                flush();
-                const heading = document.querySelector<HTMLElement>('main [data-switch-focus]') ?? document.querySelector<HTMLElement>('main h1');
-                if (document.activeElement !== document.body || !heading) return;
-                heading.tabIndex = -1;
-                heading.focus({ preventScroll: true });
-            });
+            ask(pageFor(location.pathname + location.search), toHeading);
         },
     );
     return (
         <Show
             when={state().error === undefined}
             fallback={
-                <Failure
-                    error={state().error}
-                    retry={() => {
-                        setState({ path: state().path });
-                        ask(state().path);
-                    }}
-                />
+                <Show when={state().error !== undefined && state()} keyed>
+                    {(failed) => (
+                        <Failure
+                            error={failed.error}
+                            retry={() => {
+                                // It is being left: what is asked for by now is the page that comes.
+                                if (going !== failed.path) return;
+                                setState({ path: failed.path });
+                                ask(failed.path, toHeading);
+                            }}
+                        />
+                    )}
+                </Show>
             }
         >
             <Show when={state().page} keyed fallback={<Show when={state().path} keyed>{(path) => <Pending path={path} />}</Show>}>
-                {(page) => <View page={page} at={at} busy={leaving()} latest={latest} follow={followed} reread={reread} me={props.me} refresh={(then) =>
+                {(page) => untrack(() => outside(state().path)) ? <Unanswered page={page} /> : <View page={page} at={at} busy={leaving()} latest={latest} follow={followed} reread={reread} me={props.me} refresh={(then) =>
                             // The page is being left: the one coming is as the write left it.
                             leaving() ? then?.() : ask(state().path, () => {
                                 // The page asked for again is drawn before `then` looks for what is on it.
@@ -736,12 +765,15 @@ function Answered(props: { me: Me }): JSX.Element {
     );
 }
 
+/** What a page this app doesn't answer says: that it isn't here yet, or that nothing is there. */
+const Unanswered = (props: { page: ResolvedPage }): JSX.Element => (untrack(() => nobodyThere(props.page)) ? <NotFound /> : <NotHereYet />);
+
 /**
  * The copy a feed holds of the item at `path`, to draw until its page comes. Not an event's: a card has neither its
  * cover nor its day, so its page's header would grow by them under the reader. The page left stays until it comes.
  */
 const copyAt = (path: string): Activity | undefined => {
-    const item = itemAt(path);
+    const item = outside(path) ? null : itemAt(path);
     return item && item.kind !== 'event' ? activityOfItem(item.id) : undefined;
 };
 
@@ -749,7 +781,7 @@ const copyAt = (path: string): Activity | undefined => {
  * While the page is asked for: an item's with what a feed held of it, or with its room; any other page's room.
  */
 function Pending(props: { path: string }): JSX.Element {
-    const item = () => itemAt(props.path);
+    const item = () => (outside(props.path) ? null : itemAt(props.path));
     const held = () => copyAt(props.path);
     // As the page itself will be: its header with the way back, its columns and its width, so nothing moves when it
     // comes. From the last page of its kind this tab showed, else as una-rs lays out that kind unless a site changed it.
@@ -777,14 +809,37 @@ function Pending(props: { path: string }): JSX.Element {
 const blocksOf = (page: ResolvedPage, side: boolean): Block[] =>
     page.cells.filter((c) => /^(side|left|right)/.test(c.name) === side).flatMap((c) => c.blocks as ResolvedBlock[] as Block[]);
 
-/** The item an item page is about: its first item block, as it answered or as it failed. */
+/**
+ * The item an item page is about, as it answered or as it failed: the one the address names (blocks/refused.ts), none
+ * where the address names something else. On a page about nothing, the first an admin put there that answered; a copy
+ * kept from before una-rs said which is which (`from_path`) goes by its first.
+ */
 function subject(page: ResolvedPage): { block: Block; shown: Shown | null } | null {
-    for (const cell of page.cells) {
-        for (const b of cell.blocks as Block[]) {
-            if (b.kind in ITEM_BLOCKS) return { block: b, shown: b.error || b.data == null ? null : fromBlock(b.kind, b.data) };
-        }
-    }
-    return null;
+    const items = (page.cells.flatMap((c) => c.blocks) as ResolvedBlock[] as Block[]).filter((b) => b.kind in ITEM_BLOCKS);
+    const theirs = blockAbout(page) as Block | undefined;
+    const block = theirs ? items.find((b) => b === theirs) : items.find((b) => b.from_path !== false || (!b.error && b.data != null));
+    return block ? { block, shown: block.error || block.data == null ? null : fromBlock(block.kind, block.data) } : null;
+}
+
+/** Whether the page is a form alone (`/photos/{id}/edit`) that una-rs refused: what it edits isn't there. */
+const noForm = (page: ResolvedPage): boolean => {
+    const main = blocksOf(page, false);
+    return !main.some(showsSomething) && main.some((b) => b.kind === 'layout.form' && b.error?.status === 404);
+};
+
+/**
+ * Keeps the page at `path` for the next time it is opened. Not one with nothing there, which may be there by then (an
+ * item published, a group opened), and which would first be drawn as not found; nor one this app doesn't answer.
+ */
+const hold = (path: string, page: ResolvedPage): void => (outside(path) || nobodyThere(page) || noForm(page) ? forgetPage(path) : keepPage(path, page));
+
+/** Focus goes to what the page drawn marks for it, else to its heading, when what had it is gone. */
+function toHeading(): void {
+    flush();
+    const heading = document.querySelector<HTMLElement>('main [data-switch-focus]') ?? document.querySelector<HTMLElement>('main h1');
+    if (document.activeElement !== document.body || !heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
 }
 
 /** Whether the page's main column lists items with pages of their own. */
@@ -842,11 +897,10 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
         const block = newest(about.block);
         return (block !== about.block && !block.error && block.data != null && fromBlock(block.kind, block.data)) || about.shown;
     });
-    // A page that is a form alone (`/photos/{id}/edit`) is about what the form edits: una-rs refused it, so that isn't there.
-    const noForm = !about && !blocksOf(props.page, false).some(showsSomething) && blocksOf(props.page, false).some((b) => b.kind === 'layout.form' && b.error?.status === 404);
+    const formless = !about && noForm(props.page);
     // Nor is a person, an organization or a group whose block answered `404`: an item is `about`, and says so below.
     const nobody = !about && nobodyThere(props.page);
-    const missing = () => noForm || nobody || (!!about && (!shown() || itemGone(id))) || (!!held && !about && itemGone(held));
+    const missing = () => formless || nobody || (!!about && about.block.from_path !== false && (!shown() || itemGone(id))) || (!!held && !about && itemGone(held));
     const currentPage = () => props.latest() ?? props.page;
     const named = () => {
         const p = currentPage();

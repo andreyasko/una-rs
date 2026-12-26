@@ -73,9 +73,9 @@ test('every address the app draws without the layout is in the list una-rs answe
         settingsAt: [settingsAt, ['/confirm', '/settings', NEW_PROFILE, ...SECTIONS.map((s) => s.path)]],
     };
     const page = src('../src/member/page.tsx');
-    // What MemberPage asks before it asks the layout, one memo each.
+    // What MemberPage asks before it asks the layout, one memo each, where the gate answers the page (`here`).
     const own = page.slice(page.indexOf('export function MemberPage'));
-    const asked = [...own.slice(0, own.indexOf('return (')).matchAll(/createMemo\(\(\) => (\w+At)\(/g)].map((m) => m[1]);
+    const asked = [...own.slice(0, own.indexOf('return (')).matchAll(/createMemo\(\(\) => \(?here\(\) (?:\?|&&) (\w+At)\(/g)].map((m) => m[1]);
     assert.deepEqual(asked.sort(), Object.keys(screens).sort(), "MemberPage's screens, each with its addresses here and in MEMBER_ROUTES");
     for (const [name, [at, paths]] of Object.entries(screens)) {
         for (const path of paths) {
@@ -88,7 +88,7 @@ test('every address the app draws without the layout is in the list una-rs answe
     }
 });
 
-// A move to one is no page the member app draws, so it has nothing to wait for (member/elsewhere.tsx).
+// A move to one is no page the member app draws, so it has nothing to wait for (member/page.tsx, `ours`).
 test('every screen main.tsx routes by itself is known as one, and no other address', () => {
     const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8');
     const own = [...main.matchAll(/\{ path: '([^']+)', component/g)].map((m) => m[1]).filter((p) => p !== '*path');

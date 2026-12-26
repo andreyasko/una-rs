@@ -42,7 +42,8 @@ pub enum Error {
 
 /// A helper that answers `anyhow::Result` (recording an event, queueing an
 /// email) must not turn "try again in a moment" into a fault of the
-/// server's: that one kind is found again under whatever context it got.
+/// server's, nor a text the database can't hold: those are found again under
+/// whatever context they got.
 impl From<anyhow::Error> for Error {
     fn from(e: anyhow::Error) -> Self {
         for cause in e.chain() {
@@ -52,8 +53,8 @@ impl From<anyhow::Error> for Error {
             if let Some(no_id) = cause.downcast_ref::<crate::id::NoId>() {
                 return (*no_id).into();
             }
-            if let Some(sqlx::Error::PoolTimedOut) = cause.downcast_ref::<sqlx::Error>() {
-                return Self::overloaded();
+            if let Some(known) = cause.downcast_ref::<sqlx::Error>().and_then(Self::known) {
+                return known;
             }
         }
         Self::Internal(e)
@@ -93,6 +94,21 @@ impl Error {
         }
     }
 
+    /// A database error that isn't a fault of the server's.
+    fn known(e: &sqlx::Error) -> Option<Self> {
+        match e {
+            // Nothing is broken and nothing was done: the next try may
+            // find a connection free.
+            sqlx::Error::PoolTimedOut => Some(Self::overloaded()),
+            sqlx::Error::Database(db) if holds_nul(&**db) => Some(Self::invalid(
+                "text",
+                "invalid_characters",
+                "Text can't have a NUL character.",
+            )),
+            _ => None,
+        }
+    }
+
     /// Every database connection stayed busy for as long as the pool
     /// waits: the server has more work than it can do.
     fn overloaded() -> Self {
@@ -121,17 +137,7 @@ impl From<crate::id::NoId> for Error {
 
 impl From<sqlx::Error> for Error {
     fn from(e: sqlx::Error) -> Self {
-        match e {
-            // Nothing is broken and nothing was done: the next try may
-            // find a connection free.
-            sqlx::Error::PoolTimedOut => Self::overloaded(),
-            sqlx::Error::Database(db) if holds_nul(&*db) => Self::invalid(
-                "text",
-                "invalid_characters",
-                "Text can't have a NUL character.",
-            ),
-            e => Self::Internal(e.into()),
-        }
+        Self::known(&e).unwrap_or_else(|| Self::Internal(e.into()))
     }
 }
 

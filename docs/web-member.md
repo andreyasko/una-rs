@@ -56,10 +56,11 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
   Without, the page is asked for as any other is (the shell came with it, or
   the layout is asked) and none of it drawn: it says "Not here yet" when the
   site has a page there, and "Page not found" when it has none or what it is
-  about isn't there. Whatever page is being left, one the app answers or not,
-  stays until the answer has come, or 300 ms
-  ([web-transitions.md](web-transitions.md), "Ready to draw"), and only the
-  last address's answer is drawn. A page that can't be asked for says why
+  about isn't there. The page being left, one the app answers or not, stays
+  until the answer has come, or 300 ms ([web-transitions.md](web-transitions.md),
+  "Ready to draw"), but for the app's own screens (settings, messages), which
+  give way to a blank page at once, as on any move from them. Only the last
+  address's answer is drawn. A page that can't be asked for says why
   under a heading of its own, with Try again. This is for addresses reached
   inside the app; a first load is the server's redirect, or its `404`
   ([web-public.md](web-public.md), "Addresses with no page").

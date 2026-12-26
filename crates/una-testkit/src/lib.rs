@@ -49,6 +49,14 @@ use una_mail::{Mailer, SentEmail};
 
 pub use serde_json;
 
+/// Prints what an `internal` problem was, which its body doesn't say: a test
+/// that fails on one then shows why.
+fn print_fault(uri: &str, response: &axum::response::Response) {
+    if let Some(una_kernel::http::Fault(fault)) = response.extensions().get() {
+        eprintln!("{uri} answered an internal error: {fault}");
+    }
+}
+
 /// Waits until `n` statements in this test's database wait for a row or an
 /// advisory lock another transaction holds. `conn` is the one holding it, so the wait takes no
 /// connection from the requests. For a test of what two changes at once do:
@@ -480,6 +488,7 @@ impl TestApp {
         }
         .unwrap();
         let response = self.router.clone().oneshot(request).await.unwrap();
+        print_fault(uri, &response);
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
@@ -528,6 +537,7 @@ impl TestApp {
             .oneshot(request.body(Body::from(body.to_string())).unwrap())
             .await
             .unwrap();
+        print_fault(uri, &response);
         let status = response.status();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         (status, String::from_utf8_lossy(&bytes).into_owned())
@@ -556,6 +566,7 @@ impl TestApp {
             .oneshot(request.body(Body::from(body)).unwrap())
             .await
             .unwrap();
+        print_fault("/api/v1/uploads", &response);
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
@@ -592,6 +603,7 @@ impl TestApp {
             .oneshot(request.body(Body::empty()).unwrap())
             .await
             .unwrap();
+        print_fault(path, &response);
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response

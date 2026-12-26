@@ -48,6 +48,7 @@ pub struct ApiError {
     detail: Option<String>,
     errors: Vec<FieldError>,
     retry_after_secs: Option<u64>,
+    fault: Option<Fault>,
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
@@ -60,6 +61,7 @@ impl ApiError {
             detail: None,
             errors: Vec::new(),
             retry_after_secs: None,
+            fault: None,
         }
     }
 
@@ -131,8 +133,12 @@ impl From<Error> for ApiError {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, reason).retry_after(1)
             }
             Error::Internal(e) => {
-                tracing::error!(error = format!("{e:#}"), "internal error");
-                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal")
+                let fault = format!("{e:#}");
+                tracing::error!(error = fault, "internal error");
+                Self {
+                    fault: Some(Fault(fault.into())),
+                    ..Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal")
+                }
             }
         }
     }
@@ -191,6 +197,9 @@ impl IntoResponse for ApiError {
                 .insert(header::RETRY_AFTER, HeaderValue::from(secs));
         }
         response.extensions_mut().insert(ProblemCode(self.code));
+        if let Some(fault) = self.fault {
+            response.extensions_mut().insert(fault);
+        }
         response
     }
 }
@@ -200,6 +209,11 @@ impl IntoResponse for ApiError {
 /// refusal that asks the client to confirm first) without reading the body.
 #[derive(Debug, Clone)]
 pub struct ProblemCode(pub Cow<'static, str>);
+
+/// What an `internal` problem was, as a response extension: it never leaves
+/// the server, and a test that meets one says why (`TestApp`).
+#[derive(Debug, Clone)]
+pub struct Fault(pub Arc<str>);
 
 /// The marker of a route whose request body or answer carries a secret (a
 /// password, a one-time code, a new two-factor secret, an API key):

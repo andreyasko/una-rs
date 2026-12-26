@@ -57,7 +57,14 @@ export async function memberApp(ctx) {
     for (let n = 1; n <= 24; n++) await feedPost(`Filler post ${n} of the member check`);
     const article = await api('POST', '/posts', { title: 'An <b>article</b> of the check', body_html: '<p>The article’s <strong>body</strong>.</p>', audience: 'public' }, author.token);
     const discussion = await api('POST', '/discussions', { title: 'A question of the check', body_html: '<p>What do you think?</p>' }, author.token);
-    const event = await api('POST', '/events', { title: 'A meetup of the check', body_html: '<p>Come along.</p>', starts_at: '2027-01-15T18:00:00Z', timezone: 'UTC', location: 'The hall' }, author.token);
+    const event = await api('POST', '/events', { title: 'A meetup of the check', body_html: '<p>Come along.</p>', starts_at: '2027-01-15T18:00:00Z', timezone: 'UTC', location: 'The hall', online_url: 'https://meet.example/room', capacity: 25 }, author.token);
+    // What a guest reads of a discussion: its poll, that it is resolved, and that a comment has a reply.
+    const question = await api('POST', '/discussions', { title: 'A resolved question of the check', body_html: '<p>Which?</p>', audience: 'public', resolvable: true, poll: { question: 'Sea or hills?', options: ['Sea', 'Hills'] } }, author.token);
+    const answer = await api('POST', `/content/${question.id}/comments`, { body: 'The sea, of course' }, author.token);
+    await api('POST', `/content/${question.id}/comments`, { body: 'A reply under it', parent_id: answer.id }, author.token);
+    await api('POST', `/discussions/${question.id}/resolution`, {}, author.token);
+    const elsewhere = await api('POST', '/videos', { title: 'A video elsewhere', embed_url: 'https://video.example.test/watch?v=1' }, author.token);
+    const draft = await api('POST', '/posts', { title: 'A draft of the check', body_html: '<p>Not yet.</p>', status: 'draft' }, reader.token);
     const album = await api('POST', '/albums', { title: 'An album of the check', media_ids: [await upload('album.png', [200, 80, 40])] }, author.token);
     const [photo] = await api('POST', '/photos', { media_ids: [await upload('photo.png', [40, 160, 90])], title: 'A photo of the check' }, author.token);
     const pictures = await feedPost('Two pictures of the check', { media_ids: [await upload('one.png', [40, 120, 200]), await upload('two.png', [200, 180, 40])] });
@@ -101,6 +108,107 @@ export async function memberApp(ctx) {
         check(G, 'a member on a path outside the list is told it isn’t here yet', (await text(`[data-ui="not-here-yet"] h1`)) === words['web.not_here.title'], await text(`[data-ui="not-here-yet"] h1`));
         check(G, 'and nothing is asked of the layout for it by the app', asked(/\/api\/v1\/layout\/resolve/, mark).length === 0, asked(/\/api\/v1\/layout\/resolve/, mark).map((r) => r.url));
         check(G, 'the tab names it', (await js(`document.title`)).startsWith(words['web.not_here.title']), await js(`document.title`));
+        for (const path of ['/no-such-page', '/no/such/page']) {
+            await go(path);
+            await until(ui('not-found'));
+            check(G, `a member at ${path} is told there is no such page, not that it isn't here yet`, (await text('main h1')) === words['web.not_found.title'] && (await js(`!${ui('not-here-yet')}`)), await text('main h1'));
+            const status = await js(`fetch(location.href).then((r) => r.status)`);
+            check(G, `and una-rs answers ${path} 404`, status === 404, status);
+        }
+        // A page the layout has, about somebody or something that isn't there: a page this app answers, and one it doesn't.
+        const nobodys = ['/people/999', '/people/999/followers', '/people/999/tabs/3', '/organizations/999', '/groups/999', '/groups/999/members', '/agents/999'];
+        const said = [];
+        for (const path of nobodys) {
+            await go(path);
+            await until(`document.querySelector('main [data-ui="not-found"], main [data-ui="member-page"], main [data-ui="not-here-yet"]')`);
+            said.push([path, await text('main h1'), (await js(`document.title`)).split(' · ')[0], await js(`fetch(location.href).then((r) => r.status)`)]);
+        }
+        check(G, 'a member at the page of somebody or something that isn’t there is told so, as una-rs answers it: 404', said.every(([, h, title, status]) => h === words['web.not_found.title'] && title === h && status === 404), said);
+
+        /** Follows a link to `path` in the page, as a script and at once. */
+        const following = (path) => `(() => { const a = document.createElement('a'); a.href = ${JSON.stringify(path)}; document.body.append(a); a.click(); a.remove(); })()`;
+        const follow = (path) => js(following(path));
+        // Reached in the page too, where the layout's answer says so.
+        await go('/about');
+        await until(ui('not-here-yet'));
+        await follow('/agents/999');
+        await until(ui('not-found'), 5000);
+        check(G, 'and so is one who follows a link there from a page this app doesn’t answer', (await js('location.pathname')) === '/agents/999' && (await text('main h1')) === words['web.not_found.title'], await text('main h1'));
+
+        // Moves between such addresses, each asked of the layout: only the last one's answer is drawn.
+        await go('/about');
+        await until(ui('not-here-yet'));
+        const late = await hold('GET', '*layout/resolve*terms*');
+        await follow('/terms');
+        const held = await late.paused;
+        // Both before any answer: that there is no such page would load it from the server.
+        await js(['/no-such-page', '/privacy'].map(following).join(';'));
+        const drawn = () => js(`(() => { const h = document.querySelector('main [data-ui="not-here-yet"] h1'); return { at: location.pathname, h: h?.textContent ?? null, focus: !!h && document.activeElement === h }; })()`);
+        await until(`location.pathname === '/privacy' && ${ui('not-here-yet')} && document.activeElement === document.querySelector('main h1')`, 4000);
+        const before = await drawn();
+        await late.release();
+        await sleep(600);
+        const after = await drawn();
+        check(G, 'an answer for an address the member has left since changes nothing on the page they are on', held && [before, after].every((d) => d.at === '/privacy' && d.h === words['web.not_here.title'] && d.focus), { held, before, after });
+
+        // Nobody answers: that isn't a page the site has, nor one it lacks.
+        await js(`window.__fetch = window.fetch; window.fetch = (what, how) => (String(what?.url ?? what).includes('/layout/resolve') ? Promise.reject(new TypeError('no network')) : window.__fetch(what, how))`);
+        await follow('/no-such-page');
+        await until(`${ui('member-failed')} || location.pathname === '/no-such-page' && !document.querySelector('main [aria-busy="true"]')`, 4000);
+        await sleep(400);
+        const failing = async () => ({ text: await text('main [data-ui="member-failed"] [role="alert"]'), here: await js(`!!${ui('not-here-yet')}`), h: await text('main h1'), title: await js(`document.title.split(' · ')[0]`), focus: await js(`document.activeElement === document.querySelector('main h1')`) });
+        const failed = await failing();
+        check(G, 'an address that can’t be asked about says why, not that its page is still to come', failed.text === words['web.problem.network'] && !failed.here, failed);
+        check(G, 'and names itself: its heading and the tab say so, and focus is on the heading', failed.h === words['web.page.failed.title'] && failed.title === failed.h && failed.focus, failed);
+        // Try again on it while it is being left for another address, whose answer is on its way.
+        await js(`window.fetch = (what, how) => { const url = String(what?.url ?? what); if (!url.includes('/layout/resolve')) return window.__fetch(what, how); return url.includes('terms') ? new Promise((r) => setTimeout(r, 200)).then(() => window.__fetch(what, how)) : Promise.reject(new TypeError('no network')); }`);
+        const pressed = await js(`${following('/terms')}, (() => { const b = document.querySelector('main [data-ui="member-failed"] button'); b?.click(); return !!b; })()`);
+        await until(ui('not-here-yet'), 3000);
+        await sleep(400);
+        const went = await drawn();
+        check(G, 'Try again on a page being left asks for nothing: the one gone to is drawn', pressed && went.at === '/terms' && went.h === words['web.not_here.title'], { pressed, ...went, main: await text('main h1') });
+        await follow('/no-such-page');
+        await until(ui('member-failed'), 4000);
+        await js(`window.fetch = window.__fetch`);
+        if (failed.text) await clickOn('main [data-ui="member-failed"] button');
+        await until(ui('not-found'), 5000);
+        check(G, 'and Try again asks again', (await text('main h1')) === words['web.not_found.title'], await text('main h1'));
+
+        // Beside what the address names, a block an admin set to something that isn't there (`from_path`), first in the page.
+        const besides = async (kind, path, sel) => {
+            await go('/about');
+            await until(ui('not-here-yet'));
+            await js(`window.__fetch = window.fetch; window.fetch = async (what, how) => {
+                const answer = await window.__fetch(what, how);
+                if (!String(what?.url ?? what).includes('/layout/resolve')) return answer;
+                const page = await answer.json();
+                const like = page.cells.flatMap((c) => c.blocks).find((b) => b.from_path);
+                page.cells.unshift({ name: 'side', blocks: [{ ...like, id: '1', kind: '${kind}', from_path: false, data: null, error: { status: 404, code: 'not_found' } }] });
+                window.__beside = true;
+                return new Response(JSON.stringify(page), { status: 200, headers: { 'content-type': 'application/json' } });
+            }`);
+            await follow(path);
+            await until(`document.querySelector('main :is([data-ui="not-found"], [data-ui="item-gone"], ${sel})')`, 5000);
+            return js(`({ beside: !!window.__beside, at: location.pathname, there: !!document.querySelector('main ${sel}'), h: document.querySelector('main h1')?.textContent ?? null })`);
+        };
+        const person = await besides('groups.view', `/people/${authorProfile}`, '[data-ui="profile-header"]');
+        const item = await besides('events.view', `/videos/${elsewhere.id}`, '[data-ui="item-view"]');
+        check(G, 'a person and an item that are there are shown, whatever an admin put beside them that isn’t', [person, item].every((p) => p.beside && p.there) && person.h?.includes(author.name), { person, item });
+
+        // What wasn't there when it was opened, and is by the time the reader comes back to it.
+        const soon = await api('POST', '/posts', { title: 'Published while the reader was away', body_html: '<p>Now.</p>', status: 'draft' }, author.token);
+        await go(`/posts/${soon.id}`);
+        await until(ui('not-found'));
+        await follow('/about');
+        await until(ui('not-here-yet'));
+        await api('PATCH', `/posts/${soon.id}`, { status: 'published' }, author.token);
+        await js(`window.__not = 0; window.__see = new MutationObserver(() => { if (document.querySelector('main :is([data-ui="not-found"], [data-ui="item-gone"])')) window.__not++; }); window.__see.observe(document.querySelector('main'), { childList: true, subtree: true })`);
+        await follow(`/posts/${soon.id}`);
+        const came = await until(ui('item-view'), 5000);
+        const not = await js(`window.__see.disconnect(), window.__not`);
+        check(G, 'a page that had nothing there is asked for again, not drawn as not found first', came && not === 0, { came, not, h: await text('main h1') });
+        // Not among what the feeds below count.
+        await api('DELETE', `/posts/${soon.id}`, undefined, author.token);
         await go('/');
         await until(`${ui('feed')}`);
         await js(`window.__kept = true`);
@@ -319,12 +427,31 @@ export async function memberApp(ctx) {
         await go(`/events/${event.id}`);
         await until(ui('event-facts'));
         check(I, 'an event says when and where', (await text(`[data-ui="event-facts"]`))?.includes('The hall') && (await js(`document.querySelector('[data-ui="event-facts"] time')?.getAttribute('datetime')`))?.startsWith('2027-01-15T18:00'), await text(`[data-ui="event-facts"]`));
+        const online = await js(`(() => { const a = document.querySelector('[data-ui="event-facts"] a'); return a && { href: a.href, target: a.target, rel: a.rel, facts: document.querySelector('[data-ui="event-facts"]').textContent }; })()`);
+        check(I, 'and how to join it online, as a link out, and how many can go', online?.href === 'https://meet.example/room' && online.target === '_blank' && /noopener/.test(online.rel) && online.facts.includes(words['form.events.capacity'] + '25'), online ?? (await text(`[data-ui="event-facts"]`)));
+        await shot('member-event-1280');
+        await go(`/videos/${elsewhere.id}`);
+        await until(ui('item-view'));
+        const watch = await js(`(() => { const a = document.querySelector('[data-ui="item-view"] [data-ui="embed-link"]'); return a && { href: a.href, target: a.target, rel: a.rel }; })()`);
+        check(I, 'a video on another site is a link to it', watch?.href === 'https://video.example.test/watch?v=1' && watch.target === '_blank' && /noopener/.test(watch.rel), watch);
+        // The length of a video lies in its corner (the check has no video of its own to play: the badge is put on the page).
+        const badge = await js(`(() => { const v = document.createElement('div'); v.className = 'media-list'; v.innerHTML = '<div class="u-media-well video-well"><span class="u-duration-badge">0:03</span></div>'; document.querySelector('[data-ui="item-view"]').append(v); const b = v.querySelector('.u-duration-badge').getBoundingClientRect(); const w = v.querySelector('.video-well').getBoundingClientRect(); v.remove(); return { height: b.height, top: b.top - w.top }; })()`);
+        check(I, 'a video’s length is a small badge in its corner, over none of the player', badge.height > 0 && badge.height <= 32 && badge.top >= 0 && badge.top <= 12, badge);
+        await go(`/posts/${draft.id}`);
+        await until(ui('item-view'));
+        check(I, 'a draft says on its page that it is one', (await js(`[...document.querySelectorAll('[data-ui="item-view"] .card-notes .chip')].map((c) => c.textContent)`)).join() === [words['web.kind.post'], words['web.item.draft']].join(), await text(`[data-ui="item-view"] .card-notes`));
         await go(`/posts/${article.id}`);
         await until(ui('item-view'));
         check(I, 'an article’s body is its sanitized rich text', (await js(`document.querySelector('[data-ui="item-view"] .item-body strong')?.textContent`)) === 'body', await js(`document.querySelector('[data-ui="item-view"] .item-body')?.innerHTML`));
         await go(`/feed-posts/${own.object.id}`);
         await until(ui('item-view'));
         check(I, 'the reader’s own item says it may be edited and deleted', await js(`(() => { const r = document.querySelector('[data-ui="item-view"] [data-ui="item-actions"]'); return 'canEdit' in r.dataset && 'canDelete' in r.dataset; })()`), await js(`JSON.stringify(document.querySelector('[data-ui="item-view"] [data-ui="item-actions"]')?.dataset)`));
+        await clickOn(`[data-ui="item-view"] [data-ui="menu-trigger"]`);
+        await until(ui('menu-item'), 4000);
+        await clickOn(`[data-ui="menu-item"][data-value="edit"]`);
+        await until(ui('editor-text'), 8000);
+        const box = await js(`(() => { const e = ${ui('editor-text')}; const f = e?.closest('form'); return e && f && { box: e.getBoundingClientRect().width, form: f.getBoundingClientRect().width }; })()`);
+        check(I, 'edited where it stands, its text box is as wide as its form', box && box.form > 600 && box.form - box.box <= 2, box);
         await go(`/feed-posts/${members.object.id}`);
         await until(ui('item-view'));
         check(I, 'who may see it is said on its page', (await text(`[data-ui="item-view"] .audience`)) === words['form.audience.members'], await text(`[data-ui="item-view"] .audience`));
@@ -387,6 +514,13 @@ export async function memberApp(ctx) {
         await go(`/feed-posts/${hidden.object.id}`);
         await until(ui('not-found'));
         check(I, 'one that isn’t this viewer’s to see is the same page, and shows nothing of it', (await js(`!!${ui('not-found')}`)) && !(await js(`document.body.innerText`)).includes('Only for the author'), await text('main h1'));
+
+        await go('/photos/1/edit');
+        await until(`${ui('not-found')} || ${ui('member-page')}`);
+        check(I, 'nor is the edit page of one that isn’t there: the same page, never a heading alone', (await js(`!!${ui('not-found')}`)) && (await text('main h1')) === words['web.not_found.title'], await text('main'));
+        await go(`/posts/${article.id}/edit`);
+        await until(`document.querySelector('main')?.textContent.includes(${JSON.stringify(words['problem.forbidden'])})`);
+        check(I, 'and one the reader may read but not edit says so', (await text('main')).includes(words['problem.forbidden']) && (await js(`!${ui('not-found')}`)), await text('main'));
 
         // Gone while it is open, and gone when the reader comes back to it.
         const doomed = await feedPost('Soon gone, of the check');
@@ -453,5 +587,20 @@ export async function memberApp(ctx) {
         await clearSession();
         await go('/');
         check(S, 'signed out, the home is the guests’ again', await js(`!${ui('member-page')} && !!(${ui('guest-home')} ?? ${ui('landing-intro')})`), await js(`document.title`));
+        // What a guest may not see, or never was: the not-found page, as a member gets, and not an empty one.
+        for (const path of ['/posts/1', '/feed-posts/1', `/feed-posts/${members.object.id}`]) {
+            await go(path);
+            await until(ui('not-found'), 5000);
+            check(S, `a guest at ${path.replace(/\d{2,}/, '{members only}')} is told the page isn’t there`, (await js(`!!${ui('not-found')}`)) && (await text('main h1')) === words['web.not_found.title'], await text('main'));
+        }
+        // The app's own drawing of a discussion, as the server's page has it: `cursor` makes the server answer the shell.
+        for (const [how, path] of [['the server’s page', `/discussions/${question.id}`], ['the app’s', `/discussions/${question.id}?cursor=x`]]) {
+            await go(path);
+            await until(`document.querySelector('.block-comments .comments li')`, 8000);
+            const seen = await js(`(() => { const d = document.querySelector('.block-discussion'); return { chips: [...d.querySelectorAll('.chip')].map((c) => c.textContent), poll: d.querySelector('[data-ui="poll"]')?.textContent, more: document.querySelector('.block-comments [data-ui="comments-sign-in"]')?.getAttribute('href'), replies: document.querySelector('.block-comments [data-ui="comment-replies"]')?.textContent }; })()`);
+            check(S, `a guest reads a discussion’s poll and that it is resolved, on ${how}`, seen.chips.includes(words['web.discussions.resolved']) && !!seen.poll?.includes('Sea or hills?') && seen.poll.includes('Hills'), seen);
+            check(S, `and that there is more under its comments than they see, with the way to it, on ${how}`, seen.replies?.includes('1') && seen.more === `/sign-in?next=${encodeURIComponent(`/discussions/${question.id}#comments`)}`, seen);
+        }
+        await shot('guest-discussion-1280');
     }
 }

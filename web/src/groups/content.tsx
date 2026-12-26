@@ -112,7 +112,7 @@ function Rows(props: { group: Group; kind: ContentKind }): JSX.Element {
                                                 {(at) => (
                                                     <>
                                                         {' · '}
-                                                        <time datetime={at()}>{dateWords(at())}</time>
+                                                        <time datetime={at()}>{dateWords(at(), r.zone)}</time>
                                                     </>
                                                 )}
                                             </Show>

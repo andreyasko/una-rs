@@ -1,8 +1,8 @@
-/** The `post` block, the twin of crates/una-web/templates/blocks/post.html: one post with its body. */
+/** The `post` block, the twin of crates/una-web/templates/blocks/post.html: one post with its body and its poll. */
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
-import { Byline, Frame, Image, type BlockProps } from './parts';
+import { Byline, Frame, Image, Poll, type BlockProps } from './parts';
 
 export function Post(props: BlockProps): JSX.Element {
     const d = () => props.block.data as Schemas['Post'];
@@ -19,6 +19,7 @@ export function Post(props: BlockProps): JSX.Element {
                 <Show when={d().body_html}>
                     <div class="body prose" innerHTML={d().body_html ?? ''} />
                 </Show>
+                <Poll poll={d().poll} />
             </article>
         </Frame>
     );

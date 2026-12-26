@@ -70,6 +70,44 @@ async fn old_view_marks_go_a_batch_at_a_time(pool: PgPool) {
     assert_eq!(kept, [0, 1]);
 }
 
+/// The marks to keep, which are nearly all of the table on a busy site, are
+/// not read to find the few to drop: the key leads with the day.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_marks_to_keep_arent_read_to_find_the_old_ones(pool: PgPool) {
+    let app = app(&pool).await;
+    sqlx::query(
+        "INSERT INTO view_marks (content_id, viewer, day)
+         SELECT g, 'account:1', current_date - CASE WHEN g > 100 THEN 0 ELSE 2 END
+         FROM generate_series(1, 100000) g",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("ANALYZE view_marks")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let deletes = deletes(&app, &pool, "social.prune_view_marks", "view_marks").await;
+    assert_eq!(deletes, 2, "one batch, and the repeat that found nothing");
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM view_marks")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(kept, 99_900);
+    // As `TestApp::statements` left the statistics.
+    let pages: i64 = sqlx::query_scalar(
+        "SELECT sum(shared_blks_hit + shared_blks_read)::bigint FROM pg_stat_statements
+         WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+           AND query LIKE 'DELETE FROM view_marks %'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    // The table alone is over 600 pages; the 100 dropped are looked up one
+    // by one.
+    assert!(pages < 400, "read {pages} pages");
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_spam_checks_old_rows_go_a_batch_at_a_time(pool: PgPool) {
     let app = app(&pool).await;

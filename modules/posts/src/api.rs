@@ -202,22 +202,24 @@ fn check_schedule(
         (Status::Scheduled, Some(at)) if at > now + Duration::seconds(30) => Ok(Some(at)),
         (Status::Scheduled, _) => Err(Error::invalid(
             "publish_at",
-            "invalid_schedule",
+            "not_in_future",
             "Choose a time in the future.",
         )),
         _ => Ok(None),
     }
 }
 
-async fn check_category(state: &AppState, category: Option<Id>) -> Result<()> {
+/// Refuses a category that isn't there, and keeps one that is until the
+/// transaction ends: its delete waits for the post that goes into it.
+async fn check_category(conn: &mut PgConnection, category: Option<Id>) -> Result<()> {
     if let Some(id) = category {
-        let exists = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM post_categories WHERE id = $1) AS "e!""#,
+        let found = sqlx::query_scalar!(
+            "SELECT id FROM post_categories WHERE id = $1 FOR KEY SHARE",
             id.get()
         )
-        .fetch_one(state.db().ro())
+        .fetch_optional(conn)
         .await?;
-        if !exists {
+        if found.is_none() {
             return Err(Error::invalid(
                 "category_id",
                 "unknown_category",
@@ -283,7 +285,8 @@ async fn create_post(
     }
     let media = una_media::with_cover(input.cover_media_id, &input.media_ids);
     una_media::check_count(media.len(), settings.max_attachments)?;
-    check_category(&state, input.category_id).await?;
+    // Before it counts against the quota, and again once it can be kept.
+    check_category(&mut *state.db().rw().acquire().await?, input.category_id).await?;
     acl.consume(
         state.db(),
         viewer.account_id,
@@ -294,6 +297,7 @@ async fn create_post(
     let id = state.new_id()?;
     let state_now: ContentState = input.status.into();
     let mut tx = state.db().rw().begin().await?;
+    check_category(&mut tx, input.category_id).await?;
     let moderation = kind::check_new(
         &mut tx,
         &state,
@@ -320,7 +324,8 @@ async fn create_post(
     };
     una_content::insert(&mut tx, id, &new).await?;
     una_content::insert_picks(&mut tx, id, &shared.picks).await?;
-    una_media::attach(&mut tx, viewer.account_id, id, &media).await?;
+    una_media::attach_with_cover(&mut tx, viewer.account_id, id, input.cover_media_id, &media)
+        .await?;
     sqlx::query!(
         "INSERT INTO posts (id, title, summary, body_html, body_text, cover_media_id, category_id, reading_minutes)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
@@ -421,6 +426,9 @@ pub struct PostChanges {
     pub media_ids: Option<Vec<Id>>,
     pub comments_enabled: Option<bool>,
     pub status: Option<Status>,
+    /// When the post is published, in the future: with the `status`
+    /// `scheduled`, or alone to move a post that is scheduled already.
+    /// Otherwise it changes nothing.
     pub publish_at: Option<DateTime<Utc>>,
 }
 
@@ -450,6 +458,8 @@ async fn update_post(
         .ok_or(Error::not_found("post"))?;
     let edit = PostEdit::check(&state, &item, &current, &changes).await?;
     let mut tx = state.db().rw().begin().await?;
+    check_category(&mut tx, edit.moved.flatten()).await?;
+    let now = una_content::hold(&mut tx, id).await?;
     kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -461,7 +471,8 @@ async fn update_post(
     )
     .await?;
     let editing = Editing {
-        item: &item,
+        read: &item,
+        now: &now,
         current: &current,
         changes: &changes,
         edit: &edit,
@@ -471,15 +482,27 @@ async fn update_post(
     Ok(Json(load_post(&state, &ctx, id, true).await?))
 }
 
+/// The summary the post's author wrote. `None` for one that is only the
+/// start of its text: an edit makes that anew from the text it saves.
+fn own_summary(current: &view::Row) -> Option<&str> {
+    let made = sanitize(&current.body_html).excerpt(SUMMARY_LENGTH);
+    (current.summary != made).then_some(&*current.summary)
+}
+
 /// A post's fields after an edit, checked.
 struct PostEdit {
     text_changed: bool,
     text: Validated,
-    shared: kind::Shared,
-    category: Option<Id>,
+    shared: Option<kind::Shared>,
+    /// The category it is moved to. `None` when the edit keeps the one it
+    /// read: the post may have been moved since, and that stays.
+    moved: Option<Option<Id>>,
     cover: Option<Id>,
+    /// The state asked for, or the one the post had when the edit read it.
     state: ContentState,
-    publish_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// When it is published once it is in that state; `None` when the edit
+    /// says nothing of it.
+    publish_at: Option<Option<DateTime<Utc>>>,
 }
 
 impl PostEdit {
@@ -493,14 +516,7 @@ impl PostEdit {
             changes.title.is_some() || changes.summary.is_some() || changes.body_html.is_some();
         let text = validate_text(
             changes.title.as_deref().unwrap_or(&current.title),
-            changes
-                .summary
-                .as_deref()
-                .or(if changes.body_html.is_some() {
-                    None
-                } else {
-                    Some(&current.summary)
-                }),
+            changes.summary.as_deref().or_else(|| own_summary(current)),
             changes.body_html.as_deref().unwrap_or(&current.body_html),
         )
         .map_err(Error::Invalid)?;
@@ -513,27 +529,27 @@ impl PostEdit {
             changes.selected_roles.as_deref(),
         )
         .await?;
-        let category = changes.category_id.unwrap_or(current.category_id);
-        check_category(state, category).await?;
+        let moved = changes.category_id.filter(|c| *c != current.category_id);
         let new_state = changes.status.map(ContentState::from).unwrap_or(item.state);
         if item.published_at.is_some()
             && matches!(new_state, ContentState::Draft | ContentState::Scheduled)
         {
             return Err(Error::conflict("already_published"));
         }
-        let publish_at = match changes.status {
-            Some(status) => check_schedule(
-                status,
-                changes.publish_at.or(current.publish_at),
-                state.clock().now(),
-            )?,
-            None => current.publish_at,
+        let now = state.clock().now();
+        let publish_at = match (changes.status, changes.publish_at) {
+            (Some(status), at) => Some(check_schedule(status, at.or(current.publish_at), now)?),
+            // A new time alone moves a scheduled post.
+            (None, Some(at)) if item.state == ContentState::Scheduled => {
+                Some(check_schedule(Status::Scheduled, Some(at), now)?)
+            }
+            _ => None,
         };
         Ok(Self {
             text_changed,
             text,
             shared,
-            category,
+            moved,
             cover: changes.cover_media_id.unwrap_or(current.cover_media_id),
             state: new_state,
             publish_at,
@@ -541,10 +557,11 @@ impl PostEdit {
     }
 }
 
-/// An edit about to be saved: the item as stored, what was asked, and
-/// what checking made of it.
+/// An edit about to be saved: the item as the checks read it and as it is
+/// held now, what was asked, and what checking made of it.
 struct Editing<'a> {
-    item: &'a una_content::ContentMeta,
+    read: &'a una_content::ContentMeta,
+    now: &'a una_content::ContentMeta,
     current: &'a view::Row,
     changes: &'a PostChanges,
     edit: &'a PostEdit,
@@ -560,12 +577,13 @@ async fn save_edit(
     editing: Editing<'_>,
 ) -> una_core::Result<()> {
     let Editing {
-        item,
+        read,
+        now,
         current,
         changes,
         edit,
     } = editing;
-    let id = item.id;
+    let id = now.id;
     let editor = viewer.require_profile()?;
     let settings = state.settings().get::<PostsSettings>();
     una_media::change_attachments(
@@ -573,7 +591,7 @@ async fn save_edit(
         viewer.account_id,
         id,
         edit.cover,
-        edit.cover != current.cover_media_id,
+        current.cover_media_id,
         changes.media_ids.as_deref(),
         settings.max_attachments,
     )
@@ -582,7 +600,8 @@ async fn save_edit(
     let text = &edit.text;
     sqlx::query!(
         "UPDATE posts SET title = $2, summary = $3, body_html = $4, body_text = $5, cover_media_id = $6,
-                          category_id = $7, reading_minutes = $8, revision = $9
+                          category_id = CASE WHEN $10 THEN $7 ELSE category_id END,
+                          reading_minutes = $8, revision = $9
          WHERE id = $1",
         id.get(),
         text.title,
@@ -590,39 +609,41 @@ async fn save_edit(
         text.body.html,
         text.body.text,
         edit.cover.map(Id::get),
-        edit.category.map(Id::get),
+        edit.moved.flatten().map(Id::get),
         text.body.reading_minutes(),
         revision,
+        edit.moved.is_some(),
     )
     .execute(&mut *tx)
     .await?;
-    sqlx::query!(
-        "UPDATE content SET publish_at = $2 WHERE id = $1",
-        id.get(),
-        edit.publish_at,
-    )
-    .execute(&mut *tx)
-    .await?;
-    una_content::set_shared(
+    kind::save_shared(
         &mut *tx,
         state,
         id,
-        edit.shared.audience,
-        &edit.shared.picks,
-        changes.comments_enabled.unwrap_or(current.comments_enabled),
+        edit.shared.as_ref(),
+        changes.comments_enabled,
     )
     .await?;
-    if edit.state != item.state {
-        una_content::set_state(&mut *tx, id, edit.state).await?;
+    let asked = changes.status.map(ContentState::from);
+    let saved = kind::save_state(&mut *tx, read, now, asked).await?;
+    // The time belongs to the state the edit asked for.
+    if let Some(publish_at) = edit.publish_at.filter(|_| saved == edit.state) {
+        sqlx::query!(
+            "UPDATE content SET publish_at = $2 WHERE id = $1",
+            id.get(),
+            publish_at,
+        )
+        .execute(&mut *tx)
+        .await?;
     }
     let mut held = false;
     if edit.text_changed {
         held = kind::check_edit(&mut *tx, state, viewer, ip.0, &SPEC, id, &document(text)).await?;
         save_revision(&mut *tx, id, revision, editor, text).await?;
-        index(&mut *tx, state, id, item.author_id, text).await?;
+        index(&mut *tx, state, id, now.author_id, text).await?;
     }
-    if item.first_published_by(edit.state, held) {
-        publish(&mut *tx, state.ids(), &ItemPublished::of(item)).await?;
+    if now.first_published_by(saved, held) {
+        publish(&mut *tx, state.ids(), &ItemPublished::of(now)).await?;
     } else {
         publish(&mut *tx, state.ids(), &PostUpdated { post_id: id }).await?;
     }

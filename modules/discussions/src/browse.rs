@@ -157,7 +157,7 @@ fn push_filters(
                 .push_bind(me)
                 .push(" OR EXISTS (SELECT 1 FROM comments cm JOIN content cc ON cc.id = cm.id WHERE cm.target_id = d.id AND cc.author_id = ")
                 .push_bind(me)
-                .push(" AND cc.state = 'published'))");
+                .push(" AND cc.state = 'published' AND cm.erased_at IS NULL))");
         }
         Some(Filter::Unread) => push_unread(sql, me),
     }

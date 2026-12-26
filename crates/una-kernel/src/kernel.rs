@@ -348,11 +348,6 @@ impl Kernel {
         sample_once(&self.state, &self.gauges).await
     }
 
-    /// Cron entries, for inspection.
-    pub fn cron_entries(&self) -> &[CronSpec] {
-        &self.cron
-    }
-
     fn worker(&self) -> Worker {
         // Jobs and event subscribers read from the primary. Nearly every
         // one reads rows and writes from what it read (fan-out reads the

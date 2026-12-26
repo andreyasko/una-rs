@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_discussions::DiscussionsSettings;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, blocked, meanwhile};
 
 async fn app(pool: &PgPool) -> TestApp {
     let app = TestApp::new(
@@ -574,6 +574,205 @@ async fn subscribers_hear_about_replies(pool: PgPool) {
     assert_eq!(guest.status, StatusCode::UNAUTHORIZED);
 }
 
+/// A deleted reply kept only for the replies to it is nobody's words any
+/// more: not taking part, not unread, and no answer.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_placeholder_is_nobodys_reply(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let id = start(
+        &app,
+        &ana,
+        json!({ "title": "How?", "body_html": "<p>How do I?</p>", "resolvable": true }),
+    )
+    .await;
+    let first = replied(&app, &bob, &id, "Like this").await;
+    let under = app
+        .post(
+            &format!("/api/v1/content/{id}/comments"),
+            &cyd.auth,
+            json!({ "body": "Thanks", "parent_id": first }),
+        )
+        .await;
+    assert_eq!(under.status, StatusCode::CREATED, "{}", under.body);
+    let who = async || -> Vec<String> {
+        app.get(
+            &format!("/api/v1/discussions/{id}/participants"),
+            &Auth::None,
+        )
+        .await
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["profile"]["handle"].as_str().unwrap().to_owned())
+        .collect()
+    };
+    let mut before = who().await;
+    before.sort();
+    assert_eq!(before, ["bob", "cyd"]);
+    assert_eq!(list(&app, &bob.auth, "filter=partaken").await, ["How?"]);
+    let unread = async || get(&app, &ana.auth, &id).await.body["viewer"]["unread_replies"].clone();
+    assert_eq!(unread().await, 2);
+
+    app.delete(&format!("/api/v1/comments/{first}"), &bob.auth)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(who().await, ["cyd"]);
+    assert!(list(&app, &bob.auth, "filter=partaken").await.is_empty());
+    assert_eq!(unread().await, 1);
+    let answer = app
+        .post(
+            &format!("/api/v1/discussions/{id}/resolution"),
+            &ana.auth,
+            json!({ "answer_id": first }),
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(answer.body["errors"][0]["code"], "unknown_answer");
+}
+
+/// Deleting the newest reply points the discussion at the one before it,
+/// which may be going too: neither delete waits for the other in a circle.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_last_two_replies_can_go_at_once(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = start(&app, &ana, simple("Rust")).await;
+    let older = replied(&app, &bob, &id, "One").await;
+    let newer = replied(&app, &bob, &id, "Two").await;
+    let delete = async |comment: &str| {
+        app.delete(&format!("/api/v1/comments/{comment}"), &bob.auth)
+            .await
+            .status
+    };
+
+    // Both hold their own comment and wait for the discussion's counters.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let rest = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(delete(&older), release).0
+    };
+    let both = futures::join!(delete(&newer), rest);
+    assert_eq!(both, (StatusCode::NO_CONTENT, StatusCode::NO_CONTENT));
+    let left: (Option<i64>, i32) = sqlx::query_as(
+        "SELECT d.last_reply_id, s.comments FROM discussions d
+         JOIN content_stats s ON s.content_id = d.id WHERE d.id = $1",
+    )
+    .bind(id.parse::<i64>().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, (None, 0));
+}
+
+/// Marking a reply as the answer while it is being deleted: both go
+/// through, and the discussion is left with no answer that isn't there.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reply_deleted_as_it_is_made_the_answer_is_none(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = start(
+        &app,
+        &ana,
+        json!({ "title": "How?", "body_html": "<p>How do I?</p>", "resolvable": true }),
+    )
+    .await;
+    let only = replied(&app, &bob, &id, "Like this").await;
+
+    // The delete holds the reply and waits for the discussion's counters.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let path = format!("/api/v1/comments/{only}");
+    let delete = async { app.delete(&path, &bob.auth).await.status };
+    let answer = async {
+        blocked(&mut gate, 1).await;
+        let path = format!("/api/v1/discussions/{id}/resolution");
+        let mut resolve = std::pin::pin!(app.post(&path, &ana.auth, json!({ "answer_id": only })));
+        // It needn't wait for the delete; where it does, let both go on.
+        let soon = tokio::time::timeout(std::time::Duration::from_secs(2), &mut resolve).await;
+        gate.commit().await.unwrap();
+        match soon {
+            Ok(reply) => reply.status,
+            Err(_) => resolve.await.status,
+        }
+    };
+    let both = futures::join!(delete, answer);
+    assert_eq!(both, (StatusCode::NO_CONTENT, StatusCode::OK));
+    let left: Option<i64> = sqlx::query_scalar("SELECT answer_id FROM discussions WHERE id = $1")
+        .bind(id.parse::<i64>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, None);
+}
+
+/// A reply goes for good, with the deleted comment above it, as it is made
+/// the answer: refused, as one that is gone already.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reply_gone_as_it_is_made_the_answer_is_refused(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = start(
+        &app,
+        &ana,
+        json!({ "title": "How?", "body_html": "<p>How do I?</p>", "resolvable": true }),
+    )
+    .await;
+    let top = replied(&app, &bob, &id, "Ask").await;
+    let under = app
+        .post(
+            &format!("/api/v1/content/{id}/comments"),
+            &bob.auth,
+            json!({ "body": "Like this", "parent_id": top }),
+        )
+        .await;
+    let last = under.body["id"].as_str().unwrap();
+    app.delete(&format!("/api/v1/comments/{top}"), &bob.auth)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+
+    // The delete has taken the reply's rows and waits for its counters.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE")
+        .bind(last.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let answer = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        let path = format!("/api/v1/discussions/{id}/resolution");
+        let resolve = app.post(&path, &ana.auth, json!({ "answer_id": last }));
+        futures::join!(resolve, release).0
+    };
+    let path = format!("/api/v1/comments/{last}");
+    let (deleted, answered) = futures::join!(app.delete(&path, &bob.auth), answer);
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    answered.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "invalid_input");
+    assert_eq!(answered.body["errors"][0]["code"], "unknown_answer");
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn unread_replies_are_tracked(pool: PgPool) {
     let app = app(&pool).await;
@@ -896,6 +1095,110 @@ async fn discussions_in_groups(pool: PgPool) {
         .delete(&format!("/api/v1/discussions/{id}"), &ana.auth)
         .await;
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+}
+
+/// Subscribes profiles 1 to `readers` to the newest discussion.
+async fn subscribe(pool: &PgPool, readers: i64) {
+    for sql in [
+        "INSERT INTO accounts (id, email) SELECT i, i || '@example.com' FROM generate_series(1, $1) i",
+        "INSERT INTO profiles (id, account_id, kind, display_name)
+         SELECT i, i, 'person', 'Reader' FROM generate_series(1, $1) i",
+        "INSERT INTO discussion_subscriptions (discussion_id, profile_id)
+         SELECT (SELECT max(id) FROM discussions), i FROM generate_series(1, $1) i",
+    ] {
+        sqlx::query(sql).bind(readers).execute(pool).await.unwrap();
+    }
+}
+
+/// Queuing the pages fails after the first and runs again when somebody on
+/// it has left: whoever moved up to it is told as well.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn nobody_is_left_between_the_pages_of_a_retry(pool: PgPool) {
+    const TELL: &str = "discussions.tell_subscribers";
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = start(&app, &ana, simple("Rust 2027")).await;
+    app.kernel.run_pending().await.unwrap();
+    subscribe(&pool, 1000).await;
+    for sql in [
+        "CREATE FUNCTION no_second() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+             RAISE EXCEPTION 'no second page'; END $$",
+        "CREATE TRIGGER no_second BEFORE INSERT ON jobs FOR EACH ROW
+         WHEN (NEW.kind = 'discussions.tell_subscribers' AND NEW.payload->'subscribers'->>0 <> '1')
+         EXECUTE FUNCTION no_second()",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    sqlx::query("INSERT INTO paused_job_kinds (kind) VALUES ($1)")
+        .bind(TELL)
+        .execute(&pool)
+        .await
+        .unwrap();
+    replied(&app, &bob, &id, "first").await;
+    app.kernel.run_pending().await.unwrap();
+    for sql in [
+        "DROP TRIGGER no_second ON jobs",
+        "DELETE FROM discussion_subscriptions WHERE profile_id = 5",
+        "DELETE FROM paused_job_kinds",
+        "UPDATE jobs SET run_at = now() WHERE status = 'queued'",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    app.kernel.run_pending().await.unwrap();
+    let missed: Vec<i64> = sqlx::query_scalar(
+        "SELECT i::bigint FROM generate_series(1, 1000) i
+         WHERE NOT EXISTS (SELECT 1 FROM notifications n
+                           WHERE n.recipient_id = i AND n.kind = 'discussions.reply')",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(missed, [5]);
+}
+
+/// More subscribers than one job tells: each page is a job, and each
+/// subscriber hears once, but for one who left while the jobs waited.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn many_subscribers_are_told_by_several_jobs(pool: PgPool) {
+    const TELL: &str = "discussions.tell_subscribers";
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = start(&app, &ana, simple("Rust 2027")).await;
+    app.kernel.run_pending().await.unwrap();
+    subscribe(&pool, 501).await;
+    sqlx::query("INSERT INTO paused_job_kinds (kind) VALUES ($1)")
+        .bind(TELL)
+        .execute(&pool)
+        .await
+        .unwrap();
+    replied(&app, &bob, &id, "first").await;
+    app.kernel.run_pending().await.unwrap();
+    let pages: Vec<i32> = sqlx::query_scalar(
+        "SELECT jsonb_array_length(payload->'subscribers') FROM jobs WHERE kind = $1 ORDER BY id",
+    )
+    .bind(TELL)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(pages, [500, 1]);
+
+    sqlx::query("DELETE FROM discussion_subscriptions WHERE profile_id = 7")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM paused_job_kinds")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let (told, most, left): (i64, i32, bool) = sqlx::query_as(
+        "SELECT count(DISTINCT recipient_id), max(actors), bool_or(recipient_id = 7)
+         FROM notifications WHERE kind = 'discussions.reply'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((told, most, left), (500, 1, false));
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1458,4 +1761,218 @@ async fn a_categorys_count_is_bounded(pool: PgPool) {
     let (reply, many) = app.count_queries(read).await;
     assert_eq!(reply.body.as_array().unwrap().len(), 39);
     assert_eq!(few, many);
+}
+
+/// An edit that read a discussion before it was deleted writes nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_writes_nothing_in_a_discussion_deleted_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let id = start(&app, &ana, simple("Plan")).await;
+    let path = format!("/api/v1/discussions/{id}");
+    let edit = app.patch(&path, &ana.auth, json!({ "title": "Again" }));
+    let deleted = "UPDATE content SET state = 'deleted' WHERE id = $1";
+    let edited = meanwhile(&pool, deleted, &id, edit).await;
+    edited.assert_status(StatusCode::NOT_FOUND);
+    let title: String = sqlx::query_scalar("SELECT title FROM discussions WHERE id = $1")
+        .bind(id.parse::<i64>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(title, "Plan");
+    let updated = app.published::<una_discussions::events::DiscussionUpdated>();
+    assert_eq!(updated.await.len(), 0);
+}
+
+/// A new category by `boss`, limited as `extra` says.
+async fn category(app: &TestApp, boss: &Member, slug: &str, extra: Value) -> String {
+    let mut body = json!({ "slug": slug, "name": slug });
+    body.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    let made = app
+        .post("/api/v1/admin/discussions/categories", &boss.auth, body)
+        .await;
+    made.assert_status(StatusCode::CREATED);
+    made.body["id"].as_str().unwrap().to_owned()
+}
+
+/// An owner of the site, who has just confirmed it's them.
+async fn owner(app: &TestApp) -> Member {
+    let boss = app.member("boss").await;
+    app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
+    app.confirm(&boss).await;
+    boss
+}
+
+/// A discussion's title, its category's slug and the roles it is limited to.
+async fn placed(pool: &PgPool, id: &str) -> (String, Option<String>, Option<Vec<String>>) {
+    sqlx::query_as(
+        "SELECT d.title, k.slug::text, c.allowed_roles FROM discussions d
+         JOIN content c USING (id) LEFT JOIN discussion_categories k ON k.id = d.category_id
+         WHERE d.id = $1",
+    )
+    .bind(id.parse::<i64>().unwrap())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// An edit writes the category only where it names another than the one it
+/// read: a moderator's move made meanwhile stays, with its limit.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_keeps_a_discussion_where_it_was_moved_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let boss = owner(&app).await;
+    let open = category(&app, &boss, "open", json!({})).await;
+    category(&app, &boss, "staff", json!({ "visible_to": ["admin"] })).await;
+    let moved = "WITH limited AS (
+                     UPDATE content SET allowed_roles = '{admin}' WHERE id = $1 RETURNING id
+                 )
+                 UPDATE discussions SET category_id = k.id
+                 FROM discussion_categories k WHERE k.slug = 'staff'
+                   AND discussions.id = (SELECT id FROM limited)";
+    let mut plan = simple("Plan");
+    plan["category_id"] = json!(open);
+    for edit in [
+        json!({ "title": "Again" }),
+        json!({ "title": "Again", "category_id": open }),
+    ] {
+        let id = start(&app, &ana, plan.clone()).await;
+        let path = format!("/api/v1/discussions/{id}");
+        let edited = meanwhile(&pool, moved, &id, app.patch(&path, &ana.auth, edit)).await;
+        assert_eq!(edited.assert_ok()["title"], "Again");
+        let after = (
+            "Again".into(),
+            Some("staff".into()),
+            Some(vec!["admin".into()]),
+        );
+        assert_eq!(placed(&pool, &id).await, after);
+    }
+}
+
+/// A category deleted while one of its discussions is edited: each takes the
+/// discussion's shared row before its own, so both go through.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_and_the_delete_of_its_category_both_go_through(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let boss = owner(&app).await;
+    let old = category(&app, &boss, "old", json!({})).await;
+    let limited = category(&app, &boss, "limited", json!({ "visible_to": ["admin"] })).await;
+    let mut plan = simple("Plan");
+    plan["category_id"] = json!(old);
+    let id = start(&app, &ana, plan).await;
+
+    // Held for a moment, as a reply holds it: whatever either takes before
+    // the discussion's own row, it has taken when that is let go.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM discussions WHERE id = $1 FOR UPDATE")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let delete = format!("/api/v1/admin/discussions/categories/{old}?move_to={limited}");
+    let path = format!("/api/v1/discussions/{id}");
+    let edit = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        let edit = app.patch(&path, &ana.auth, json!({ "title": "Again" }));
+        futures::join!(edit, release).0
+    };
+    let (deleted, edited) = futures::join!(app.delete(&delete, &boss.auth), edit);
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    edited.assert_ok();
+    let after = (
+        "Again".into(),
+        Some("limited".into()),
+        Some(vec!["admin".into()]),
+    );
+    assert_eq!(placed(&pool, &id).await, after);
+}
+
+/// A category limited while something else changes many of its discussions,
+/// which takes them in the order of their ids: it takes them in that order
+/// too, those of its subcategories among them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn limiting_a_category_takes_its_discussions_in_order(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let boss = owner(&app).await;
+    let top = category(&app, &boss, "top", json!({})).await;
+    let under = category(&app, &boss, "under", json!({ "parent_id": top })).await;
+    let mut ids = Vec::new();
+    for place in [&under, &top] {
+        let mut plan = simple("Plan");
+        plan["category_id"] = json!(place);
+        ids.push(start(&app, &ana, plan).await);
+    }
+    let rows: Vec<i64> = ids.iter().map(|id| id.parse().unwrap()).collect();
+
+    let mut gate = pool.begin().await.unwrap();
+    una_content::hold_all(&mut gate, &rows[..1]).await.unwrap();
+    let other = async {
+        let mut tx = pool.begin().await.unwrap();
+        let held = una_content::hold_all(&mut tx, &rows).await;
+        tx.commit().await.unwrap();
+        held
+    };
+    let path = format!("/api/v1/admin/discussions/categories/{top}");
+    let limit = json!({ "slug": "top", "name": "top", "visible_to": ["admin"] });
+    let limited = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(app.put(&path, &boss.auth, limit), release).0
+    };
+    let (other, limited) = futures::join!(other, limited);
+    limited.assert_ok();
+    other.unwrap();
+    for id in &ids {
+        assert_eq!(placed(&pool, id).await.2, Some(vec!["admin".into()]));
+    }
+}
+
+/// A discussion taken out of its category while that is being limited is in
+/// none after both, and limited to nobody.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_discussion_leaving_a_category_is_not_limited_with_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let boss = owner(&app).await;
+    let old = category(&app, &boss, "old", json!({})).await;
+    let mut plan = simple("Plan");
+    plan["category_id"] = json!(old);
+    let id = start(&app, &ana, plan).await;
+
+    // The edit has the discussion's shared row and waits for its own.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM discussions WHERE id = $1 FOR UPDATE")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let discussion = format!("/api/v1/discussions/{id}");
+    let path = format!("/api/v1/admin/discussions/categories/{old}");
+    let limit = json!({ "slug": "old", "name": "old", "visible_to": ["admin"] });
+    let limited = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(app.put(&path, &boss.auth, limit), release).0
+    };
+    let leave = app.patch(&discussion, &ana.auth, json!({ "category_id": null }));
+    let (left, limited) = futures::join!(leave, limited);
+    left.assert_ok();
+    limited.assert_ok();
+    assert_eq!(placed(&pool, &id).await, ("Plan".into(), None, None));
 }

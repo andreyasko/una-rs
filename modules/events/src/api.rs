@@ -159,6 +159,8 @@ pub struct Validated {
     online_url: Option<String>,
 }
 
+/// Whether `zone` could be a time zone's name. That it is one is asked for
+/// a zone someone gives ([`known_timezone`]).
 fn valid_timezone(zone: &str) -> bool {
     (1..=64).contains(&zone.len())
         && zone
@@ -166,11 +168,30 @@ fn valid_timezone(zone: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-' | b'/'))
 }
 
+/// The time zone of that name, as the tz database spells it, older names
+/// included (browsers still report `Asia/Calcutta`). The database is the
+/// binary's own: the one Postgres uses may leave the older names out, by
+/// how its host packages them.
+fn known_timezone(zone: &str) -> Result<String> {
+    // Names the database holds that aren't places' zones: no browser takes them.
+    const NOT_ZONES: [&str; 4] = ["Factory", "Etc/Unknown", "localtime", "posixrules"];
+    jiff::tz::TimeZoneDatabase::bundled()
+        .get(zone)
+        .ok()
+        .and_then(|found| found.iana_name().map(str::to_owned))
+        .filter(|name| !NOT_ZONES.contains(&name.as_str()))
+        .ok_or_else(|| {
+            Error::invalid(
+                "timezone",
+                "invalid_timezone",
+                "Use a time zone name such as Europe/Berlin.",
+            )
+        })
+}
+
 fn valid_url(url: &str) -> bool {
-    url.len() <= 500
-        && url
-            .strip_prefix("https://")
-            .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
+    url.strip_prefix("https://")
+        .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
         && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
@@ -238,8 +259,14 @@ fn validate(fields: &Fields<'_>) -> std::result::Result<Validated, Vec<FieldErro
     if online_url.as_deref().is_some_and(|u| !valid_url(u)) {
         errors.push(FieldError::new(
             "online_url",
-            "invalid_url",
-            "Use an https:// link of at most 500 characters.",
+            "https_required",
+            "Use a whole https:// link.",
+        ));
+    } else if online_url.as_ref().is_some_and(|u| u.len() > 500) {
+        errors.push(FieldError::new(
+            "online_url",
+            "too_long",
+            "Use at most 500 characters.",
         ));
     }
     if fields
@@ -345,9 +372,10 @@ async fn create_event(
     Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
-    Valid(CheckedEvent { input, text }): Valid<NewEvent>,
+    Valid(CheckedEvent { input, mut text }): Valid<NewEvent>,
 ) -> ApiResult<(StatusCode, Json<Event>)> {
     let author = viewer.require_profile()?;
+    text.timezone = known_timezone(&text.timezone)?;
     let settings = state.settings().get::<EventsSettings>();
     let shared = kind::resolve_audience(
         &state,
@@ -399,7 +427,8 @@ async fn create_event(
     };
     una_content::insert(&mut tx, id, &new).await?;
     una_content::insert_picks(&mut tx, id, &shared.picks).await?;
-    una_media::attach(&mut tx, viewer.account_id, id, &media).await?;
+    una_media::attach_with_cover(&mut tx, viewer.account_id, id, input.cover_media_id, &media)
+        .await?;
     sqlx::query!(
         "INSERT INTO events (id, title, summary, body_html, body_text, cover_media_id, starts_at, ends_at,
                              all_day, timezone, location, online_url, capacity)
@@ -482,6 +511,7 @@ async fn update_event(
         .ok_or(Error::not_found("event"))?;
     let edit = EventEdit::check(&state, &item, &current, &changes).await?;
     let mut tx = state.db().rw().begin().await?;
+    let now = una_content::hold(&mut tx, id).await?;
     kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -493,7 +523,8 @@ async fn update_event(
     )
     .await?;
     let editing = Editing {
-        item: &item,
+        read: &item,
+        now: &now,
         current: &current,
         changes: &changes,
         edit: &edit,
@@ -503,6 +534,13 @@ async fn update_event(
     Ok(Json(load_event(&state, &ctx, id, true).await?))
 }
 
+/// The summary the event's author wrote. `None` for one that is only the
+/// start of its description: an edit makes that anew from the description it saves.
+fn own_summary(current: &view::Row) -> Option<&str> {
+    let made = sanitize(&current.body_html).excerpt(SUMMARY_LENGTH);
+    (current.summary != made).then_some(&*current.summary)
+}
+
 /// An event's fields after an edit, checked.
 struct EventEdit {
     text_changed: bool,
@@ -510,9 +548,8 @@ struct EventEdit {
     starts_at: DateTime<Utc>,
     ends_at: Option<DateTime<Utc>>,
     capacity: Option<i32>,
-    shared: kind::Shared,
+    shared: Option<kind::Shared>,
     cover: Option<Id>,
-    state: ContentState,
 }
 
 impl EventEdit {
@@ -534,17 +571,9 @@ impl EventEdit {
             .online_url
             .clone()
             .unwrap_or(current.online_url.clone());
-        let text = validate(&Fields {
+        let mut text = validate(&Fields {
             title: changes.title.as_deref().unwrap_or(&current.title),
-            // A new description gives a new summary unless one comes with it.
-            summary: changes
-                .summary
-                .as_deref()
-                .or(if changes.body_html.is_some() {
-                    None
-                } else {
-                    Some(&current.summary)
-                }),
+            summary: changes.summary.as_deref().or_else(|| own_summary(current)),
             body_html: changes.body_html.as_deref().unwrap_or(&current.body_html),
             starts_at,
             ends_at,
@@ -554,6 +583,10 @@ impl EventEdit {
             capacity,
         })
         .map_err(Error::Invalid)?;
+        // One it has from before stays, so that the event can be edited.
+        if text.timezone != current.timezone {
+            text.timezone = known_timezone(&text.timezone)?;
+        }
         let shared = kind::resolve_change(
             state,
             &SPEC,
@@ -563,8 +596,8 @@ impl EventEdit {
             changes.selected_roles.as_deref(),
         )
         .await?;
-        let new_state = changes.status.map(ContentState::from).unwrap_or(item.state);
-        if item.published_at.is_some() && new_state == ContentState::Draft {
+        let asked = changes.status.map(ContentState::from);
+        if item.published_at.is_some() && asked == Some(ContentState::Draft) {
             return Err(Error::conflict("already_published"));
         }
         Ok(Self {
@@ -575,15 +608,15 @@ impl EventEdit {
             capacity,
             shared,
             cover: changes.cover_media_id.unwrap_or(current.cover_media_id),
-            state: new_state,
         })
     }
 }
 
-/// An edit about to be saved: the item as stored, what was asked, and
-/// what checking made of it.
+/// An edit about to be saved: the item as the checks read it and as it is
+/// held now, what was asked, and what checking made of it.
 struct Editing<'a> {
-    item: &'a una_content::ContentMeta,
+    read: &'a una_content::ContentMeta,
+    now: &'a una_content::ContentMeta,
     current: &'a view::Row,
     changes: &'a EventChanges,
     edit: &'a EventEdit,
@@ -599,19 +632,20 @@ async fn save_edit(
     editing: Editing<'_>,
 ) -> Result<()> {
     let Editing {
-        item,
+        read,
+        now,
         current,
         changes,
         edit,
     } = editing;
-    let id = item.id;
+    let id = now.id;
     let settings = state.settings().get::<EventsSettings>();
     una_media::change_attachments(
         &mut *tx,
         viewer.account_id,
         id,
         edit.cover,
-        edit.cover != current.cover_media_id,
+        current.cover_media_id,
         changes.media_ids.as_deref(),
         settings.max_attachments,
     )
@@ -638,26 +672,23 @@ async fn save_edit(
     )
     .execute(&mut *tx)
     .await?;
-    let comments_enabled = changes.comments_enabled.unwrap_or(current.comments_enabled);
-    una_content::set_shared(
+    kind::save_shared(
         &mut *tx,
         state,
         id,
-        edit.shared.audience,
-        &edit.shared.picks,
-        comments_enabled,
+        edit.shared.as_ref(),
+        changes.comments_enabled,
     )
     .await?;
-    if edit.state != item.state {
-        una_content::set_state(&mut *tx, id, edit.state).await?;
-    }
+    let asked = changes.status.map(ContentState::from);
+    let saved = kind::save_state(&mut *tx, read, now, asked).await?;
     let mut held = false;
     if edit.text_changed {
         held = kind::check_edit(&mut *tx, state, viewer, ip.0, &SPEC, id, &document(text)).await?;
-        index(&mut *tx, state, id, item.author_id, text).await?;
+        index(&mut *tx, state, id, now.author_id, text).await?;
     }
-    if item.first_published_by(edit.state, held) {
-        publish(&mut *tx, state.ids(), &ItemPublished::of(item)).await?;
+    if now.first_published_by(saved, held) {
+        publish(&mut *tx, state.ids(), &ItemPublished::of(now)).await?;
     } else {
         publish(&mut *tx, state.ids(), &EventUpdated { event_id: id }).await?;
     }

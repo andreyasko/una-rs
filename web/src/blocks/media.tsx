@@ -1,4 +1,4 @@
-/** The `media` block, the twin of crates/una-web/templates/blocks/media.html: one photo, video or file with its description. */
+/** The `media` block, the twin of crates/una-web/templates/blocks/media.html: one photo, video or file with its description; a video on another site as a link to it. */
 import { Match, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
@@ -28,6 +28,13 @@ export function Media(props: BlockProps): JSX.Element {
                             </Match>
                         </Switch>
                     )}
+                </Show>
+                <Show when={!d().media && /^https?:\/\//.test(d().embed_url ?? '')}>
+                    <p class="file">
+                        <a href={d().embed_url ?? ''} target="_blank" rel="noopener noreferrer nofollow">
+                            {d().embed_url}
+                        </a>
+                    </p>
                 </Show>
                 <Show when={d().text_html}>
                     <div class="body prose" innerHTML={d().text_html ?? ''} />

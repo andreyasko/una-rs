@@ -196,7 +196,7 @@ fn forms(r: &mut Registrar<'_>) {
             None,
             const {
                 &[
-                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("title", Widget::Text).required(),
                     FieldHint::new("text_html", Widget::RichText),
                     FieldHint::new("audience", Widget::Select),
                     FieldHint::new("comments_enabled", Widget::Toggle),
@@ -215,8 +215,19 @@ fn forms(r: &mut Registrar<'_>) {
     ));
 }
 
+/// Holds an album's photos and videos before a change to all of them: they
+/// are found in the album's order, and something else that changes many of
+/// them (the erasure of their author) takes them by id.
+async fn hold_items(conn: &mut sqlx::PgConnection, album: Id) -> una_core::Result<()> {
+    let items = sqlx::query_scalar!("SELECT id FROM file_items WHERE album_id = $1", album.get())
+        .fetch_all(&mut *conn)
+        .await?;
+    una_content::hold_all(conn, &items).await
+}
+
 /// Marks an album's photos and videos deleted, as they go with it.
 pub(crate) async fn delete_items(conn: &mut sqlx::PgConnection, album: Id) -> una_core::Result<()> {
+    hold_items(&mut *conn, album).await?;
     sqlx::query!(
         "UPDATE content SET state = 'deleted', updated_at = now()
          WHERE id IN (SELECT id FROM file_items WHERE album_id = $1) AND state <> 'deleted'",
@@ -241,6 +252,7 @@ impl una_social::ModerationHooks for AlbumModeration {
         item: &'a una_content::ContentMeta,
     ) -> BoxFuture<'a, una_core::Result<bool>> {
         Box::pin(async move {
+            hold_items(&mut *conn, item.id).await?;
             sqlx::query!(
                 "UPDATE content SET moderation = 'approved', updated_at = now()
                  WHERE id IN (SELECT id FROM file_items WHERE album_id = $1) AND moderation = 'pending'",
@@ -268,6 +280,7 @@ impl una_social::ModerationHooks for AlbumModeration {
         item: &'a una_content::ContentMeta,
     ) -> BoxFuture<'a, una_core::Result<()>> {
         Box::pin(async move {
+            hold_items(&mut *conn, item.id).await?;
             sqlx::query!(
                 "UPDATE content SET moderation = 'rejected', updated_at = now()
                  WHERE id IN (SELECT id FROM file_items WHERE album_id = $1)

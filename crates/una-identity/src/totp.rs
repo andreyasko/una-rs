@@ -3,6 +3,7 @@
 use data_encoding::BASE32_NOPAD;
 use hmac::{Hmac, KeyInit, Mac};
 use sha1::Sha1;
+use una_kernel::http::percent_encode;
 
 pub(crate) const SECRET_LEN: usize = 20;
 const STEP_SECS: i64 = 30;
@@ -58,18 +59,6 @@ pub(crate) fn otpauth_uri(secret: &[u8], issuer: &str, account: &str) -> String 
         encode_secret(secret),
         percent_encode(issuer),
     )
-}
-
-fn percent_encode(value: &str) -> String {
-    value
-        .bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
 }
 
 #[cfg(test)]

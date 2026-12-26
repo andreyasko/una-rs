@@ -3,7 +3,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use una_acl::Acl;
 use una_content::html::{RichText, sanitize};
-use una_content::{Audience, ContentState, Moderation, NewContent, ViewerCtx};
+use una_content::{Audience, ContentState, NewContent, ViewerCtx};
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_files::{AlbumPlacement, FileItem};
@@ -343,6 +343,10 @@ async fn update_album(
     )
     .await?;
     let mut tx = state.db().rw().begin().await?;
+    // Before any other row of the album: changing one also writes the
+    // album's prebuilt document, which a delete, an approval and a takedown
+    // take after the shared row.
+    una_content::hold(&mut tx, id).await?;
     kind::audit_staff_change_in(
         &mut tx,
         &state,
@@ -362,14 +366,12 @@ async fn update_album(
     )
     .execute(&mut *tx)
     .await?;
-    let comments_enabled = changes.comments_enabled.unwrap_or(current.comments_enabled);
-    una_content::set_shared(
+    kind::save_shared(
         &mut tx,
         &state,
         id,
-        shared.audience,
-        &shared.picks,
-        comments_enabled,
+        shared.as_ref(),
+        changes.comments_enabled,
     )
     .await?;
     // The album's media share its audience and picks.
@@ -444,20 +446,9 @@ async fn add_items(
     kind::still_posts_in(&state, &item).await?;
     let settings = state.settings().get::<AlbumsSettings>();
     let mut tx = state.db().rw().begin().await?;
-    // Locks the album, so concurrent additions take distinct positions.
-    sqlx::query!("SELECT id FROM albums WHERE id = $1 FOR UPDATE", id.get())
-        .fetch_one(&mut *tx)
-        .await?;
-    // Then its shared row, as an edit does: an album taken down since it was
-    // read takes its new photos along.
-    let moderation = sqlx::query_scalar!(
-        r#"SELECT moderation AS "moderation: Moderation" FROM content
-           WHERE id = $1 AND state <> 'deleted' FOR NO KEY UPDATE"#,
-        id.get(),
-    )
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(Error::not_found("content"))?;
+    // So concurrent additions take distinct positions, and an album taken
+    // down since it was read takes its new photos along.
+    let moderation = una_content::hold(&mut tx, id).await?.moderation;
     let used = sqlx::query!(
         r#"SELECT count(*) AS "n!", COALESCE(max(f.album_position) + 1, 0) AS "next!"
            FROM file_items f JOIN content c ON c.id = f.id

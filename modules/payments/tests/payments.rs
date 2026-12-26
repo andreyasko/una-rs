@@ -950,6 +950,14 @@ async fn a_paid_order_whose_price_is_gone_stays_paid_and_undelivered(pool: PgPoo
         .await
         .unwrap();
     assert_eq!(failure.as_deref(), Some("undelivered"));
+    assert_eq!(order(&app, &ana, id).await["failure"], "undelivered");
+    // A code this version doesn't know isn't passed on.
+    sqlx::query("UPDATE payment_orders SET failure = 'later_code' WHERE id = $1")
+        .bind(id.get())
+        .execute(app.state().db().rw())
+        .await
+        .unwrap();
+    assert_eq!(order(&app, &ana, id).await["failure"], Value::Null);
     assert_eq!(held(&app, ana.profile_id, "premium").await, None);
     assert_eq!(terms(&app, ana.profile_id).await, 0);
 }
@@ -1185,6 +1193,10 @@ async fn a_checkout_stripe_wont_open_fails_the_order(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(failed.as_deref(), Some("checkout_not_opened"));
+    // The buyer is told why too: nothing was asked of them, let alone charged.
+    let mine = app.get("/api/v1/payments/orders", &ana.auth).await;
+    assert_eq!(mine.body["items"][0]["status"], "failed", "{}", mine.body);
+    assert_eq!(mine.body["items"][0]["failure"], "checkout_not_opened");
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1698,8 +1710,15 @@ async fn two_checkouts_paid_at_once_make_one_subscription(pool: PgPool) {
     event(&app, "evt_2", "checkout.session.completed", &two, None).await;
     app.kernel.run_pending().await.unwrap();
 
-    assert_eq!(order(&app, &ana, first).await["status"], "paid");
-    assert_eq!(order(&app, &ana, second).await["status"], "paid");
+    let (kept_order, doubled_order) = (
+        order(&app, &ana, first).await,
+        order(&app, &ana, second).await,
+    );
+    assert_eq!(kept_order["status"], "paid");
+    assert!(kept_order.as_object().unwrap().contains_key("failure"));
+    assert_eq!(kept_order["failure"], Value::Null);
+    assert_eq!(doubled_order["status"], "paid");
+    assert_eq!(doubled_order["failure"], "duplicate_subscription");
     let failure = sqlx::query_scalar!(
         "SELECT failure FROM payment_orders WHERE id = $1",
         second.get()
@@ -2735,6 +2754,7 @@ async fn a_mismatched_payment_refunded_at_stripe_shows_as_refunded(pool: PgPool)
         .get(&format!("/api/v1/admin/payment-orders/{id}"), &boss.auth)
         .await;
     assert_eq!(view.body["failure"], "paid_mismatch", "{}", view.body);
+    assert_eq!(order(&app, &ana, id).await["failure"], "paid_mismatch");
     assert_eq!(view.body["order"]["refunded_amount"], 500, "{}", view.body);
     assert_eq!(view.body["refunds"].as_array().unwrap().len(), 1);
 }
@@ -3606,6 +3626,7 @@ async fn a_members_export_has_their_payments_and_nobody_elses(pool: PgPool) {
     assert_eq!(data["orders"][0]["id"], order.to_string());
     assert_eq!(data["orders"][0]["amount"], 999);
     assert_eq!(data["orders"][0]["role"], "premium");
+    assert_eq!(data["orders"][0].get("failure"), Some(&Value::Null));
     assert_eq!(data["refunds"][0]["order"], order.to_string());
     assert_eq!(data["refunds"][0]["amount"], 100);
     let text = data.to_string();

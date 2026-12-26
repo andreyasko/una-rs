@@ -5,6 +5,8 @@
 //! clients send `Authorization: Bearer <token>`. A web session is only
 //! accepted from its cookie and a native session only as a bearer token.
 
+use std::collections::HashMap;
+
 use axum::extract::FromRequestParts;
 use axum::http::header::{AUTHORIZATION, COOKIE};
 use axum::http::request::Parts;
@@ -294,8 +296,18 @@ pub async fn viewer_for_session(state: &AppState, session: Id) -> Result<Option<
 /// outside a request (what a notification's recipient may see): the
 /// profile's own and its account's.
 pub async fn profile_roles(state: &AppState, profile: Id) -> Result<RoleSet> {
-    let Some(row) = sqlx::query!(
-        r#"SELECT a.status AS "account_status: AccountStatus",
+    Ok(roles_of_profiles(state, &[profile])
+        .await?
+        .remove(&profile)
+        .unwrap_or_else(RoleSet::guest))
+}
+
+/// [`profile_roles`] of each of `profiles`, in one query; a guest's for
+/// one that isn't there.
+pub async fn roles_of_profiles(state: &AppState, profiles: &[Id]) -> Result<HashMap<Id, RoleSet>> {
+    let ids: Vec<i64> = profiles.iter().map(|id| id.get()).collect();
+    let rows = sqlx::query!(
+        r#"SELECT p.id AS "id: Id", a.status AS "account_status: AccountStatus",
                   a.email_verified_at IS NOT NULL AS "email_verified!",
                   p.status AS "profile_status: ProfileStatus",
                   ARRAY(SELECT r.role FROM account_roles r
@@ -305,29 +317,31 @@ pub async fn profile_roles(state: &AppState, profile: Id) -> Result<RoleSet> {
                         WHERE r.profile_id = p.id AND (r.expires_at IS NULL OR r.expires_at > now()))
                       AS "roles!"
            FROM profiles p JOIN accounts a ON a.id = p.account_id
-           WHERE p.id = $1"#,
-        profile.get(),
+           WHERE p.id = ANY($1)"#,
+        &ids,
     )
-    .fetch_optional(state.db().ro())
-    .await?
-    else {
-        return Ok(RoleSet::guest());
-    };
+    .fetch_all(state.db().ro())
+    .await?;
     let settings = state.settings().get::<IdentitySettings>();
-    Ok(Standing {
-        signed_in: true,
-        account_suspended: row.account_status != AccountStatus::Active,
-        email_verified: row.email_verified,
-        require_verified_email: settings.require_verified_email,
-        no_profile: false,
-        profile_pending: row.profile_status == ProfileStatus::Pending,
-        profile_suspended: matches!(
-            row.profile_status,
-            ProfileStatus::Suspended | ProfileStatus::Deleted
-        ),
-        assigned: row.roles,
-    }
-    .roles())
+    let mut roles: HashMap<Id, RoleSet> =
+        profiles.iter().map(|id| (*id, RoleSet::guest())).collect();
+    roles.extend(rows.into_iter().map(|row| {
+        let standing = Standing {
+            signed_in: true,
+            account_suspended: row.account_status != AccountStatus::Active,
+            email_verified: row.email_verified,
+            require_verified_email: settings.require_verified_email,
+            no_profile: false,
+            profile_pending: row.profile_status == ProfileStatus::Pending,
+            profile_suspended: matches!(
+                row.profile_status,
+                ProfileStatus::Suspended | ProfileStatus::Deleted
+            ),
+            assigned: row.roles,
+        };
+        (row.id, standing.roles())
+    }));
+    Ok(roles)
 }
 
 /// A live session by its token's hash, or by its id (an empty hash matches none).

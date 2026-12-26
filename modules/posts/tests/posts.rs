@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_core::Clock;
 use una_posts::PostsSettings;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, blocked, meanwhile};
 
 async fn app(pool: &PgPool) -> TestApp {
     let app = TestApp::new(
@@ -192,7 +192,10 @@ async fn drafts_schedules_and_publishing(pool: PgPool) {
 
     let at = (app.clock.now() + chrono::Duration::hours(1)).to_rfc3339();
     let past = app.post("/api/v1/posts", &ana.auth, json!({ "title": "Late", "body_html": "<p>x</p>", "status": "scheduled", "publish_at": "2000-01-01T00:00:00Z" })).await;
-    assert_eq!(past.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        (past.status, &past.body["errors"][0]["code"]),
+        (StatusCode::UNPROCESSABLE_ENTITY, &json!("not_in_future"))
+    );
     let scheduled = post(&app, &ana, json!({ "title": "Later", "body_html": "<p>soon</p>", "status": "scheduled", "publish_at": at })).await;
     assert_eq!(scheduled["state"], "scheduled");
     assert_eq!(
@@ -203,6 +206,38 @@ async fn drafts_schedules_and_publishing(pool: PgPool) {
         ),
         ["Later"]
     );
+    // A new time alone moves it, checked as on creation.
+    let scheduled_uri = format!("/api/v1/posts/{}", scheduled["id"].as_str().unwrap());
+    let later = app.clock.now() + chrono::Duration::hours(5);
+    let moved = app
+        .patch(&scheduled_uri, &ana.auth, json!({ "publish_at": later }))
+        .await;
+    assert_eq!(moved.status, StatusCode::OK, "{}", moved.body);
+    let time = |post: &Value| -> chrono::DateTime<chrono::Utc> {
+        serde_json::from_value(post["publish_at"].clone()).unwrap()
+    };
+    assert_eq!(
+        (time(&moved.body).timestamp(), &moved.body["state"]),
+        (later.timestamp(), &json!("scheduled"))
+    );
+    let missed = app
+        .patch(
+            &scheduled_uri,
+            &ana.auth,
+            json!({ "publish_at": "2000-01-01T00:00:00Z" }),
+        )
+        .await;
+    assert_eq!(
+        (missed.status, &missed.body["errors"][0]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!({ "field": "publish_at", "code": "not_in_future", "message": "Choose a time in the future." })
+        )
+    );
+    let kept = app
+        .patch(&scheduled_uri, &ana.auth, json!({ "title": "Later" }))
+        .await;
+    assert_eq!(time(&kept.body).timestamp(), later.timestamp());
 
     // The minute cron publishes what's due.
     sqlx::query(
@@ -572,6 +607,118 @@ async fn covers_attachments_categories_and_sorts(pool: PgPool) {
     );
 }
 
+/// The cover an edit replaces or takes off leaves the post, but for one the
+/// same edit names as an attachment. A cover is an image.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_replaced_cover_leaves_the_post(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let upload = async |name: &str, bytes: &[u8]| {
+        app.upload(&ana.auth, name, bytes).await.body["id"].clone()
+    };
+    let (one, two) = (
+        upload("one.jpg", &jpeg()).await,
+        upload("two.jpg", &jpeg()).await,
+    );
+    let photo = upload("photo.jpg", &jpeg()).await;
+    let pdf = upload("doc.pdf", b"%PDF-1.4\n%%EOF\n").await;
+
+    let not_image = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "x", "body_html": "y", "cover_media_id": pdf }),
+        )
+        .await;
+    let refused = (json!("cover_media_id"), json!("not_an_image"));
+    let error = |reply: &una_testkit::Reply| {
+        let e = &reply.body["errors"][0];
+        (e["field"].clone(), e["code"].clone())
+    };
+    assert_eq!(not_image.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&not_image), refused);
+
+    let created = post(
+        &app,
+        &ana,
+        json!({ "title": "x", "body_html": "y", "cover_media_id": one, "media_ids": [photo, pdf] }),
+    )
+    .await;
+    let uri = format!("/api/v1/posts/{}", created["id"].as_str().unwrap());
+    let edit = async |changes: Value| {
+        let edited = app.patch(&uri, &ana.auth, changes).await;
+        assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+        let media: Vec<Value> = edited.body["media"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["id"].clone())
+            .collect();
+        (edited.body["cover"]["id"].clone(), media)
+    };
+    let files = vec![photo.clone(), pdf.clone()];
+    assert_eq!(
+        edit(json!({ "cover_media_id": two })).await,
+        (two.clone(), files.clone())
+    );
+    for media in [json!(null), json!([photo])] {
+        let as_cover = app
+            .patch(
+                &uri,
+                &ana.auth,
+                json!({ "cover_media_id": pdf, "media_ids": media }),
+            )
+            .await;
+        assert_eq!(error(&as_cover), refused, "{}", as_cover.body);
+    }
+    // Kept as an attachment by the edit that takes it off as the cover.
+    assert_eq!(
+        edit(json!({ "cover_media_id": null, "media_ids": [two, photo] })).await,
+        (Value::Null, vec![two.clone(), photo.clone()])
+    );
+    assert_eq!(
+        edit(json!({ "cover_media_id": two })).await,
+        (two, vec![photo.clone()])
+    );
+    assert_eq!(
+        edit(json!({ "cover_media_id": null })).await,
+        (Value::Null, vec![photo])
+    );
+}
+
+/// A summary its author wrote stays when only the text changes; one that
+/// was the start of the old text follows the new one, and so does one
+/// emptied.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edited_text_keeps_the_authors_summary(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let own = post(
+        &app,
+        &ana,
+        json!({ "title": "x", "body_html": "<p>Old</p>", "summary": "Mine" }),
+    )
+    .await;
+    let made = post(
+        &app,
+        &ana,
+        json!({ "title": "x", "body_html": "<p>Tom &amp; Jerry &lt;3</p><p>Old</p>" }),
+    )
+    .await;
+    let edit = async |id: &Value, changes: Value| {
+        let uri = format!("/api/v1/posts/{}", id.as_str().unwrap());
+        app.patch(&uri, &ana.auth, changes).await.body["summary"].clone()
+    };
+    let new_text = json!({ "body_html": "<p>New</p>" });
+    assert_eq!(edit(&own["id"], new_text.clone()).await, "Mine");
+    assert_eq!(edit(&made["id"], new_text).await, "New");
+    assert_eq!(edit(&own["id"], json!({ "summary": "" })).await, "New");
+    assert_eq!(
+        edit(&own["id"], json!({ "body_html": "<p>Newer</p>" })).await,
+        "Newer"
+    );
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_new_cover_counts_as_an_attachment(pool: PgPool) {
     let app = app(&pool).await;
@@ -808,4 +955,213 @@ async fn categories_count_the_posts_the_viewer_may_see(pool: PgPool) {
         let listed = app.get("/api/v1/posts?category=1", who).await.body;
         assert_eq!(listed["items"].as_array().unwrap().len(), news);
     }
+}
+
+/// What the row of the post `id` says of its state, and its title.
+async fn stored(pool: &PgPool, id: &str) -> (String, String) {
+    sqlx::query_as(
+        "SELECT c.state::text, p.title FROM content c JOIN posts p USING (id) WHERE c.id = $1",
+    )
+    .bind(id.parse::<i64>().unwrap())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// An edit decides on the post as it is when it is written: one that read
+/// it before it was deleted or hidden doesn't bring it back.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_brings_back_no_post_deleted_or_hidden_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let draft = json!({ "title": "Plan", "body_html": "<p>Plan</p>", "status": "draft" });
+    let deleted = "UPDATE content SET state = 'deleted' WHERE id = $1";
+    let hidden = "UPDATE content SET state = 'hidden' WHERE id = $1";
+    for (written, edit) in [
+        (draft.clone(), json!({ "status": "published" })),
+        (
+            simple("Plan"),
+            json!({ "title": "Again", "status": "hidden" }),
+        ),
+        (simple("Plan"), json!({ "title": "Again" })),
+    ] {
+        let id = post(&app, &ana, written).await["id"].clone();
+        let id = id.as_str().unwrap();
+        let path = format!("/api/v1/posts/{id}");
+        let edited = meanwhile(&pool, deleted, id, app.patch(&path, &ana.auth, edit)).await;
+        edited.assert_status(StatusCode::NOT_FOUND);
+        assert_eq!(
+            stored(&pool, id).await,
+            ("deleted".into(), "Plan".to_owned())
+        );
+    }
+
+    // A moderator's hide stays, whatever state the edit asked for, and the
+    // rest of the edit is kept. Its author may show it again once they see
+    // that it is hidden, as before.
+    let id = post(&app, &ana, draft).await["id"].clone();
+    let id = id.as_str().unwrap();
+    let path = format!("/api/v1/posts/{id}");
+    let edit = json!({ "title": "Again", "status": "published" });
+    let edited = meanwhile(&pool, hidden, id, app.patch(&path, &ana.auth, edit.clone())).await;
+    assert_eq!(edited.assert_ok()["state"], "hidden");
+    assert_eq!(
+        stored(&pool, id).await,
+        ("hidden".into(), "Again".to_owned())
+    );
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(app.published::<una_content::ItemPublished>().await.len(), 2);
+    let shown = app.patch(&path, &ana.auth, edit).await;
+    assert_eq!(shown.assert_ok()["state"], "published");
+}
+
+/// A scheduled post whose time came while it was edited stays published: a
+/// new time or a return to the drafts comes too late.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_takes_back_no_post_published_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let at = |days| (app.clock.now() + chrono::Duration::days(days)).to_rfc3339();
+    let published =
+        "UPDATE content SET state = 'published', published_at = now(), publish_at = NULL
+                     WHERE id = $1";
+    let refused = StatusCode::CONFLICT;
+    for (edit, answer) in [
+        (json!({ "status": "draft" }), refused),
+        (
+            json!({ "status": "scheduled", "publish_at": at(3) }),
+            refused,
+        ),
+        (json!({ "publish_at": at(3) }), StatusCode::OK),
+    ] {
+        let mut body = simple("Soon");
+        body["status"] = json!("scheduled");
+        body["publish_at"] = json!(at(1));
+        let id = post(&app, &ana, body).await["id"].clone();
+        let id = id.as_str().unwrap();
+        let path = format!("/api/v1/posts/{id}");
+        let edited = meanwhile(&pool, published, id, app.patch(&path, &ana.auth, edit)).await;
+        edited.assert_status(answer);
+        let after = app.get(&path, &ana.auth).await;
+        assert_eq!(after.assert_ok()["state"], "published");
+        assert_eq!(after.body["publish_at"], Value::Null);
+    }
+}
+
+/// An edit writes the audience and whether there are comments only where it
+/// asks for them: what someone else changed meanwhile stays.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_of_the_text_keeps_an_audience_narrowed_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let id = post(&app, &ana, simple("Plan")).await["id"].clone();
+    let id = id.as_str().unwrap();
+    let path = format!("/api/v1/posts/{id}");
+    let narrowed =
+        "UPDATE content SET audience = 'private', comments_enabled = false WHERE id = $1";
+    let edit = app.patch(&path, &ana.auth, json!({ "title": "Again" }));
+    let edited = meanwhile(&pool, narrowed, id, edit).await;
+    assert_eq!(edited.assert_ok()["title"], "Again");
+    assert_eq!(edited.body["audience"], "private");
+    assert_eq!(edited.body["comments_enabled"], false);
+}
+
+/// An edit writes the category only where it names another than the one it
+/// read: a move made meanwhile stays, and so does a category's delete.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_keeps_a_post_where_it_was_moved_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    sqlx::query(
+        "INSERT INTO post_categories (id, slug, name) VALUES (1, 'news', 'News'), (2, 'notes', 'Notes')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut plan = simple("Plan");
+    plan["category_id"] = json!("1");
+    let moved = "WITH held AS (UPDATE content SET updated_at = now() WHERE id = $1 RETURNING id)
+                 UPDATE posts SET category_id = 2 WHERE id = (SELECT id FROM held)";
+    for edit in [
+        json!({ "title": "Again" }),
+        json!({ "title": "Again", "category_id": "1" }),
+    ] {
+        let id = post(&app, &ana, plan.clone()).await["id"].clone();
+        let id = id.as_str().unwrap();
+        let path = format!("/api/v1/posts/{id}");
+        let edited = meanwhile(&pool, moved, id, app.patch(&path, &ana.auth, edit)).await;
+        assert_eq!(edited.assert_ok()["title"], "Again");
+        assert_eq!(edited.body["category"]["slug"], "notes");
+    }
+    // Asked for, it is moved; to one that isn't there, it is refused.
+    let id = post(&app, &ana, plan).await["id"].clone();
+    let path = format!("/api/v1/posts/{}", id.as_str().unwrap());
+    for (asked, slug) in [(json!("2"), json!("notes")), (Value::Null, Value::Null)] {
+        let edit = json!({ "category_id": asked });
+        let edited = app.patch(&path, &ana.auth, edit).await;
+        assert_eq!(edited.assert_ok()["category"]["slug"], slug);
+    }
+    let edit = json!({ "category_id": "3" });
+    let refused = app.patch(&path, &ana.auth, edit).await;
+    refused.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// A post that goes into a category deleted at the same moment is refused,
+/// as one that asks for it a moment later is.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_category_deleted_meanwhile_is_unknown(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    sqlx::query(
+        "INSERT INTO post_categories (id, slug, name) VALUES (1, 'news', 'News'), (2, 'notes', 'Notes')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let deleted = "DELETE FROM post_categories WHERE id = $1";
+    let id = post(&app, &ana, simple("Plan")).await["id"].clone();
+    let path = format!("/api/v1/posts/{}", id.as_str().unwrap());
+    let edit = app.patch(&path, &ana.auth, json!({ "category_id": "1" }));
+    let edited = meanwhile(&pool, deleted, "1", edit).await;
+    edited.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(edited.body["errors"][0]["code"], "unknown_category");
+    let mut plan = simple("Another");
+    plan["category_id"] = json!("2");
+    let create = app.post("/api/v1/posts", &ana.auth, plan);
+    let created = meanwhile(&pool, deleted, "2", create).await;
+    created.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(created.body["errors"][0]["code"], "unknown_category");
+}
+
+/// A category deleted while a post is moved into it waits for the move, and
+/// leaves the post in none.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_category_is_deleted_after_the_post_that_goes_into_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    sqlx::query("INSERT INTO post_categories (id, slug, name) VALUES (1, 'news', 'News')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let id = post(&app, &ana, simple("Plan")).await["id"].clone();
+    let id = id.as_str().unwrap();
+    let mut gate = pool.begin().await.unwrap();
+    una_content::hold_all(&mut gate, &[id.parse().unwrap()])
+        .await
+        .unwrap();
+    let path = format!("/api/v1/posts/{id}");
+    let edit = app.patch(&path, &ana.auth, json!({ "category_id": "1" }));
+    let delete = async {
+        blocked(&mut gate, 1).await;
+        let delete = sqlx::query("DELETE FROM post_categories WHERE id = 1").execute(&pool);
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(delete, release).0.unwrap();
+    };
+    let (edited, ()) = futures::join!(edit, delete);
+    edited.assert_ok();
+    let after = app.get(&path, &ana.auth).await;
+    assert!(after.assert_ok()["category"].is_null(), "{}", after.body);
 }

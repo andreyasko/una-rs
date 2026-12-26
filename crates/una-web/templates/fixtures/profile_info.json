@@ -8,7 +8,15 @@
     "list.Likes.a": "Apples",
     "list.Likes.b": "Books",
     "form.fields.bio": "Bio",
-    "form.fields.single": "Single"
+    "form.fields.single": "Single",
+    "form.fields.smoker": "Smoker",
+    "form.fields.age": "Age",
+    "form.fields.birthday": "Birthday",
+    "form.fields.since": "Here since",
+    "form.fields.quote": "Quote",
+    "form.fields.nothing": "Nothing",
+    "web.profile.info.yes": "Yes",
+    "web.profile.info.no": "No"
   },
   "block": {
     "kind": "fields.profile_info",
@@ -67,7 +75,7 @@
           "label_key": "form.fields.bio",
           "value": {
             "type": "rich_text",
-            "value_html": "<p>x</p>"
+            "value_html": "<p>Reads <strong>slowly</strong>, <a href=\"https://example.com/\" rel=\"nofollow noopener\">here</a>.</p><ul><li>Novels</li></ul>"
           },
           "audience": null
         },
@@ -77,6 +85,61 @@
           "value": {
             "type": "boolean",
             "value": true
+          },
+          "audience": null
+        },
+        {
+          "name": "smoker",
+          "label_key": "form.fields.smoker",
+          "value": {
+            "type": "boolean",
+            "value": false
+          },
+          "audience": null
+        },
+        {
+          "name": "age",
+          "label_key": "form.fields.age",
+          "value": {
+            "type": "range",
+            "min": 18.0,
+            "max": 32.5
+          },
+          "audience": null
+        },
+        {
+          "name": "birthday",
+          "label_key": "form.fields.birthday",
+          "value": {
+            "type": "date",
+            "value": "1990-05-04"
+          },
+          "audience": null
+        },
+        {
+          "name": "since",
+          "label_key": "form.fields.since",
+          "value": {
+            "type": "datetime",
+            "value": "2026-12-15T18:00:00Z"
+          },
+          "audience": null
+        },
+        {
+          "name": "quote",
+          "label_key": "form.fields.quote",
+          "value": {
+            "type": "textarea",
+            "value": "One line,\nand another"
+          },
+          "audience": null
+        },
+        {
+          "name": "nothing",
+          "label_key": "form.fields.nothing",
+          "value": {
+            "type": "rich_text",
+            "value_html": ""
           },
           "audience": null
         }

@@ -18,10 +18,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 pub mod guardrails;
+mod letters;
 mod recorded;
 mod replica;
 mod reply;
 
+pub use letters::mailboxes;
 pub use recorded::Notified;
 pub use replica::Replica;
 
@@ -46,6 +48,79 @@ use una_kernel::{
 use una_mail::{Mailer, SentEmail};
 
 pub use serde_json;
+
+/// Prints what an `internal` problem was, which its body doesn't say: a test
+/// that fails on one then shows why.
+fn print_fault(uri: &str, response: &axum::response::Response) {
+    if let Some(una_kernel::http::Fault(fault)) = response.extensions().get() {
+        eprintln!("{uri} answered an internal error: {fault}");
+    }
+}
+
+/// Waits until `n` statements in this test's database wait for a row or an
+/// advisory lock another transaction holds. `conn` is the one holding it, so the wait takes no
+/// connection from the requests. For a test of what two changes at once do:
+/// each is known to have come as far as the row before it is let go.
+///
+/// # Panics
+/// When they aren't waiting after half a minute.
+pub async fn blocked(conn: &mut sqlx::PgConnection, n: i64) {
+    for _ in 0..3_000 {
+        // A transaction otherwise keeps seeing the activity it saw first.
+        sqlx::query("SELECT pg_stat_clear_snapshot()")
+            .execute(&mut *conn)
+            .await
+            .expect("forgetting the activity seen before");
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'
+               AND wait_event IN ('transactionid', 'tuple', 'advisory')",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .expect("reading what waits for a lock");
+        if waiting >= n {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("{n} statements should be waiting for a lock by now");
+}
+
+/// Answers `request` when `change`, a statement on the row `$1`, is
+/// committed after the request has read the row and before it writes: the
+/// change is made in a transaction of its own, let go of once the request
+/// waits for it. For a test of what a write does with a row that is no
+/// longer what it read:
+///
+/// ```ignore
+/// let hidden = "UPDATE content SET state = 'hidden' WHERE id = $1";
+/// let edited = meanwhile(&pool, hidden, id, app.patch(&path, &ana.auth, edit)).await;
+/// ```
+///
+/// # Panics
+/// When the request hasn't waited for the row after half a minute.
+pub async fn meanwhile<R: Future>(
+    pool: &PgPool,
+    change: &'static str,
+    id: &str,
+    request: R,
+) -> R::Output {
+    let id: Id = id.parse().expect("an id");
+    let mut other = pool.begin().await.expect("a connection of its own");
+    let changed = sqlx::query(change)
+        .bind(id.get())
+        .execute(&mut *other)
+        .await
+        .expect("the change made meanwhile");
+    assert_ne!(changed.rows_affected(), 0, "nothing to change at {id}");
+    let release = async {
+        blocked(&mut other, 1).await;
+        other.commit().await.expect("committing the change");
+    };
+    let (answer, ()) = tokio::join!(request, release);
+    answer
+}
 
 /// What a module outside the tree tests on: the platform's migrations and
 /// those `modules` bring, as a server composes them. `#[sqlx::test]` wants
@@ -413,6 +488,7 @@ impl TestApp {
         }
         .unwrap();
         let response = self.router.clone().oneshot(request).await.unwrap();
+        print_fault(uri, &response);
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
@@ -461,6 +537,7 @@ impl TestApp {
             .oneshot(request.body(Body::from(body.to_string())).unwrap())
             .await
             .unwrap();
+        print_fault(uri, &response);
         let status = response.status();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         (status, String::from_utf8_lossy(&bytes).into_owned())
@@ -489,6 +566,7 @@ impl TestApp {
             .oneshot(request.body(Body::from(body)).unwrap())
             .await
             .unwrap();
+        print_fault("/api/v1/uploads", &response);
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
@@ -525,6 +603,7 @@ impl TestApp {
             .oneshot(request.body(Body::empty()).unwrap())
             .await
             .unwrap();
+        print_fault(path, &response);
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response

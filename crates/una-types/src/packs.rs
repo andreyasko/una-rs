@@ -4,8 +4,6 @@
 //! into a versioned, SHA-256 digest-bound unit that installs atomically in one
 //! transaction with zero runtime DDL and zero arbitrary code execution.
 
-use std::fmt::Write as _;
-
 use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
@@ -17,6 +15,7 @@ use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
+use una_kernel::digest::hex;
 use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -206,12 +205,7 @@ struct Cursor(Id);
 fn pack_digest(pack_key: &str, spec: &AppPackSpec) -> String {
     let payload = json!({ "pack_key": pack_key, "manifest": spec });
     let bytes = serde_json::to_vec(&payload).unwrap_or_default();
-    let hash = Sha256::digest(&bytes);
-    let mut out = String::with_capacity(64);
-    for b in hash {
-        let _ = write!(&mut out, "{b:02x}");
-    }
-    out
+    hex(&Sha256::digest(&bytes))
 }
 
 /// Built-in starter recipes operators can stage and install in two clicks.
@@ -694,4 +688,47 @@ async fn set_pack_disabled(
         .await?
         .ok_or(Error::not_found("app pack"))?;
     Ok(Json(updated))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Digests are stored with their packs and compared with new ones: what
+    /// one is made from can't change. Its keys are in the order they are
+    /// declared, not sorted.
+    #[test]
+    fn a_packs_digest_is_what_it_was() {
+        let spec: AppPackSpec = serde_json::from_value(json!({
+            "types": [{
+                "type_key": "job_listing",
+                "label_en": "Job",
+                "label_ru": "Вакансия",
+                "plural_en": "Jobs",
+                "plural_ru": "Вакансии",
+                "fields": [{
+                    "name": "location",
+                    "label_en": "Location",
+                    "label_ru": "Локация",
+                    "kind": "text",
+                    "slot": "text_slot_1"
+                }]
+            }],
+            "signals": [{
+                "signal_key": "job_audit",
+                "label_en": "Audit",
+                "label_ru": "Аудит",
+                "event_type": "types.item_created",
+                "filter_type_key": "job_listing",
+                "action_kind": "audit_event",
+                "action_config_json": "{\"z\":1,\"a\":{\"y\":2,\"b\":3}}",
+                "daily_budget": 100
+            }]
+        }))
+        .unwrap();
+        assert_eq!(
+            pack_digest("job_board", &spec),
+            "2d475dfd589a364b04a3185b290ac3fdba981af5b2e09383bdc35722736f6a7f"
+        );
+    }
 }

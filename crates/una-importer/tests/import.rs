@@ -5991,6 +5991,37 @@ async fn timeline_comments_come_with_their_posts(pool: PgPool) {
     source
         .run("INSERT INTO bx_timeline_comments (cmt_id, cmt_object_id, cmt_author_id, cmt_text, cmt_time) VALUES (10, 4, 2, 'Clear today.', 1750600000)")
         .await;
+    // The comment on post 1's event is deleted here once Brook has answered
+    // it: its place stays, and none of UNA's words come back to it.
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT c.id FROM comments c JOIN content i ON i.id = c.id
+         WHERE c.target_id = $1 AND c.body = 'Seen on the timeline.'",
+    )
+    .bind(post(1))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let answered = app
+        .post(
+            &format!("/api/v1/content/{}/comments", post(1)),
+            &brook,
+            serde_json::json!({ "body": "So did I.", "parent_id": kept.to_string() }),
+        )
+        .await;
+    assert_eq!(answered.status, StatusCode::CREATED, "{}", answered.body);
+    let gone = app.delete(&format!("/api/v1/comments/{kept}"), &ada).await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    let words = async || -> (String, i64) {
+        sqlx::query_as(
+            "SELECT body, (SELECT count(*) FROM content_search WHERE content_id = $1 AND document <> '')
+             FROM comments WHERE id = $1",
+        )
+        .bind(kept)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(words().await, (String::new(), 0));
     let theirs = async |app: &TestApp| {
         assert_eq!(
             comments_of(app, fog, &Auth::None).await[0],
@@ -6018,7 +6049,8 @@ async fn timeline_comments_come_with_their_posts(pool: PgPool) {
     balanced(&full);
     let brought = counts(&full, "feed_comment");
     assert_eq!(brought.removed, 1, "{brought:?}");
-    assert_eq!(brought.skipped.get("deleted_in_una_rs"), Some(&1));
+    assert_eq!(brought.skipped.get("deleted_in_una_rs"), Some(&2));
+    assert_eq!(words().await, (String::new(), 0), "words UNA still has");
     theirs(&app).await;
     assert!(bodies(&app.get(&closed, &ada).await).is_empty());
     // Three shown comments of the four there are: Ada's is deleted.
@@ -6028,6 +6060,52 @@ async fn timeline_comments_come_with_their_posts(pool: PgPool) {
         2,
         "Brook's and the new one; the held one is in the moderation queue (A5)"
     );
+}
+
+/// A comment deleted in una-rs whose row is gone, with the last answer to
+/// it, stays deleted while UNA has both, and what UNA's members answer to it
+/// since stands alone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn comments_gone_here_stay_gone(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "comments_gone", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    // Brook's comment on Ada's post, which she answered.
+    let answer = Entity::PostComment.id(2, 1_750_011_100).get();
+    for id in [post_comment_one(), answer] {
+        let gone = app.delete(&format!("/api/v1/comments/{id}"), &ada).await;
+        assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    }
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM content WHERE id = ANY($1)")
+        .bind(vec![post_comment_one(), answer])
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    let before = comments_of(&app, post(1), &Auth::None).await;
+    source
+        .run(
+            "INSERT INTO bx_posts_cmts (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time)
+             VALUES (700, 1, 1, 3, 1, 'It did.', 1752000002)",
+        )
+        .await;
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        balanced(&report);
+        let now = comments_of(&app, post(1), &Auth::None).await;
+        assert_eq!(now.len(), before.len() + 1, "full: {full}: {now:?}");
+        assert!(now.contains(&"It did.".to_owned()), "{now:?}");
+        let skipped = &counts(&report, "post_comment").skipped;
+        assert_eq!(
+            skipped.get("deleted_in_una_rs"),
+            full.then_some(&2),
+            "full: {full}: {report}"
+        );
+    }
 }
 
 /// UNA's likes and reactions are una-rs's reactions, one of a member on
@@ -9499,6 +9577,54 @@ async fn a_full_run_takes_back_what_una_removed(pool: PgPool) {
             .unwrap();
         assert_eq!(held, 2);
     }
+}
+
+/// A message sent here at the moment the importer takes back the talk UNA
+/// removed: the run waits for it, sees it and leaves the talk with it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_message_sent_as_its_talk_is_taken_back_stays(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "talk_race", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    for change in [
+        "DELETE FROM bx_messenger_lots WHERE id = 2",
+        "DELETE FROM bx_messenger_jots WHERE lot_id = 2",
+    ] {
+        source.run(change).await;
+    }
+    // What sending one does, stopped before it is saved. It names no author:
+    // the run would wait for whoever is named long before it comes to talks.
+    let talk = talk(2).parse::<i64>().unwrap();
+    let mut sending = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE")
+        .bind(talk)
+        .execute(&mut *sending)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO messages (id, conversation_id, body_html, body_text)
+         VALUES (1, $1, '<p>Still there?</p>', 'Still there?')",
+    )
+    .bind(talk)
+    .execute(&mut *sending)
+    .await
+    .unwrap();
+    let url = source.url();
+    let (report, ()) = tokio::join!(import(&app, &url, false), async {
+        una_testkit::blocked(&mut sending, 1).await;
+        sending.commit().await.unwrap();
+    });
+    assert_eq!(counts(&report, "talk").removed, 0, "{report}");
+    let left: Vec<String> =
+        sqlx::query_scalar("SELECT body_text FROM messages WHERE conversation_id = $1")
+            .bind(talk)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(left, ["Still there?"]);
 }
 
 /// Counts the statements this thread sends about messages, to UNA and to

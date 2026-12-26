@@ -22,7 +22,7 @@ import { unaRsRequest } from 'app/lib/una-rs/http';
 import { send as sendWrite } from 'app/lib/una-rs/pending';
 import { refreshLists } from 'app/lib/una-rs/actions';
 import { useCatalog } from 'app/lib/una-rs/use-catalog';
-import { choicesKey } from 'app/lib/una-rs/my-groups';
+import { choicesKey, useMyGroups } from 'app/lib/una-rs/my-groups';
 import { toUser } from 'app/lib/una-rs/page';
 import { SESSION_CLIENT, saveSession } from 'app/lib/una-rs/session';
 import { lineParts } from 'app/lib/una-rs/page';
@@ -30,177 +30,23 @@ import { resolveLabelStyle, type FormRequiredMark } from 'app/lib/form/label-sty
 import AuthBlockPart from 'app/ui/molecules/auth/auth-block-part';
 import BlockNotice from 'app/ui/molecules/page/block-notice';
 import DropdownMenu, { type DropdownMenuItemData } from 'app/ui/atoms/dropdown-menu';
-import { audienceStateKey, entryInput, problemTarget, rangeBounds, stateKey } from 'app/lib/una-rs/fields';
+import { problemTarget, rangeBounds } from 'app/lib/una-rs/fields';
+import {
+    ROLES, SHOWN, applies, audienceKey, audiencesIn, bodyOf, checkForm, describe, formWord, helpWord, mayBeEmpty, ownWords, presetOf, refusalWord,
+    settledAudience, startValues, statusesFor,
+    type FieldDesc, type FormDoc, type ItemGroup, type Wrong,
+} from 'app/lib/una-rs/form-model';
 import { AUDIENCE_ICONS, AUDIENCE_WORDS } from './profile-info';
-import { EMPTY_POLL, RsPollField, pollBody } from './attachments';
-import { ProfileImages, RsMediaField, type Accept } from './media';
+import { RsPollField } from './attachments';
+import { ProfileImages, RsMediaField } from './media';
 
-type FormDoc = Schema<'Form'>;
-type Widget = Schema<'Widget'>;
 type Problem = Schema<'Problem'>;
-type Hint = Schema<'FieldHint'>;
 type Audience = Schema<'FieldAudience'>;
-
-type Prop = {
-    type?: string | string[];
-    enum?: string[];
-    format?: string;
-    $ref?: string;
-    oneOf?: Prop[];
-    anyOf?: Prop[];
-    maxLength?: number;
-    minimum?: number;
-    maximum?: number;
-    properties?: Record<string, Prop>;
-    default?: unknown;
-};
-
-type FieldDesc = {
-    /** The schema property: `display_name`, or `fields.birthday` for a field the site defines. */
-    name: string;
-    /** What the form state keeps it under (`stateKey`): react-hook-form would read the dots as a path. */
-    key: string;
-    /** Its hint, for a field that comes with one. */
-    hint?: Hint;
-    widget: Widget | 'unsupported';
-    prop: Prop;
-    nullable: boolean;
-    required: boolean;
-    options?: string | null;
-    /** For media fields: what may be uploaded. */
-    accept?: Accept;
-    /** A link on the field's label line ("Forgot password?"). */
-    link?: Schema<'FieldLink'> | null;
-};
-
-/** A property's schema with `$ref`s followed and `null` alternatives folded into `nullable`. */
-function resolveProp(schema: any, start: Prop): { prop: Prop; nullable: boolean } {
-    let prop = start ?? {};
-    // A default sits next to a `$ref`, not in the referenced type.
-    const fallback = prop.default;
-    let nullable = false;
-    for (let depth = 0; depth < 5; depth++) {
-        if (prop.$ref) {
-            prop = schema.$defs?.[prop.$ref.split('/').pop() ?? ''] ?? {};
-            continue;
-        }
-        const alternatives = prop.oneOf ?? prop.anyOf;
-        if (alternatives) {
-            const real = alternatives.filter((p) => p.type !== 'null');
-            nullable ||= real.length < alternatives.length;
-            prop = real[0] ?? {};
-            continue;
-        }
-        break;
-    }
-    if (Array.isArray(prop.type)) {
-        nullable ||= prop.type.includes('null');
-        prop = { ...prop, type: prop.type.find((t) => t !== 'null') };
-    }
-    if (prop.default === undefined && fallback !== undefined) prop = { ...prop, default: fallback };
-    return { prop, nullable };
-}
-
-function inferWidget(prop: Prop): FieldDesc['widget'] {
-    if (prop.enum) return 'select';
-    if (prop.type === 'boolean') return 'toggle';
-    if (prop.type === 'integer' || prop.type === 'number') return 'number';
-    if (prop.format === 'date-time') return 'date_time';
-    if (prop.type === 'string') return 'text';
-    return 'unsupported';
-}
-
-/** The form's fields in display order: hinted ones first, then the rest of the schema. */
-function describe(form: FormDoc): FieldDesc[] {
-    const schema = form.schema as any;
-    const properties: Record<string, Prop> = schema.properties ?? {};
-    const required = new Set<string>(schema.required ?? []);
-    const hinted = form.fields.map((h) => h.field);
-    const names = [...hinted, ...Object.keys(properties).filter((n) => !hinted.includes(n))];
-    return names
-        .filter((name) => properties[name])
-        .map((name) => {
-            const hint = form.fields.find((h) => h.field === name);
-            const { prop, nullable } = resolveProp(schema, properties[name]!);
-            return {
-                name,
-                key: stateKey(name),
-                hint,
-                widget: hint?.widget ?? inferWidget(prop),
-                prop,
-                nullable,
-                required: required.has(name) || !!hint?.required,
-                options: hint?.options,
-                accept: hint?.accept as Accept | undefined,
-                link: hint?.link ?? null,
-            };
-        });
-}
-
-/** Fields drawn here. */
-const SHOWN: ReadonlySet<FieldDesc['widget']> = new Set([
-    'text', 'textarea', 'rich_text', 'email', 'password', 'number', 'toggle', 'date_time', 'date', 'select', 'radio',
-    'multi_select', 'checkboxes', 'range', 'context', 'media', 'poll',
-]);
-
-/** The viewer's time zone as the tz database names it (`Europe/Berlin`), or nothing. */
-function localZone(): string | undefined {
-    try {
-        return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
-    } catch {
-        return undefined;
-    }
-}
 
 /** "body_html" → "Body", "category_id" → "Category". */
 function humanize(name: string): string {
     const words = name.replace(/_(html|id|ids)$/, '').replace(/_/g, ' ');
     return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-/** An ISO time as the "YYYY-MM-DD HH:MM" NEO's date picker keeps, in local time. */
-function toPickerTime(iso: unknown): string {
-    if (typeof iso !== 'string' || !iso) return '';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return '';
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-/** A field's value as NEO's field component takes it. */
-function toFieldValue(field: FieldDesc, value: unknown): unknown {
-    if (field.widget === 'poll') return EMPTY_POLL;
-    if (field.widget === 'toggle') return value ? 1 : 0;
-    if (field.widget === 'multi_select' || field.widget === 'checkboxes') return Array.isArray(value) ? value.map(String) : [];
-    if (field.widget === 'range') {
-        // NEO's double range keeps "min-max"; an unset one holds '' until a span is set.
-        const range = value as { min?: unknown; max?: unknown } | null | undefined;
-        return typeof range?.min === 'number' && typeof range?.max === 'number' ? `${range.min}-${range.max}` : '';
-    }
-    if (field.widget === 'media' && field.prop.type === 'array') return Array.isArray(value) ? value.map(String) : [];
-    if (field.widget === 'date_time') return toPickerTime(value);
-    if (value === null || value === undefined) return '';
-    return typeof value === 'number' ? String(value) : value;
-}
-
-/** A field's value as una-rs takes it; `undefined` leaves it out. */
-function toBodyValue(field: FieldDesc, value: unknown): unknown {
-    if (field.widget === 'poll') return pollBody(value);
-    if (field.widget === 'toggle') return !!Number(value);
-    if (field.widget === 'media' && field.prop.type === 'array') return Array.isArray(value) ? value : [];
-    const empty = value === undefined || value === null || value === '';
-    if (empty) return field.nullable ? null : field.required ? '' : undefined;
-    if (field.widget === 'number') return Number(value);
-    if (field.widget === 'date_time') {
-        const d = new Date(String(value).replace(' ', 'T'));
-        return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
-    }
-    return value;
-}
-
-/** Where a field's audience is kept in the form state, beside its value. */
-function audienceKey(field: FieldDesc): string {
-    return audienceStateKey(field.name);
 }
 
 /**
@@ -284,37 +130,31 @@ function AudienceChooser({ name, choices }: { name: string; choices: string[] })
 }
 
 /**
- * A form's words from una-rs's catalog, as UNA's forms word their fields:
- * `form.<form>.<rest>` (`form.groups.new.display_name`), then
- * `form.<module>.<rest>`, which a module's create and edit forms share,
- * then `form.<rest>`, the words every form uses (`form.audience`).
- * `rest` is a field (its label), `<field>.help` (the line under it) or
- * `<field>.<value>` (a choice).
- */
-function formWord(messages: Record<string, string>, formName: string, rest: string): string | undefined {
-    return messages[`form.${formName}.${rest}`] ?? messages[`form.${formName.split('.')[0]}.${rest}`] ?? messages[`form.${rest}`];
-}
-
-/**
  * Choices of a select: the enum in the schema, or the items its `options`
- * endpoint lists. A group picker lists the groups the viewer may post in,
- * and the one already chosen.
+ * endpoint lists, read once the field is shown. A group picker lists the
+ * groups the viewer may post in, and the one already chosen.
  */
-function useChoices(fields: FieldDesc[], values: Record<string, unknown>, messages: Record<string, string>, formName: string) {
+function useChoices({ fields, values, state, messages, formName, editing }: {
+    fields: FieldDesc[];
+    values: Record<string, unknown>;
+    /** What the form holds now. */
+    state: Record<string, unknown>;
+    messages: Record<string, string>;
+    formName: string;
+    editing: boolean;
+}) {
     const { t } = useTranslation();
-    const listed = fields.filter((f) => (f.widget === 'select' || f.widget === 'context') && f.options && !f.hint?.choices?.length);
+    const listed = fields.filter((f) => (f.widget === 'select' || f.widget === 'context' || f.name === ROLES) && f.options && !f.hint?.choices?.length);
     const results = useQueries({
         queries: listed.map((field) => ({
             queryKey: choicesKey(field.options!),
             queryFn: ({ signal }: { signal?: AbortSignal }) => getPath<any>('/api/v1' + field.options, signal),
             staleTime: 5 * 60_000,
+            enabled: applies(field, fields, state),
         })),
     });
     return (field: FieldDesc): Record<string, string> => {
-        const optional = field.nullable || (!field.required && field.prop.default === undefined);
-        // One choice may be none, as an optional radio set's "None" button.
-        const single = field.widget === 'select' || field.widget === 'context' || field.widget === 'radio';
-        const none: Record<string, string> = optional && single ? { '': t(field.widget === 'context' ? 'Not in a group' : 'None') } : {};
+        const none: Record<string, string> = mayBeEmpty(field, editing) ? { '': t(field.widget === 'context' ? 'Not in a group' : 'None') } : {};
         // A site-defined field's choices come with it, worded by its list.
         const listedChoices = field.hint?.choices ?? [];
         if (listedChoices.length) {
@@ -329,8 +169,36 @@ function useChoices(fields: FieldDesc[], values: Record<string, unknown>, messag
             items = items.filter((item) => item.viewer?.can_post || String(item.id) === String(values[field.key] ?? ''));
         }
         const choices: Record<string, string> = {};
-        for (const item of items) choices[String(item.id)] = String(item.name ?? item.title ?? item.display_name ?? item.id);
+        for (const item of items) choices[String(item.id ?? item.key)] = String(item.name ?? item.title ?? item.display_name ?? item.id);
         return { ...none, ...choices };
+    };
+}
+
+/**
+ * Where a form's item is, by the group chosen: for a new item one of the viewer's groups. An edit
+ * form names no group, so the item itself is asked for its own. `undefined` until it's known.
+ */
+function useItemGroup(form: FormDoc, fields: FieldDesc[], editing: boolean): (chosen: unknown) => ItemGroup {
+    const asks = fields.some((f) => f.name === 'audience');
+    const mine = useMyGroups(asks && !editing && fields.some((f) => f.widget === 'context'));
+    const item = useQuery({
+        queryKey: ['una-rs', 'form-item', form.action],
+        queryFn: ({ signal }: { signal?: AbortSignal }) => getPath<{ context_id?: string | null }>(form.action, signal),
+        enabled: asks && editing,
+        staleTime: 5 * 60_000,
+    });
+    const id = item.data?.context_id;
+    const group = useQuery({
+        queryKey: ['una-rs', 'form-group', id],
+        queryFn: ({ signal }: { signal?: AbortSignal }) => getPath<Schema<'Group'>>(`/api/v1/groups/${id}`, signal),
+        enabled: !!id,
+        staleTime: 5 * 60_000,
+    });
+    return (chosen) => {
+        if (!editing) return chosen ? { visibility: mine.find((g) => String(g.id) === String(chosen))?.visibility } : null;
+        if (item.isError) return null;
+        if (!item.data) return undefined;
+        return id ? { visibility: group.data?.visibility } : null;
     };
 }
 
@@ -401,6 +269,7 @@ const MESSAGES: Record<string, string> = {
     registration_closed: 'New accounts aren\'t open right now.',
     invite_required: 'Joining needs an invitation.',
     invite_invalid: 'This invitation has expired or was already used.',
+    contact_closed: 'This site doesn\'t take messages through its contact form.',
     email_domain_blocked: 'Use another email address.',
     spam: 'This looks like spam, so it wasn\'t posted.',
     email_taken: 'An account with this email already exists.',
@@ -408,6 +277,15 @@ const MESSAGES: Record<string, string> = {
     rate_limited: 'Too many attempts. Try again later.',
     wrong_password: 'That isn\'t your current password.',
     last_admin: 'You\'re the site\'s only administrator. Make someone else an administrator before deleting your account.',
+};
+
+/** English for what the form itself finds wrong, until the catalog (`problem.<code>`) has arrived or for what it doesn't word. */
+const WRONG: Record<Wrong['code'], string> = {
+    required: 'Fill this in.',
+    number: 'Enter a number.',
+    whole_number: 'Enter a whole number.',
+    out_of_range: 'This number is outside what’s allowed.',
+    invalid_timezone: 'Use a time zone name such as Europe/Berlin.',
 };
 
 const ACCOUNT_FORMS = ['identity.login', 'identity.two_factor', 'identity.register'];
@@ -424,7 +302,8 @@ const MARKED: ReadonlySet<FieldDesc['widget']> = new Set([
  * an asterisk on the required ones otherwise.
  */
 function requiredMark(fields: FieldDesc[]): FormRequiredMark {
-    const marked = fields.filter((f) => MARKED.has(f.widget));
+    // The roles come and go with the audience, so they don't change the others' marks.
+    const marked = fields.filter((f) => MARKED.has(f.widget) && f.name !== ROLES);
     const required = marked.filter((f) => f.required).length;
     const optional = marked.length - required;
     if (!required || !optional) return 'none';
@@ -438,7 +317,7 @@ function requiredMark(fields: FieldDesc[]): FormRequiredMark {
 export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth = false, beforeSubmit, onDone }: {
     form: FormDoc;
     hidden?: Record<string, unknown>;
-    /** Starting values of a new item's fields (the group from `?context_id=`). */
+    /** Starting values of a new item's fields (`presetOf`). */
     preset?: Record<string, unknown>;
     submitLabel?: string;
     /** The submit button across the form's width, as on the splash. */
@@ -447,33 +326,15 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
     beforeSubmit?: ReactNode;
     onDone: (result: Submitted) => void | Promise<void>;
 }) {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const fields = useMemo(() => describe(form), [form]);
     const shown = fields.filter((f) => SHOWN.has(f.widget));
-    const initial = useMemo(
-        () =>
-            Object.fromEntries(
-                shown.flatMap((f) => {
-                    const given = form.values ? form.values[f.name] : (preset[f.name] ?? f.prop.default);
-                    // A new event starts in the viewer's own time zone.
-                    let value = f.name === 'timezone' && !given && !form.values ? localZone() : given;
-                    // A required choice with nothing chosen starts on its first, as its list shows it
-                    // (a new profile's kind), so the fields shown for it are there from the start.
-                    if (value == null && f.widget === 'select' && f.required && !f.nullable) value = f.prop.enum?.[0] ?? f.hint?.choices?.[0]?.value;
-                    const entries: [string, unknown][] = [[f.key, toFieldValue(f, value)]];
-                    // Who sees it: as chosen before, or the field's default.
-                    if (f.hint?.audience) entries.push([audienceKey(f), form.values?.[`${f.name}.audience`] ?? f.hint.audience.default]);
-                    return entries;
-                }),
-            ),
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- the form's values, once
-        [form],
-    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the form's values, once
+    const initial = useMemo(() => startValues(shown, form.values, preset), [form]);
     const methods = useForm({ mode: 'onChange', defaultValues: initial });
     const messages = useCatalog();
     /** Text for a problem code: una-rs's catalog, then these forms' own English. */
     const say = (code: string, fallback: string) => messages[`problem.${code}`] ?? t(MESSAGES[code] ?? fallback);
-    const choices = useChoices(shown, initial, messages, form.name);
     const [formError, setFormError] = useState('');
     const [busy, setBusy] = useState(false);
     const [queued, setQueued] = useState(false);
@@ -483,54 +344,29 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
     const mark = requiredMark(shown);
     // Fields shown only while another has a value (a new profile's, by its kind).
     const watched = useWatch({ control: methods.control }) as Record<string, unknown>;
-    const applies = (field: FieldDesc) => {
-        const when = field.hint?.when;
-        if (!when) return true;
-        const other = fields.find((f) => f.name === when.field);
-        return String(watched[other?.key ?? when.field] ?? '') === when.equals;
+    const isShown = (field: FieldDesc) => applies(field, fields, watched);
+    const editing = form.method === 'PATCH';
+    const choices = useChoices({ fields: shown, values: initial, state: watched, messages, formName: form.name, editing });
+    const audience = shown.find((f) => f.name === 'audience');
+    const groupOf = useItemGroup(form, shown, editing);
+    /** The audiences an item may be given in a group. */
+    const audiences = (group: ItemGroup) => audiencesIn(audience?.prop.enum ?? [], group, editing ? initial.audience : undefined);
+    /** With another group chosen, the audience follows to one it keeps, where the viewer sees it. */
+    const moveTo = (groupId: unknown) => {
+        const chosen = String(methods.getValues('audience') ?? '');
+        const next = settledAudience(chosen, audiences(groupOf(groupId)));
+        if (audience && next !== chosen) methods.setValue('audience', next, { shouldDirty: true });
     };
 
     const submit = methods.handleSubmit(async (data: Record<string, unknown>) => {
         setFormError('');
-        const editing = form.method === 'PATCH';
-        const body: Record<string, unknown> = {};
-        for (const field of fields) {
-            if (field.name in hidden) {
-                body[field.name] = hidden[field.name];
-                continue;
-            }
-            if (!SHOWN.has(field.widget)) continue;
-            const entry = field.hint?.entry;
-            if (entry) {
-                // A site-defined field: an entry of the body's list (`fields`), sent when its value or
-                // its audience changed, and only while it applies.
-                if (!applies(field)) continue;
-                // A new item's empty field is left out; its required ones una-rs names.
-                const input = entryInput({
-                    name: entry.name,
-                    widget: field.widget,
-                    valueType: entry.value_type,
-                    value: data[field.key],
-                    before: initial[field.key],
-                    audience: field.hint?.audience ? data[audienceKey(field)] : undefined,
-                    audienceBefore: initial[audienceKey(field)],
-                    editing,
-                    required: field.required,
-                });
-                if (!input) continue;
-                const list = (body[entry.list] ??= []) as Record<string, unknown>[];
-                list.push(input);
-                continue;
-            }
-            const value = toBodyValue(field, data[field.key]);
-            if (value === undefined) continue;
-            // An edit sends what changed, and a new item what was set: una-rs
-            // keeps or defaults the rest.
-            const before = editing ? initial[field.key] : toFieldValue(field, field.prop.default);
-            const untouched = JSON.stringify(value) === JSON.stringify(toBodyValue(field, before));
-            if (untouched && (editing || !field.required)) continue;
-            body[field.name] = value;
+        const wrong = checkForm({ fields, hidden, data, initial, editing });
+        if (wrong.length) {
+            playCue('error');
+            for (const { key, code } of wrong) methods.setError(key, { type: code, message: messages[`problem.${code}`] ?? t(WRONG[code]) });
+            return;
         }
+        const body = bodyOf({ fields, hidden, data, initial, editing });
         setBusy(true);
         setQueued(false);
         let result: Submitted;
@@ -566,9 +402,9 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
         let placed = false;
         // Problems no shown field has (an entry of a kind not chosen), shown as the form's.
         const unplaced: string[] = [];
-        const targets = shown.map((f) => ({ key: f.key, name: f.name, entry: f.hint?.entry, applies: applies(f) }));
+        const targets = shown.map((f) => ({ key: f.key, name: f.name, entry: f.hint?.entry, applies: isShown(f) }));
         for (const error of problem?.errors ?? []) {
-            const message = MESSAGES[error.code] ? say(error.code, error.message) : t(error.message);
+            const message = refusalWord(messages, error, i18n.language) ?? (MESSAGES[error.code] ? say(error.code, error.message) : t(error.message));
             const key = problemTarget(error.field, targets);
             if (!key) {
                 // Named by its label where the form has the field.
@@ -604,23 +440,23 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
             <SubmitOnEnter onSubmit={() => void submit()}>
                 <View className="gap-4">
                     {shown.map((field) => {
-                        if (!applies(field)) return null;
+                        if (!isShown(field)) return null;
                         // A site-defined field is worded by its own keys (`form.fields.<name>`).
                         const labelKey = field.hint?.label_key;
-                        const audience = field.hint?.audience;
+                        const seenBy = field.hint?.audience;
                         const base = {
                             name: field.key,
                             format: 'default',
                             label_style: labelStyle,
-                            required_mark: mark,
+                            required_mark: field.name === ROLES ? 'none' : mark,
                             caption: labelKey
                                 ? (messages[labelKey] ?? t(humanize(field.hint?.entry?.name ?? field.name)))
                                 : (formWord(messages, form.name, field.name) ?? (field.widget === 'context' ? t('Group') : t(humanize(field.name)))),
                             // On the label's line, or under the field when the label floats (`_field.js`).
                             field_link: field.link ? { href: field.link.path, label: messages[field.link.label_key] ?? t('Forgot password?') } : undefined,
                             // Who sees the value, chosen on the label's line.
-                            captionAccessory: audience ? <AudienceChooser name={audienceKey(field)} choices={audience.choices} /> : undefined,
-                            info: labelKey ? messages[`${labelKey}.help`] : formWord(messages, form.name, `${field.name}.help`),
+                            captionAccessory: seenBy ? <AudienceChooser name={audienceKey(field)} choices={seenBy.choices} /> : undefined,
+                            info: labelKey ? messages[`${labelKey}.help`] : helpWord(messages, form.name, field.name),
                             required: field.required,
                             value: initial[field.key],
                             error: errors[field.key]?.message,
@@ -635,10 +471,18 @@ export function RsForm({ form, hidden = {}, preset = {}, submitLabel, fullWidth 
                         if (field.widget === 'range') {
                             return <RsRangeField key={field.key} field={field} base={base} Field={fieldElement(field, base, {}, form.name).Field} />;
                         }
-                        const fieldChoices = choices(field);
+                        let fieldChoices = choices(field);
+                        if (field === audience) {
+                            const offered = audiences(groupOf(watched.context_id));
+                            fieldChoices = Object.fromEntries(Object.entries(fieldChoices).filter(([value]) => !value || offered.includes(value)));
+                        }
+                        if (field.name === 'status') {
+                            const offered = statusesFor(Object.keys(fieldChoices), initial.status, editing);
+                            fieldChoices = Object.fromEntries(Object.entries(fieldChoices).filter(([value]) => offered.includes(value)));
+                        }
                         // No group to post in: nothing to choose.
                         if (field.widget === 'context' && Object.keys(fieldChoices).every((k) => !k)) return null;
-                        const { Field, props } = fieldElement(field, base, fieldChoices, form.name);
+                        const { Field, props } = fieldElement(field, field.widget === 'context' ? { ...base, onChange: moveTo } : base, fieldChoices, form.name);
                         return Field ? <Field key={field.key} {...props} /> : null;
                     })}
                     {formError ? (
@@ -709,17 +553,19 @@ function localPath(value: string | undefined): string {
     return value && value.startsWith('/') && !value.startsWith('//') && !value.includes('\\') ? value : '/';
 }
 
-/** What the page says once these forms went through. */
+/** The forms that stay on their page once they went through, and what it says until the catalog has their own words. */
 const DONE: Record<string, string> = {
     'identity.verify_email': 'Your email address is confirmed.',
     'identity.forgot_password': 'If an account uses that address, we\'ve emailed it a link to set a new password.',
     'identity.reset_password': 'Your password is changed. Sign in with the new one.',
     'identity.unsubscribe': 'Done. You won\'t get emails like that one any more.',
     'invites.request': 'Thanks. We\'ll email you if your request is approved.',
+    'contact.send': 'Your message has been sent.',
     'identity.email': 'Your email address is changed. Open the link we\'ve sent to the new address to confirm it.',
     'identity.password': 'Your password is changed. Your other devices are signed out.',
 };
 
+/** What forms' buttons say, until the catalog has their own words. */
 const SUBMIT_LABELS: Record<string, string> = {
     'identity.verify_email': 'Confirm email',
     'identity.forgot_password': 'Send link',
@@ -734,6 +580,7 @@ const SUBMIT_LABELS: Record<string, string> = {
     'events.new': 'Create event',
     'invites.invite': 'Invite',
     'invites.request': 'Send request',
+    'contact.send': 'Send',
     'identity.delete_account': 'Delete account',
 };
 
@@ -783,6 +630,7 @@ export function FormBlock({ block, signUp = true, compact = false, standalone = 
     const router = useRouter();
     const { currentUser, setCurrentUser } = useCurrentUser();
     const qc = useQueryClient();
+    const messages = useCatalog();
     const query = useQueryValues();
     // An invitation link: tell people whether it still works (and mark it seen).
     const inviteCode = block.data?.name === 'identity.register' ? query.invite : undefined;
@@ -814,13 +662,15 @@ export function FormBlock({ block, signUp = true, compact = false, standalone = 
         );
     }
     if (done) {
+        // Whoever wrote to the site has no need to sign in for it.
+        const wrote = done === 'contact.send';
         return (
             <View className="gap-4">
-                <Text accessibilityRole="alert" className="text-base text-foreground">{t(DONE[done] ?? '')}</Text>
+                <Text accessibilityRole="alert" className="text-base text-foreground">{ownWords(messages, done, 'done') ?? t(DONE[done] ?? '')}</Text>
                 <NeoButton
-                    style="borderedProminent"
-                    label={currentUser ? t('Continue') : t('Sign in')}
-                    onPress={() => (currentUser ? redirectTo(router, '/') : router.push('/login'))}
+                    style={wrote ? 'bordered' : 'borderedProminent'}
+                    label={wrote ? t('Go to the home page') : currentUser ? t('Continue') : t('Sign in')}
+                    onPress={() => (currentUser || wrote ? redirectTo(router, '/') : router.push('/login'))}
                 />
             </View>
         );
@@ -890,10 +740,6 @@ export function FormBlock({ block, signUp = true, compact = false, standalone = 
         form.fields.filter((f) => f.widget === 'hidden' && query[f.field]).map((f) => [f.field, query[f.field]]),
     );
     const hidden: Record<string, unknown> = { ...fromLink, client: SESSION_CLIENT, ...(step?.hidden ?? {}) };
-    // "Post in this group" links name the group.
-    const preset = Object.fromEntries(
-        form.fields.filter((f) => f.widget === 'context' && query[f.field]).map((f) => [f.field, query[f.field]]),
-    );
     return (
         // The lines under a form drawn outside a block sit outside the column's gap, as a block's
         // own (BlockContent, then BlockFooter) do: their own top spacing is the whole gap.
@@ -919,8 +765,8 @@ export function FormBlock({ block, signUp = true, compact = false, standalone = 
                     key={form.name}
                     form={form}
                     hidden={hidden}
-                    preset={preset}
-                    submitLabel={t(SUBMIT_LABELS[form.name] ?? 'Save')}
+                    preset={presetOf(form, query, currentUser)}
+                    submitLabel={ownWords(messages, form.name, 'submit') ?? t(SUBMIT_LABELS[form.name] ?? 'Save')}
                     // Sign-in and sign-up span their thin column, as UNA's do.
                     fullWidth={compact || ACCOUNT_FORMS.includes(form.name)}
                     onDone={onDone}

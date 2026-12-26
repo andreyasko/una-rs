@@ -12,10 +12,11 @@
  */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { Schemas } from '../app/api';
+import { Problem, type Schemas } from '../app/api';
 import { errorField, labelKeys, MARK, noticeParts, type Hint } from '../app/external';
 import { has, t } from '../app/i18n';
 import { fieldText } from '../app/problems';
+import { unreadable } from '../forms/unfinished';
 import { DATE_WORDS } from '../app/control-words';
 import { ChoiceControl, DateControl, PasswordControl, TextControl, type Problems, type Rule } from '../ui/form-controls';
 
@@ -46,6 +47,12 @@ export function propertyOf(form: Form, field: string): { minLength?: number; max
     const p = (form.schema as { properties?: Record<string, unknown> } | null | undefined)?.properties?.[field];
     const n = (v: unknown) => (typeof v === 'number' ? v : undefined);
     return p && typeof p === 'object' ? { minLength: n((p as Record<string, unknown>).minLength), maxLength: n((p as Record<string, unknown>).maxLength) } : {};
+}
+
+/** What the form holds that can't be read, as una-rs would refuse it: it never reaches una-rs, so it is said here. Null when all can. */
+export function unread(root: HTMLFormElement, values: FormData, hints: Hint[]): Problem | null {
+    const held = unreadable(root, values, hints);
+    return held.length ? new Problem(422, 'invalid_input', held.map(({ hint, code }) => ({ field: errorField(hint), code, message: '' }))) : null;
 }
 
 /** The rules of a new password, as the form's schema gives them. */
@@ -160,13 +167,15 @@ export function FormField(props: { form: string; hint: Hint; error: unknown; req
         );
     }
     if (h.widget === 'radio' || h.widget === 'multi_select' || h.widget === 'checkboxes') {
+        // A press on a radio doesn't take it off again: an optional one starts at a choice that says none.
+        const optional = h.widget === 'radio' && !props.required;
         return (
             <fieldset class="ui-field" aria-describedby={described()} onChange={edit}>
                 <legend class="ui-label">{w.label}</legend>
-                <For each={choices}>
+                <For each={optional ? [{ value: '', label_key: 'web.form.none' }, ...choices] : choices}>
                     {(c) => (
                         <label class="choice">
-                            <input type={h.widget === 'radio' ? 'radio' : 'checkbox'} name={h.field} value={c.value} required={h.widget === 'radio' && props.required} />
+                            <input type={h.widget === 'radio' ? 'radio' : 'checkbox'} name={h.field} value={c.value} required={h.widget === 'radio' && props.required} aria-invalid={invalid()} ref={(el: HTMLInputElement) => (el.checked = optional && c.value === '')} />
                             <span>{t(c.label_key)}</span>
                         </label>
                     )}
@@ -191,9 +200,9 @@ export function FormField(props: { form: string; hint: Hint; error: unknown; req
             <fieldset class="ui-field" aria-describedby={described()} onInput={edit}>
                 <legend class="ui-label">{w.label}</legend>
                 <span class="ui-row">
-                    <input class="ui-input" type="number" step="any" name={`${h.field}.min`} required={props.required} aria-label={t('web.external.signup.from')} />
+                    <input class="ui-input" type="number" step="any" name={`${h.field}.min`} required={props.required} aria-invalid={invalid()} aria-label={t('web.external.signup.from')} />
                     <span aria-hidden="true">–</span>
-                    <input class="ui-input" type="number" step="any" name={`${h.field}.max`} required={props.required} aria-label={t('web.external.signup.to')} />
+                    <input class="ui-input" type="number" step="any" name={`${h.field}.max`} required={props.required} aria-invalid={invalid()} aria-label={t('web.external.signup.to')} />
                 </span>
                 {notes}
             </fieldset>

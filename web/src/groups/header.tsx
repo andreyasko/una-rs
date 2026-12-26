@@ -61,9 +61,9 @@ export function GroupMark(props: { name: string; picture?: string | null; size?:
 }
 
 /** A day in the member's language. */
-export function dateWords(at: string): string {
+export function dateWords(at: string, timeZone?: string): string {
     try {
-        return new Intl.DateTimeFormat(catalog()?.locale ?? 'en', { dateStyle: 'medium' }).format(new Date(at));
+        return new Intl.DateTimeFormat(catalog()?.locale ?? 'en', { dateStyle: 'medium', timeZone }).format(new Date(at));
     } catch {
         return at.slice(0, 10);
     }

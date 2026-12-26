@@ -1,0 +1,22 @@
+<section class="block block-form" data-kind="layout.form">
+  <form action="/contact" class="stack" data-ui="contact-form" method="post">
+    <h2>
+      "Contact us"
+    <label class="ui-field">
+      <span class="ui-label">
+        "Your name"
+      <input autocomplete="name" class="ui-input" maxlength="150" name="name" required="">
+    <label class="ui-field">
+      <span class="ui-label">
+        "Your email"
+      <input autocomplete="email" class="ui-input" name="email" required="" type="email">
+    <label class="ui-field">
+      <span class="ui-label">
+        "Message subject"
+      <input class="ui-input" maxlength="250" name="subject" required="">
+    <label class="ui-field">
+      <span class="ui-label">
+        "Message text"
+      <textarea class="ui-input" maxlength="5000" name="body" required="" rows="8">
+    <button class="button primary wide" data-ui="contact-send" type="submit">
+      "Send"

@@ -18,8 +18,9 @@
 //    the ladder's tokens (`--icon-*`, `--avatar-*`, `--menu-chip*`,
 //    `--control-*`). This one covers src/ui/ too: it's how the account
 //    menu's icons drifted to 18 px beside the sidebar's 20;
-// 5. a source draws Lucide icons itself: only frame/icon.tsx reads
-//    icons.gen, and `Icon` takes its size from where it is put.
+// 5. a source draws Lucide icons itself: only frame/nav-icon.tsx and
+//    frame/icon.tsx read icons.gen and icons-more.gen, and `Icon` takes its
+//    size from where it is put.
 //
 // The exceptions: a JSX control listed in ALLOW below with why, and a CSS
 // rule right after a comment that starts `control-exception:` (rule 3) or
@@ -224,9 +225,9 @@ function checkSizes(src, failures) {
     // Rule 5: one icon renderer.
     for (const file of walk(src, /\.tsx?$/)) {
         const rel = relative(src, file).split('\\').join('/');
-        if (rel === 'frame/icon.tsx' || rel.endsWith('icons.gen.ts')) continue;
+        if (rel === 'frame/nav-icon.tsx' || rel === 'frame/icon.tsx') continue;
         const text = readFileSync(file, 'utf8');
-        const m = text.match(/from\s+['"][./]*(?:frame\/)?icons\.gen['"]/);
+        const m = text.match(/from\s+['"][./]*(?:frame\/)?icons(?:-more)?\.gen['"]/);
         if (m) failures.push(`${rel}:${line(text, m.index)}: draws icons itself (use Icon from frame/icon.tsx, sized by its slot)`);
     }
 }

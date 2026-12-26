@@ -40,7 +40,7 @@ A crate uses only crates above it in this table; modules may also use each other
 
 `una-sync-core`, `una-sync-sqlite`, `una-sync-wasm`, `una-sync-ffi` and `una-sync-host` are the clients' offline store ([web-offline.md](web-offline.md)). The server doesn't use them.
 
-The modules are posts, groups, discussions, timeline, events, albums, invites, messages, agents, payments, and files, whose crate has three: photos, videos and files.
+The modules are posts, groups, discussions, timeline, events, albums, invites, contact, messages, agents, payments, and files, whose crate has three: photos, videos and files.
 
 ## Modules
 
@@ -121,9 +121,9 @@ A page costs a fixed number of queries however long it is. `bin/una/tests/guardr
 ## What happens after a write
 
 - **Events.** A change others react to calls `una_kernel::publish` in its own transaction, which writes a row to `outbox`. The worker turns it into one job per subscriber. Subscribers react; they can't veto or alter the change. Delivery is at least once, so each is idempotent.
-- **Jobs** are rows in `jobs`, taken with `FOR UPDATE SKIP LOCKED` under a lease, retried with backoff and kept as dead after the last attempt. `una jobs` and Studio show and retry them.
+- **Jobs** are rows in `jobs`, taken with `FOR UPDATE SKIP LOCKED` under a lease, retried with backoff and kept as dead after the last attempt. A lease belongs to one run: one that loses it, because another worker has the job or the database can't be reached to renew it, is stopped, and the job runs again. `una jobs` and Studio show and retry them.
 - **Cron** runs on one worker, the one holding a Postgres advisory lock, and only adds jobs.
-- **Workflows** are jobs of several steps that are recorded as they finish, and can wait for a time, an event or an approval.
+- **Workflows** are jobs of several steps that are recorded as they finish, and can wait for a time, an event or an approval. A workflow whose job dies has failed, and goes on from the step it had come to when that job is retried.
 - **Notifications** are written when their event happens and gathered while unread. Each kind goes out on the channels it offers (in the app, email, push), as the site and the recipient chose.
 
 ## Caches

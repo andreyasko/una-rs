@@ -12,7 +12,7 @@ use una_core::{
     Error, FieldError, Id, Page, PageRequest, Result, Validate, escape_like, search_words,
 };
 use una_identity::row_actions::{GROUP_ROW, RowSubject, lists};
-use una_identity::{ImagePath, MaybeViewer, Viewer};
+use una_identity::{ImagePath, MaybeViewer, Viewer, validate_display_name, validate_handle};
 use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, Enqueue, publish};
 use utoipa::{IntoParams, ToSchema};
@@ -44,10 +44,12 @@ pub struct ViewerMembership {
     pub can_edit: bool,
     /// Whether the profile may answer requests to join, list who asked,
     /// was invited or is banned, remove and ban members whose role is
-    /// below its own, and make invite links: moderators and above.
+    /// below its own, and, when it may invite, make invite links:
+    /// moderators and above.
     pub can_moderate: bool,
     /// Whether the profile may invite people: any member of an open
-    /// group, moderators and above of any other.
+    /// group, moderators and above of any other, whose role on the site
+    /// allows it.
     pub can_invite: bool,
     /// Whether the profile may delete the group and give its ownership to
     /// another member: its owner.
@@ -55,7 +57,12 @@ pub struct ViewerMembership {
 }
 
 impl ViewerMembership {
-    fn new(membership: Membership, post_policy: PostPolicy, join_policy: JoinPolicy) -> Self {
+    fn new(
+        membership: Membership,
+        post_policy: PostPolicy,
+        join_policy: JoinPolicy,
+        may_invite: bool,
+    ) -> Self {
         let role = membership.active_role();
         let moderates = role.is_some_and(|r| r.at_least(Role::Moderator));
         Self {
@@ -65,7 +72,8 @@ impl ViewerMembership {
                 .is_some_and(|r| post_policy == PostPolicy::Members || r.at_least(Role::Admin)),
             can_edit: role.is_some_and(|r| r.at_least(Role::Admin)),
             can_moderate: moderates,
-            can_invite: moderates || (role.is_some() && join_policy == JoinPolicy::Open),
+            can_invite: may_invite
+                && (moderates || (role.is_some() && join_policy == JoinPolicy::Open)),
             can_delete: role == Some(Role::Owner),
         }
     }
@@ -108,7 +116,10 @@ pub struct Group {
     pub actions: Vec<una_identity::RowAction>,
 }
 
-pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>) -> Group {
+/// A group as its viewer sees it; `may_invite` is [`may_invite`]'s answer.
+pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>, may_invite: bool) -> Group {
+    let viewer =
+        membership.map(|m| ViewerMembership::new(m, row.post_policy, row.join_policy, may_invite));
     Group {
         id: row.id,
         handle: row.handle,
@@ -126,9 +137,14 @@ pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>) -> Group {
         member_count: row.member_count,
         created_at: row.created_at,
         featured: row.featured,
-        viewer: membership.map(|m| ViewerMembership::new(m, row.post_policy, row.join_policy)),
+        viewer,
         actions: Vec::new(),
     }
+}
+
+/// Whether the viewer's role on the site lets them invite into groups.
+pub(crate) fn may_invite(state: &AppState, viewer: Option<&Viewer>) -> bool {
+    viewer.is_some_and(|v| state.ext::<Acl>().allows(&v.roles, permissions::INVITE))
 }
 
 pub(crate) fn looker(state: &AppState, viewer: &MaybeViewer) -> Looker {
@@ -176,36 +192,6 @@ fn members() -> PostPolicy {
     PostPolicy::Members
 }
 
-fn validate_name(name: &str) -> std::result::Result<String, FieldError> {
-    let name = name.trim();
-    if (1..=100).contains(&name.chars().count()) && !name.chars().any(char::is_control) {
-        Ok(name.to_owned())
-    } else {
-        Err(FieldError::new(
-            "display_name",
-            "invalid_length",
-            "Use 1 to 100 characters.",
-        ))
-    }
-}
-
-fn validate_handle(handle: &str) -> std::result::Result<String, FieldError> {
-    let handle = handle.trim().to_ascii_lowercase();
-    if (3..=30).contains(&handle.len())
-        && handle
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-    {
-        Ok(handle)
-    } else {
-        Err(FieldError::new(
-            "handle",
-            "invalid_handle",
-            "Use 3 to 30 letters, digits or underscores.",
-        ))
-    }
-}
-
 fn validate_about(about: &str) -> std::result::Result<String, FieldError> {
     let about = about.trim();
     if about.chars().count() <= 5_000 {
@@ -248,7 +234,7 @@ impl Validate for NewGroup {
 
     fn validate(self) -> std::result::Result<CheckedGroup, Vec<FieldError>> {
         let mut checks = Checks::default();
-        let name = field(&mut checks, validate_name(&self.display_name));
+        let name = field(&mut checks, validate_display_name(&self.display_name));
         let handle = self
             .handle
             .as_deref()
@@ -285,14 +271,7 @@ async fn create_group(
     }): Valid<NewGroup>,
 ) -> ApiResult<(StatusCode, Json<Group>)> {
     let owner = viewer.require_profile()?;
-    acl.consume(
-        state.db(),
-        viewer.account_id,
-        &viewer.roles,
-        permissions::CREATE,
-    )
-    .await?;
-
+    acl.check(&viewer.roles, permissions::CREATE)?;
     let limit = state
         .settings()
         .get::<GroupsSettings>()
@@ -330,6 +309,15 @@ async fn create_group(
     .execute(&mut *tx)
     .await
     .map_err(handle_conflict)?;
+    // After the row that refers to the account, whose lock erasing the
+    // account takes before its counts.
+    acl.consume_in(
+        &mut tx,
+        viewer.account_id,
+        &viewer.roles,
+        permissions::CREATE,
+    )
+    .await?;
     sqlx::query!(
         "INSERT INTO groups (id, visibility, join_policy, post_policy, member_count) VALUES ($1, $2, $3, $4, 1)",
         id.get(),
@@ -367,6 +355,7 @@ async fn create_group(
                 role: Role::Owner,
                 status: Status::Active,
             }),
+            may_invite(&state, Some(&viewer)),
         )),
     ))
 }
@@ -382,7 +371,8 @@ async fn get_group(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Group>> {
     let (row, membership) = visible_group(&state, looker(&state, &viewer), id).await?;
-    Ok(Json(to_group(row, membership)))
+    let may_invite = may_invite(&state, viewer.0.as_ref());
+    Ok(Json(to_group(row, membership, may_invite)))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -415,10 +405,12 @@ impl Validate for GroupChanges {
         let name = self
             .display_name
             .as_deref()
-            .and_then(|n| field(&mut checks, validate_name(n)));
+            .and_then(|n| field(&mut checks, validate_display_name(n)));
         let handle = match &self.handle {
             None => None,
             Some(None) => Some(None),
+            // A form's emptied field: the same ask as `null`.
+            Some(Some(h)) if h.trim().is_empty() => Some(None),
             Some(Some(h)) => field(&mut checks, validate_handle(h)).map(Some),
         };
         let about = self
@@ -432,6 +424,24 @@ impl Validate for GroupChanges {
             about,
         })
     }
+}
+
+/// Holds the items of `group` that its members alone are to see, before the
+/// group's own row, as an edit of one of them takes the two
+/// (`groups_content_audience`). In the order every change to many takes
+/// them: an album before what is in it, and then by id. Not the deleted ones,
+/// which nobody is shown and nothing brings back: a reply's row goes with the
+/// comment above it, in that one's turn.
+async fn hold_open_items(conn: &mut sqlx::PgConnection, group: Id) -> Result<()> {
+    sqlx::query_scalar!(
+        "SELECT id FROM content
+         WHERE context_id = $1 AND audience NOT IN ('context', 'selected') AND state <> 'deleted'
+         ORDER BY kind <> 'album', id FOR NO KEY UPDATE",
+        group.get()
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(())
 }
 
 /// Edits a group: its admins, or staff. Making a group closed or secret
@@ -483,6 +493,9 @@ async fn update_group(
         )
         .await?;
     }
+    if visibility != Visibility::Public {
+        hold_open_items(&mut tx, id).await?;
+    }
     sqlx::query!(
         "UPDATE profiles SET display_name = COALESCE($2, display_name),
                              handle = CASE WHEN $5 THEN $3::text::citext ELSE handle END,
@@ -508,15 +521,20 @@ async fn update_group(
     .await?;
     if visibility != Visibility::Public {
         // Picked members stay picked: that is narrower than all of them.
-        sqlx::query!("UPDATE content SET audience = 'context' WHERE context_id = $1 AND audience NOT IN ('context', 'selected')", id.get())
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query!(
+            "UPDATE content SET audience = 'context'
+             WHERE context_id = $1 AND audience NOT IN ('context', 'selected') AND state <> 'deleted'",
+            id.get(),
+        )
+        .execute(&mut *tx)
+        .await?;
     }
     let row = load_group(&mut tx, id)
         .await?
         .ok_or(Error::not_found("group"))?;
     tx.commit().await?;
-    Ok(Json(to_group(row, membership)))
+    let may_invite = may_invite(&state, Some(&viewer));
+    Ok(Json(to_group(row, membership, may_invite)))
 }
 
 /// Deletes a group with everything posted in it: its owner, or staff. The
@@ -666,7 +684,7 @@ async fn load_groups(state: &AppState, ids: Vec<Id>) -> Result<Vec<Group>> {
     Ok(crate::model::load_groups(&mut conn, &ids)
         .await?
         .into_iter()
-        .map(|row| to_group(row, None))
+        .map(|row| to_group(row, None, false))
         .collect())
 }
 
@@ -682,6 +700,7 @@ async fn my_groups(State(state): State<AppState>, viewer: Viewer) -> ApiResult<J
     .fetch_all(state.db().ro())
     .await?;
     let mut groups = load_groups(&state, rows.iter().map(|r| r.id).collect()).await?;
+    let may_invite = may_invite(&state, Some(&viewer));
     for group in &mut groups {
         let role = rows
             .iter()
@@ -694,6 +713,7 @@ async fn my_groups(State(state): State<AppState>, viewer: Viewer) -> ApiResult<J
             },
             group.post_policy,
             group.join_policy,
+            may_invite,
         ));
     }
     Ok(Json(groups))

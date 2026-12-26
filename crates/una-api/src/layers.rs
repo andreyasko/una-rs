@@ -8,7 +8,7 @@
 
 use std::any::Any;
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -38,7 +38,8 @@ use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
 use una_kernel::AppState;
 use una_kernel::config::HttpConfig;
-use una_kernel::http::{ApiError, ClientIp, Deprecation};
+use una_kernel::digest::hex;
+use una_kernel::http::{ApiError, ClientIp, Deprecation, one_client};
 use una_kernel::trace::Span;
 
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
@@ -177,7 +178,9 @@ impl InFlight {
     pub(crate) fn new(http: &HttpConfig) -> Self {
         // Exported from the start, so the first refusal is an increase
         // from zero and not a series that appears already at one.
-        for reason in ["process", "client"] {
+        // `connection` is counted where connections are taken, before any of
+        // this.
+        for reason in ["process", "client", "connection"] {
             metrics::counter!("una_http_shed_total", "reason" => reason).increment(0);
         }
         metrics::gauge!("una_http_in_flight").increment(0.0);
@@ -200,7 +203,7 @@ impl InFlight {
     /// that is over it hears that it is the one to slow down, whether or
     /// not the process is full as well.
     fn enter(self: &Arc<Self>, client: Option<IpAddr>) -> Result<Admitted, Refused> {
-        let client = client.filter(|_| self.max_per_client > 0).map(share);
+        let client = client.filter(|_| self.max_per_client > 0).map(one_client);
         if let Some(client) = client {
             let mut clients = self.clients();
             let held = clients.entry(client).or_insert(0);
@@ -236,15 +239,6 @@ impl InFlight {
                 clients.remove(&client);
             }
         }
-    }
-}
-
-/// What counts as one client: an IPv4 address, or an IPv6 /64, which is
-/// what one subscriber is given and can take any address in.
-fn share(ip: IpAddr) -> IpAddr {
-    match ip.to_canonical() {
-        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (!0u128 << 64))),
-        v4 => v4,
     }
 }
 
@@ -406,8 +400,7 @@ async fn conditional(request: Request, next: Next) -> Response {
 fn etag(body: &[u8]) -> HeaderValue {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(body);
-    let hex: String = digest[..12].iter().map(|b| format!("{b:02x}")).collect();
-    HeaderValue::from_str(&format!("W/\"{hex}\""))
+    HeaderValue::from_str(&format!("W/\"{}\"", hex(&digest[..12])))
         .unwrap_or_else(|_| HeaderValue::from_static("W/\"\""))
 }
 

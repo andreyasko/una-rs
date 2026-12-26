@@ -2,7 +2,8 @@
 //! rejections use the same format.
 
 use std::borrow::Cow;
-use std::net::{IpAddr, SocketAddr};
+use std::fmt::Write as _;
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
@@ -47,6 +48,7 @@ pub struct ApiError {
     detail: Option<String>,
     errors: Vec<FieldError>,
     retry_after_secs: Option<u64>,
+    fault: Option<Fault>,
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
@@ -59,6 +61,7 @@ impl ApiError {
             detail: None,
             errors: Vec::new(),
             retry_after_secs: None,
+            fault: None,
         }
     }
 
@@ -130,8 +133,12 @@ impl From<Error> for ApiError {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, reason).retry_after(1)
             }
             Error::Internal(e) => {
-                tracing::error!(error = format!("{e:#}"), "internal error");
-                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal")
+                let fault = format!("{e:#}");
+                tracing::error!(error = fault, "internal error");
+                Self {
+                    fault: Some(Fault(fault.into())),
+                    ..Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal")
+                }
             }
         }
     }
@@ -190,6 +197,9 @@ impl IntoResponse for ApiError {
                 .insert(header::RETRY_AFTER, HeaderValue::from(secs));
         }
         response.extensions_mut().insert(ProblemCode(self.code));
+        if let Some(fault) = self.fault {
+            response.extensions_mut().insert(fault);
+        }
         response
     }
 }
@@ -199,6 +209,11 @@ impl IntoResponse for ApiError {
 /// refusal that asks the client to confirm first) without reading the body.
 #[derive(Debug, Clone)]
 pub struct ProblemCode(pub Cow<'static, str>);
+
+/// What an `internal` problem was, as a response extension: it never leaves
+/// the server, and a test that meets one says why (`TestApp`).
+#[derive(Debug, Clone)]
+pub struct Fault(pub Arc<str>);
 
 /// The marker of a route whose request body or answer carries a secret (a
 /// password, a one-time code, a new two-factor secret, an API key):
@@ -466,10 +481,35 @@ impl ClientIp {
         Self(ip)
     }
 
-    /// A stable string for rate-limit keys.
+    /// A stable string for rate-limit keys, the same for every address of
+    /// one client ([`one_client`]).
     pub fn key(&self) -> String {
         self.0
-            .map_or_else(|| "unknown".to_owned(), |ip| ip.to_string())
+            .map_or_else(|| "unknown".to_owned(), |ip| one_client(ip).to_string())
+    }
+}
+
+/// `text` as one part of a URL, whatever it holds: a query value, a file's
+/// name. Everything but RFC 3986's unreserved characters is escaped, a space
+/// as `%20`.
+pub fn percent_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+/// What counts as one client: an IPv4 address, or an IPv6 /64, which is
+/// what one subscriber is given and can take any address in.
+pub fn one_client(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (!0u128 << 64))),
+        v4 => v4,
     }
 }
 
@@ -480,6 +520,27 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn only_unreserved_characters_are_left_in_a_url() {
+        assert_eq!(percent_encode("aZ09-._~"), "aZ09-._~");
+        assert_eq!(
+            percent_encode("Отчёт 1+1/2%.pdf"),
+            "%D0%9E%D1%82%D1%87%D1%91%D1%82%201%2B1%2F2%25.pdf"
+        );
+        assert_eq!(percent_encode("a b&c=é\n"), "a%20b%26c%3D%C3%A9%0A");
+    }
+
+    #[test]
+    fn a_client_is_an_ipv4_address_or_an_ipv6_64() {
+        let key = |ip: &str| ClientIp(Some(ip.parse().unwrap())).key();
+        assert_eq!(key("192.0.2.7"), "192.0.2.7");
+        assert_eq!(key("::ffff:192.0.2.7"), "192.0.2.7");
+        assert_eq!(key("2001:db8:1:2:3:4:5:6"), "2001:db8:1:2::");
+        assert_eq!(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff::9"));
+        assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+        assert_eq!(ClientIp(None).key(), "unknown");
+    }
 
     #[test]
     fn tags_match_weakly_in_lists_and_as_a_star() {

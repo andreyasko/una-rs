@@ -28,7 +28,7 @@ use anyhow::Context;
 use futures::future::BoxFuture;
 use lettre::message::header::{HeaderName, HeaderValue};
 use lettre::message::{Mailbox, MultiPart};
-use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_core::{Id, IdGenerator};
@@ -150,7 +150,8 @@ pub struct SentEmail {
     pub body: String,
     /// The HTML part.
     pub html: String,
-    /// The headers added to the standard ones (`List-Unsubscribe` ...).
+    /// The headers added to the standard ones (`List-Unsubscribe`,
+    /// `Reply-To` ...), as they read before they're encoded.
     pub headers: Vec<(String, String)>,
     /// The whole message as it would go over SMTP.
     pub raw: String,
@@ -166,9 +167,46 @@ impl SentEmail {
     }
 }
 
+/// `address` as the mailer reads it; `None` for one it can't send to or name
+/// in a header. Anything but ASCII needs SMTPUTF8, which many mail servers
+/// don't speak.
+fn mailable(address: &str) -> Option<Address> {
+    address.parse().ok().filter(|_| address.is_ascii())
+}
+
+/// Whether email can be sent to `to`: an address kept to be mailed is
+/// refused when it's saved, not each time an email to it fails.
+pub fn can_mail(to: &str) -> bool {
+    mailable(to).is_some()
+}
+
+/// Whom an answer to an email goes to, when that isn't the site.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplyTo {
+    /// As its owner typed it.
+    pub name: String,
+    pub email: String,
+}
+
+impl ReplyTo {
+    /// What the `Reply-To` header is made of; `None` for an address it can't
+    /// carry, so that the email goes out without one instead of never.
+    fn mailbox(&self) -> Option<Mailbox> {
+        let address = mailable(&self.email)?;
+        let name: String = self
+            .name
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let name = Some(name.trim().to_owned()).filter(|n| !n.is_empty());
+        Some(Mailbox::new(name, address))
+    }
+}
+
 /// A rendered email with where it goes.
 pub struct Outgoing {
     pub to: String,
+    pub reply_to: Option<ReplyTo>,
     pub rendered: Rendered,
     pub headers: Vec<(&'static str, String)>,
     /// The catalog template it was rendered from, and its class: what a
@@ -249,6 +287,9 @@ impl Mailer {
                 .parse()
                 .with_context(|| "invalid recipient address")?)
             .subject(email.rendered.subject.clone());
+        if let Some(reply_to) = email.reply_to.as_ref().and_then(ReplyTo::mailbox) {
+            builder = builder.reply_to(reply_to);
+        }
         for (name, value) in &email.headers {
             let name = match *name {
                 "List-Unsubscribe" => LIST_UNSUBSCRIBE,
@@ -291,6 +332,7 @@ impl Mailer {
             }
             Transport::Capture(sent) => {
                 let raw = String::from_utf8_lossy(&self.message(email)?.formatted()).into_owned();
+                let reply_to = email.reply_to.as_ref().and_then(ReplyTo::mailbox);
                 sent.lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .push(SentEmail {
@@ -302,6 +344,7 @@ impl Mailer {
                             .headers
                             .iter()
                             .map(|(n, v)| ((*n).to_owned(), v.clone()))
+                            .chain(reply_to.map(|m| ("Reply-To".to_owned(), m.to_string())))
                             .collect(),
                         raw,
                     })
@@ -357,6 +400,7 @@ impl Mailer {
         }
         Ok(Outgoing {
             to: email.to.clone(),
+            reply_to: None,
             rendered,
             headers,
             template: email.template.clone(),
@@ -397,7 +441,10 @@ pub struct SendEmail {
     /// one that isn't active or has none. Its unsubscribe link switches that
     /// account's off, so every class but `system` needs it. Left out by an
     /// email about an address (a link confirming it, a warning to the one
-    /// given up) and by one that must reach an unconfirmed one.
+    /// given up) and by one about how the account signs in, which is for
+    /// whoever held it when that changed. An email that every account gets
+    /// names it only when it's active with a confirmed address, and goes to
+    /// `to` otherwise.
     #[serde(default)]
     pub account: Option<Id>,
     /// A list drawn before the button.
@@ -405,7 +452,8 @@ pub struct SendEmail {
     pub items: Vec<EmailItem>,
     #[serde(default)]
     pub action: Option<String>,
-    /// Has the email's `template`, `args`, `items` and `action` made when
+    /// Has the email's `template`, `args`, `items` and `action` (and whom an
+    /// answer goes to, [`Composed::reply_to`]) made when
     /// it's sent instead of when it's queued, by the [`Composer`] named:
     /// for an email whose wording is private or may change while it waits.
     /// The job then holds only `data`, never the wording.
@@ -429,6 +477,9 @@ pub struct Composed {
     pub args: BTreeMap<String, String>,
     pub items: Vec<EmailItem>,
     pub action: Option<String>,
+    /// Whom an answer goes to, if not the site: only a composed email can
+    /// say, so that nobody's address waits in a job.
+    pub reply_to: Option<ReplyTo>,
 }
 
 /// Words emails when they're sent ([`SendEmail::compose`]). Each try of the
@@ -545,6 +596,7 @@ impl Job for Delivery {
         // stored for them may be a region of one (`en-US`), or a language
         // the site has switched off or removed since.
         email.locale = state.wording_locale(&email.locale);
+        let mut reply_to = None;
         // Worded now, on every try: what it's of may have changed, or gone.
         if let Some(with) = email.compose.take() {
             let composer = state
@@ -558,10 +610,12 @@ impl Job for Delivery {
             email.args = composed.args;
             email.items = composed.items;
             email.action = composed.action;
+            reply_to = composed.reply_to;
         }
         let mailer = state.ext::<Mailer>();
         let class = email.class.as_str();
-        let outgoing = mailer.render(&state, &email).await?;
+        let mut outgoing = mailer.render(&state, &email).await?;
+        outgoing.reply_to = reply_to;
         if let Err(e) = mailer.send(&outgoing).await {
             metrics::counter!("una_mail_sent_total", "class" => class, "outcome" => "failed")
                 .increment(1);

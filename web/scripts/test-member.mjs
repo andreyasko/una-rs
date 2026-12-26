@@ -30,6 +30,7 @@ import {
     mediaUrl,
     newer,
     olderPath,
+    ownScreen,
     placeOwn,
     reveal,
     safeUrl,
@@ -39,6 +40,11 @@ import {
 } from '../src/member/model.ts';
 import { wrote } from '../src/app/clipboard.ts';
 import { closed, heldPages } from '../src/profiles/held.ts';
+import { screenAt as groupScreenAt } from '../src/groups/routes.ts';
+import { messagesAt } from '../src/messages/routes.ts';
+import { searchAt } from '../src/search/routes.ts';
+import { paymentsAt } from '../src/payments/routes.ts';
+import { NEW_PROFILE, SECTIONS, settingsAt } from '../src/settings/routes.ts';
 
 let passed = 0;
 function test(name, run) {
@@ -50,6 +56,46 @@ function test(name, run) {
         process.exitCode = 1;
     }
 }
+
+// ---------- The addresses the app draws itself ----------
+// una-rs answers 404 for an address the layout has no page for, unless the gate's default list has it
+// (crates/una-web/src/gate.rs, `may_draw`): a screen of the app's own that the list lacks would be a 404.
+test('every address the app draws without the layout is in the list una-rs answers by', () => {
+    const src = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+    const rs = src('../../crates/una-web/src/lib.rs');
+    const routes = [...rs.slice(rs.indexOf('pub const MEMBER_ROUTES')).split('];')[0].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    // By the function that knows a screen's address, the module it is of and an address of each of its screens.
+    const screens = {
+        screenAt: [groupScreenAt, ['/groups/7/join']],
+        messagesAt: [messagesAt, ['/messages', '/messages/new', '/messages/saved', '/messages/search', '/messages/7', '/messages/7/details']],
+        searchAt: [searchAt, ['/search']],
+        paymentsAt: [paymentsAt, ['/payments/roles', '/payments/orders/7']],
+        settingsAt: [settingsAt, ['/confirm', '/settings', NEW_PROFILE, ...SECTIONS.map((s) => s.path)]],
+    };
+    const page = src('../src/member/page.tsx');
+    // What MemberPage asks before it asks the layout, one memo each, where the gate answers the page (`here`).
+    const own = page.slice(page.indexOf('export function MemberPage'));
+    const asked = [...own.slice(0, own.indexOf('return (')).matchAll(/createMemo\(\(\) => \(?here\(\) (?:\?|&&) (\w+At)\(/g)].map((m) => m[1]);
+    assert.deepEqual(asked.sort(), Object.keys(screens).sort(), "MemberPage's screens, each with its addresses here and in MEMBER_ROUTES");
+    for (const [name, [at, paths]] of Object.entries(screens)) {
+        for (const path of paths) {
+            assert.ok(at(path), `${name} knows ${path}`);
+            // Itself, not by a pattern's place: `may_draw` takes only a number there, so `/messages/{id}` isn't `/messages/new`.
+            assert.ok(routes.includes(path.replace('7', '{id}')), `${path} is in MEMBER_ROUTES`);
+        }
+        // `{id}` is a number in every one of them, which `may_draw` counts on.
+        for (const path of paths) if (path.includes('7')) assert.equal(at(path.replace('7', 'x')), null, `${name}: ${path} without a number`);
+    }
+});
+
+// A move to one is no page the member app draws, so it has nothing to wait for (member/page.tsx, `ours`).
+test('every screen main.tsx routes by itself is known as one, and no other address', () => {
+    const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8');
+    const own = [...main.matchAll(/\{ path: '([^']+)', component/g)].map((m) => m[1]).filter((p) => p !== '*path');
+    assert.ok(own.length > 10, own.join());
+    for (const path of own.map((p) => p.replace(/\*\w+$/, 'x/y'))) assert.ok(ownScreen(path), path);
+    for (const path of ['/about', '/terms', '/studios', '/uix', '/sign-in/x', '/auth/callback', '/people/7', '/messages']) assert.ok(!ownScreen(path), path);
+});
 
 // ---------- A profile's section lists (src/profiles/held.ts) ----------
 test('a section list is held until the viewer changes, the latest few of them', () => {
@@ -95,12 +141,10 @@ await (async () => {
         assert.deepEqual(outcomes, [true, false, false, false]);
     });
 })();
-test('every copy says how it went: the clipboard is written through app/clipboard.ts, or in a try of its own', () => {
+test('every copy says how it went: the clipboard is written through app/clipboard.ts', () => {
     const src = new URL('../src/', import.meta.url);
-    // A group's links say it beside the field, which they select to copy by hand.
-    const own = ['app/clipboard.ts', 'groups/dialogs.tsx'];
     const writes = readdirSync(src, { recursive: true }).filter((f) => /\.tsx?$/.test(f) && !f.startsWith('showcase/') && /\.writeText\(/.test(readFileSync(new URL(f, src), 'utf8')));
-    assert.deepEqual(writes.sort(), own);
+    assert.deepEqual(writes, ['app/clipboard.ts']);
 });
 
 // ---------- The gate ----------
@@ -290,7 +334,7 @@ test('an item’s page, from each block that is one', () => {
     assert.equal(photo.media.length, 1);
     const event = fromBlock('events.view', { id: '7', title: 'E', starts_at: '2027-01-01T10:00:00Z', timezone: 'Europe/Riga', going_count: 3, cover: { id: 'c' }, stats: {} });
     assert.equal(event.kind, 'event');
-    assert.deepEqual(event.event, { starts_at: '2027-01-01T10:00:00Z', ends_at: null, all_day: false, timezone: 'Europe/Riga', location: null, online_url: null, going: 3, chat: false, cover: { id: 'c' } });
+    assert.deepEqual(event.event, { starts_at: '2027-01-01T10:00:00Z', ends_at: null, all_day: false, timezone: 'Europe/Riga', location: null, online_url: null, capacity: null, going: 3, chat: false, cover: { id: 'c' } });
     // Its chat is its organizer's and those who answered going or maybe (stage 4h).
     for (const [viewer, chat] of [[{ can_edit: true }, true], [{ rsvp: 'going' }, true], [{ rsvp: 'maybe' }, true], [{ rsvp: null }, false], [null, false]])
         assert.equal(fromBlock('events.view', { id: '7', title: 'E', starts_at: '2027-01-01T10:00:00Z', viewer }).event.chat, chat, JSON.stringify(viewer));
@@ -298,6 +342,22 @@ test('an item’s page, from each block that is one', () => {
     assert.deepEqual(talk.marks, ['locked', 'resolved']);
     assert.equal(talk.counts.comments, 4);
     assert.equal(fromBlock('albums.view', { id: '9', title: 'A' }).kind, 'album');
+    // What only those who may edit it are answered at all: a draft, one waiting for its day, one hidden.
+    for (const state of ['draft', 'scheduled', 'hidden']) assert.deepEqual(fromBlock('posts.view', { id: '5', title: 'T', state }).marks, [state]);
+    for (const state of ['published', 'processing', undefined]) assert.deepEqual(fromBlock('events.view', { id: '5', title: 'T', state }).marks, []);
+    // How to join an event from anywhere, and how many can.
+    const online = fromBlock('events.view', { id: '7', title: 'E', starts_at: '2027-01-01T10:00:00Z', online_url: 'https://meet.example/room', capacity: 25 });
+    assert.equal(online.event.online_url, 'https://meet.example/room');
+    assert.equal(online.event.capacity, 25);
+    // A video on another site: its address, unless a preview of it is drawn, or it isn't one to follow.
+    const video = (more) => fromBlock('videos.view', { id: '6', kind: 'video', title: 'V', media: null, embed_url: 'https://video.example.test/watch?v=1', links: [], ...more }).embed;
+    const preview = { url: 'https://video.example.test/watch?v=1', host: 'video.example.test', title: 'A film', description: '' };
+    assert.equal(video({}), 'https://video.example.test/watch?v=1');
+    assert.equal(video({ links: [{ ...preview, title: '', state: 'failed' }] }), 'https://video.example.test/watch?v=1');
+    assert.equal(video({ links: [preview] }), null);
+    assert.equal(video({ media: { id: 'm' } }), null);
+    assert.equal(video({ embed_url: null }), null);
+    assert.equal(video({ embed_url: 'javascript:alert(1)' }), null);
     // Not an item's block, and an answer that isn't one.
     assert.equal(fromBlock('social.comments', { items: [] }), null);
     assert.equal(fromBlock('posts.view', null), null);

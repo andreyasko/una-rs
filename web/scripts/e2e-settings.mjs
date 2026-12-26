@@ -283,7 +283,14 @@ export async function settingsChecks(t) {
     const shownAtLast = await pressRow('dismissed', true, false);
     check(s, 'one hidden from People is in Hidden from People: Show in People, Undo hides again', shownAgain && hiddenAgain && shownAtLast && (await textOf(`${yuriRow('dismissed')} [data-ui="people-done"]`)) === words['web.settings.people.dismissed.done'], { shownAgain, hiddenAgain, shownAtLast });
 
-    // Your profiles: her profiles, an organization made from the form, acted as, then deleted.
+    // Your profiles: her profiles, an organization made from the form, acted as, then deleted. The owner adds the site
+    // fields the form is checked with, and removes them after.
+    await confirmed(admin);
+    const siteFields = [];
+    for (const [form, name, type, more] of [['organization', 'size', 'number'], ['organization', 'hours', 'range'], ['organization', 'since', 'date'], ['organization', 'story', 'rich_text'], ['organization', 'must', 'radio', { list: 'Sex', required: true }], ['organization', 'may', 'radio', { list: 'Sex' }], ['person', 'nick', 'text']])
+        siteFields.push(await api('POST', '/admin/fields', { form, name: `e2e_${name}`, type, displays: ['signup', 'edit', 'info'], labels: { en: `E2E ${name}` }, ...more }, admin.token));
+    // The server's copy of the definitions follows a moment after.
+    for (let i = 0; i < 50 && (await api('GET', '/forms/identity.new_profile', undefined, member.token)).fields.filter((f) => f.field.includes('e2e_')).length < siteFields.length; i++) await sleep(100);
     await go('/settings/profiles');
     await until(`document.querySelectorAll('[data-ui="settings-profile"]').length === ${mira.profiles.length}`, 10000);
     const rows = await js(`[...document.querySelectorAll('[data-ui="settings-profile"]')].map((r) => ({ id: r.dataset.profile, kind: r.dataset.kind, acting: r.dataset.acting, chip: !!r.querySelector('[data-ui="profile-acting"]'), switcher: !!r.querySelector('[data-ui="profile-switch"]'), edit: r.querySelector('[data-ui="profile-edit-link"]')?.getAttribute('href'), del: r.querySelector('[data-ui="profile-delete"]')?.getAttribute('aria-disabled') }))`);
@@ -295,11 +302,64 @@ export async function settingsChecks(t) {
     check(s, "New profile: the form drawn from una-rs's, an organization unless a person is chosen, focus on the name; Your profiles current in the list", newForm.kind === 'organization' && newForm.focus === 'display_name' && newForm.h1 === words['page.new_profile'] && newForm.current === 'profiles' && newForm.fields.includes('visible_to') && !newForm.fields.includes('fields.gender'), newForm);
     const orgName = `Mira Labs ${tag}`;
     await typeText(orgName);
-    await key('Enter');
+    // Half-typed values, a required choice left out and a handle una-rs refuses: each said at its field, focus on the first.
+    const of = (name) => `[data-ui="new-profile-field"][data-field="fields.organization.e2e_${name}"]`;
+    const errors = () => js(`Object.fromEntries([...document.querySelectorAll('[data-ui="new-profile-field"]')].flatMap((f) => { const e = [...f.querySelectorAll('[data-ui="field-error"]')].find((x) => x.offsetParent); return e ? [[f.dataset.field.replace('fields.organization.e2e_', ''), e.textContent.trim()]] : []; }))`);
+    const marked = () => js(`[...document.querySelectorAll('[data-ui="new-profile-form"] [aria-invalid="true"]')].map((i) => i.name.replace('fields.organization.e2e_', ''))`);
+    const make = async (ms = 1500) => {
+        const from = sent.length;
+        await clickOn('[data-ui="new-profile-save"]');
+        await until(`Object.keys(${ui('new-profile-form')} ? {} : { gone: 1 }).length || document.querySelector('[data-ui="new-profile-form"] [data-ui="field-error"]')`, ms);
+        await sleep(300);
+        return sent.slice(from).filter((r) => r.method === 'POST' && r.url.endsWith('/api/v1/profiles')).length;
+    };
+    await typeInto(`${of('size')} input`, '1e');
+    await typeInto(`${of('hours')} [name$=".min"]`, '9');
+    // Its month alone, by the arrow.
+    await js(`${q(`${of('since')} input`)}.focus()`);
+    await key('ArrowUp');
+    const posted = await make();
+    const unread = { posted, errors: await errors(), marked: await marked(), focus: await js(`document.activeElement?.getAttribute('name')`) };
+    check(s, 'New profile: a number or a date half typed, and half a range, are said at their fields and nothing is sent; each is marked, focus on the first', posted === 0 && unread.errors.size === words['problem.invalid'] && unread.errors.since === words['problem.invalid'] && unread.errors.hours === words['web.problem.half_range'] && unread.marked.join() === 'size,hours.min,hours.max,since' && unread.focus === 'fields.organization.e2e_size', unread);
+    if (!(await js(`!!${ui('new-profile-form')}`))) throw new Error('the form was sent with what it could not read');
+    // The other type and back: what was typed for this one is still there.
+    await typeInto(`${of('size')} input`, '12');
+    await typeInto(`${of('hours')} [name$=".max"]`, '17');
+    await js(`(() => { const i = ${q(`${of('since')} input`)}; i.value = '1999-02-03'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await typeInto(`${of('story')} textarea`, 'First.\n\nSecond.');
+    await clickOn('[data-ui="new-profile-kind"][value="person"]');
+    await until(q('[data-field="fields.e2e_nick"] input'), 4000);
+    await typeInto('[data-field="fields.e2e_nick"] input', 'Mi');
+    const asPerson = await js(`[...document.querySelectorAll('[data-ui="new-profile-field"]')].filter((f) => f.offsetParent).map((f) => f.dataset.field)`);
+    // What was wrong with the other type's fields isn't said over this one's.
+    const saidOver = await textOf('[data-ui="new-profile-error"]');
+    await clickOn('[data-ui="new-profile-kind"][value="organization"]');
+    await sleep(200);
+    const back = await js(`({ size: ${q(`${of('size')} input`)}?.value, max: ${q(`${of('hours')} [name$=".max"]`)}?.value, story: ${q(`${of('story')} textarea`)}?.value, since: ${q(`${of('since')} input`)}?.value })`);
+    check(s, 'New profile: the other type and back, what was typed for this one is kept, and only the chosen type’s fields show', asPerson.includes('fields.e2e_nick') && !asPerson.some((f) => f.startsWith('fields.organization.')) && back.size === '12' && back.max === '17' && back.story === 'First.\n\nSecond.' && back.since === '1999-02-03' && saidOver === null, { asPerson, back, saidOver });
+    await typeInto('[data-ui="new-profile-field"] [name="handle"]', 'x');
+    await make(4000);
+    const refusedAt = { errors: await errors(), marked: await marked(), focus: await js(`document.activeElement?.getAttribute('name')`) };
+    // The profile's own rules are read before the site's fields: its handle first, then the choice.
+    check(s, 'New profile: a handle una-rs refuses is said under the handle, focus on it', refusedAt.errors.handle === words['web.problem.invalid_handle'] && refusedAt.focus === 'handle', refusedAt);
+    await typeInto('[data-ui="new-profile-field"] [name="handle"]', '');
+    await key('Backspace');
+    for (const [name, value] of [['size', '12'], ['hours', '17']]) if (!(await js(`${q(`${of(name)} ${name === 'hours' ? '[name$=".max"]' : 'input'}`)}.value`))) await typeInto(`${of(name)} ${name === 'hours' ? '[name$=".max"]' : 'input'}`, value);
+    await make(4000);
+    const mustAt = { errors: await errors(), marked: await marked(), focus: await js(`document.activeElement?.getAttribute('name')`) };
+    check(s, 'New profile: a required choice left out is said at it, its buttons marked, focus on the first', mustAt.errors.must === words['problem.required'] && mustAt.marked.length > 1 && mustAt.marked.every((n) => n === 'must') && mustAt.focus === 'fields.organization.e2e_must', mustAt);
+    // An optional one starts at Not set, which takes a choice back; a required one offers no such choice.
+    const optional = await js(`(() => { const r = [...document.querySelectorAll('${of('may')} input')]; const first = r[0]; const was = first?.checked; r[1]?.click(); first?.click(); return { value: first?.value, words: first?.closest('label').textContent.trim(), was, now: r.find((i) => i.checked)?.value, must: [...document.querySelectorAll('${of('must')} input')].map((i) => i.value) }; })()`);
+    check(s, 'New profile: an optional choice starts at Not set and can go back to it', optional.value === '' && optional.words === words['web.form.none'] && optional.was && optional.now === '' && !optional.must.includes(''), optional);
+    await js(`${q(`${of('must')} input`)}.click()`);
+    await clickOn('[data-ui="new-profile-save"]');
     const madeAt = await until(`/^\\/organizations\\/\\d+$/.test(location.pathname)`, 10000);
     const made = await pageMe();
     const org = made.profiles.find((p) => p.display_name === orgName);
     check(s, 'made: the session acts as the new organization and lands on its page', madeAt && org && made.active_profile_id === org.id && (await where()) === `/organizations/${org.id}`, { at: await where(), acting: made.active_profile_id, org: org?.id });
+    const orgFields = Object.fromEntries((await api('GET', `/profiles/${org?.id}/info`, undefined, member.token)).fields.filter((f) => f.name.startsWith('e2e_')).map((f) => [f.name.slice(4), f.value]));
+    check(s, 'made with what the form held: formatted text by its paragraphs, a choice never made left out', orgFields.size?.value === 12 && orgFields.hours?.min === 9 && orgFields.hours.max === 17 && orgFields.since?.value === '1999-02-03' && orgFields.story?.value_html === '<p>First.</p><p>Second.</p>' && !!orgFields.must && !orgFields.may, orgFields);
+    for (const f of siteFields) await api('DELETE', `/admin/fields/${f.id}`, undefined, admin.token);
     await go('/settings');
     const heading = await until(`${ui('settings-whose')}?.textContent === ${JSON.stringify(orgName)}`, 8000);
     check(s, "the acting profile's group in the list is the organization's now", heading, await textOf('[data-ui="settings-whose"]'));

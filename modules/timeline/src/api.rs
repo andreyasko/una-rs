@@ -375,6 +375,7 @@ async fn update_feed_post(
     .await?;
     let body = validate_body(&changes.body_html, has_media).map_err(Error::Invalid)?;
     let mut tx = state.db().rw().begin().await?;
+    una_content::hold(&mut tx, id).await?;
     sqlx::query!(
         "UPDATE feed_posts SET body_html = $2, body_text = $3, edited_at = now() WHERE id = $1",
         id.get(),

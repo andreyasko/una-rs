@@ -470,6 +470,29 @@ export async function composeChecks(t) {
     await until(`${q(`${row} > .thread-comment [data-ui="react"]`)}.getAttribute('aria-busy') !== 'true'`, 6000);
     check(s, 'a comment takes a reaction, counted by the server', commentReacted && (await api('GET', `/content/${first.id}/social`, undefined, writer.token)).stats.reactions === 1, { commentReacted });
 
+    // Deleting a comment that has a reply: its place stays, for the reply.
+    const parent = await api('POST', `/content/${first.target_id}/comments`, { body: 'Soon gone' }, writer.token);
+    const child = await api('POST', `/content/${first.target_id}/comments`, { body: 'Still here', parent_id: parent.id }, writer.token);
+    const above = `#comment-${parent.id}`;
+    await go(`${await js('location.pathname')}?kept=1#comment-${parent.id}`);
+    await until(ui('thread'), 8000);
+    await until(q(above), 8000);
+    await menu(`${above} > .thread-comment`, 'delete');
+    await until(ui('delete-confirm'), 6000);
+    await clickOn('[data-ui="delete-confirm"]');
+    await until(`${q(`${above} > .thread-comment [data-ui="comment-body"]`)}?.textContent.trim() === ${JSON.stringify(words['web.thread.deleted'])}`, 8000);
+    await clickOn(`${above} > [data-ui="replies-toggle"]`);
+    await until(q(`#comment-${child.id}`), 8000);
+    const place = await js(`(() => { const r = ${q(above)}; return { says: r?.querySelector(':scope > .thread-comment [data-ui="comment-body"]')?.textContent.trim(), author: !!r?.querySelector(':scope > .thread-comment .author'), reply: r?.querySelector('#comment-${child.id} [data-ui="comment-body"]')?.textContent.trim() }; })()`);
+    await menu(`#comment-${child.id} > .thread-comment`, 'delete');
+    await until(ui('delete-confirm'), 6000);
+    await clickOn('[data-ui="delete-confirm"]');
+    const bothGone = await until(`!${q(above)}`, 8000);
+    const inThread = (await api('GET', `/content/${first.target_id}/comments`, undefined, writer.token)).items.map((c) => c.id);
+    check(s, 'a deleted comment with a reply keeps its place, saying so, and the reply; both go with the reply', place.says === words['web.thread.deleted'] && !place.author && place.reply === 'Still here' && bothGone && inThread.join() === first.id, { place, bothGone, inThread });
+    if (!(await js(`!!${q(reply)}`))) await clickOn(`${row} > [data-ui="replies-toggle"]`);
+    await until(q(reply), 8000);
+
     // Deleting a comment.
     await menu(`${reply} > .thread-comment`, 'delete');
     await until(ui('delete-confirm'), 6000);

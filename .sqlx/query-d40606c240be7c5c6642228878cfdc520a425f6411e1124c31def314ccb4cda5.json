@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM comment_rows_sweep s\n             WHERE NOT EXISTS (SELECT 1 FROM content c WHERE c.id > s.after AND c.id <= s.until)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d40606c240be7c5c6642228878cfdc520a425f6411e1124c31def314ccb4cda5"
+}

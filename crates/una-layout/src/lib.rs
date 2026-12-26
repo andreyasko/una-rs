@@ -119,6 +119,9 @@ impl Module for LayoutModule {
             cache.reload(state.db()).await?;
             Ok(cache)
         });
+        r.extension(|_: AppState| async {
+            Ok(una_kernel::layout::GuestPages(resolve::may_have_for_guests))
+        });
         r.on(
             "forget_saved_views",
             |state: AppState,

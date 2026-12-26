@@ -39,6 +39,7 @@ use una_kernel::{
 };
 use utoipa_axum::router::OpenApiRouter;
 
+pub use comments::delete_comments;
 pub use links::{
     LinkImage, LinkPreview, LinkPreviewSettings, LinkPreviewState, extract_urls, links_for,
     load_links_for,
@@ -235,6 +236,12 @@ fn jobs(r: &mut Registrar<'_>) {
     );
     r.job::<PruneViewMarks>();
     r.cron("social.prune_view_marks", "0 20 2 * * *", PruneViewMarks);
+    r.job::<comments::SweepCommentRows>();
+    r.cron(
+        "social.sweep_comment_rows",
+        "0 25 * * * *",
+        comments::SweepCommentRows,
+    );
     r.job::<links::FetchLinkPreview>();
     r.job::<links::PruneLinkPreviews>();
     r.cron(
@@ -447,6 +454,14 @@ impl CommentRegistry {
 /// hooks say so; [`Announced`] is the hooks of a kind that wants nothing
 /// more. A kind without hooks isn't announced.
 pub trait ModerationHooks: Send + Sync + 'static {
+    /// Before a moderator's decision about `item` locks its shared row: locks
+    /// what a change to that row writes to and other changes take first, such
+    /// as the album a photo is in, whose own delete goes from the album to its
+    /// photos.
+    fn hold<'a>(&'a self, _conn: &'a mut PgConnection, _item: Id) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// In the transaction that approves `item`, which was pending. Answers
     /// whether the item is announced, if it is published.
     fn approved<'a>(
@@ -534,9 +549,12 @@ impl Job for PruneViewMarks {
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
         una_kernel::jobs::in_batches(PRUNE_BATCH as u64, PRUNE_BUDGET, || async {
+            // In the key's order: without it a plan may read the whole table
+            // from its start, past every mark it keeps.
             let done = sqlx::query!(
                 "DELETE FROM view_marks WHERE ctid IN (
-                     SELECT ctid FROM view_marks WHERE day < current_date - 1 LIMIT $1)",
+                     SELECT ctid FROM view_marks WHERE day < current_date - 1
+                     ORDER BY day LIMIT $1)",
                 PRUNE_BATCH,
             )
             .execute(state.db().rw())

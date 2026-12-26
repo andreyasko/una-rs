@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pg_advisory_xact_lock(k)\n         FROM (SELECT DISTINCT hashtextextended('groups.member:' || $1::bigint || ':' || id, 0) AS k\n               FROM unnest($2::bigint[]) AS profile (id) ORDER BY k) keys",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pg_advisory_xact_lock",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "aaa647de2f62744e555a11cbdb99994316846fc7c32ef57867ad8e5ed75b870f"
+}

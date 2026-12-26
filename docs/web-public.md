@@ -51,16 +51,51 @@ For a `GET` or `HEAD` outside the API, after the build's files
 - Blocks of the kinds in the table below are rendered; others (forms, a
   member's own lists, kinds no template renders yet) are left out of the HTML
   and stay in the page's data, which the app shows.
-- A page whose path names something (`/posts/{id}`) is about the first block
-  of a "subject" renderer (post, discussion, profile, group, activity, media,
-  album, event).
+- A page whose path names something (`/posts/{id}`) is about the block of a
+  "subject" renderer (post, discussion, profile, group, activity, media, album,
+  event) that takes a segment of the path (`ResolvedBlock.from_path`), the
+  first that answered when there are more. One an admin set to a certain group
+  or item beside it says nothing about the page.
   When that block failed for the guest (`404`, `403`), or is a profile that
   answers restricted (its `visible_to` doesn't reach guests), the page answers
   the shell, and the app asks again as the viewer: a private item, a
   members-only post, a profile closed to the public, a secret group, a path
-  that names nothing. A page about something with no subject block is the shell
-  too. Other blocks that failed are left out.
+  that names nothing. When the block answered `404` the shell does too
+  ("Addresses with no page"). The app then draws the not-found page when that block
+  answered `404`, else what una-rs said (`refused` in
+  `web/src/blocks/refused.ts`, which a member's pages go by too). A page whose
+  path names something and that has no such block of it is the shell too. Other
+  blocks that failed are left out.
 - A page with nothing to render is the shell.
+
+### Addresses with no page
+
+An address with nothing at it for whoever asks answers `404` with the shell
+and `X-Robots-Tag: noindex`, and the app draws its frame and the not-found
+page. The status is what the page's own request in this process answered, as
+the guest or as the member, so it costs no request more:
+
+- `GET /layout/resolve` answered `404`: the layout has no page there, or one
+  whose roles the viewer has none of, which it doesn't tell apart.
+- The block the page is about, as above, answered `404`: an item that never
+  was, one deleted, or one that isn't theirs to see, which the API doesn't
+  tell apart either. One that answered anything else (a profile closed to the public)
+  is `200`, as the app says what it is. A page of one block, of a kind
+  una-web draws nothing of (an agent's chat), is about what that block shows.
+
+An address the app draws itself is never one, though the layout has no page
+there (the messenger, settings, a group's invite link): those are the app's
+own pages (`OWN` in `gate.rs`) and `MEMBER_ROUTES`, where `{id}` is a number
+(`Gate::may_draw`). `cargo test -p una-web` fails when `web/src/main.tsx`
+gains a route neither knows, and `npm test` when a member's page draws a
+screen of its own that `MEMBER_ROUTES` lacks.
+
+With a query string of its own (`/page.php?i=…`) a guest's page isn't
+resolved. The layout then says from memory whether it may have a page for
+guests there (`una_kernel::layout::GuestPages`), and the address is a `404`
+when it has none. An item that isn't there is a `200` in that case, as only
+the database knows. So is anything under `/studio` and `/ui`, which the app
+alone knows.
 
 The page is the shell with its `<title>` replaced by the page's head
 ([meta](#page-meta)), `lang` set to the site's default language, in
@@ -82,21 +117,22 @@ One template per renderer, shared by kinds whose data has the same shape:
 |---|---|---|
 | `text` | `layout.text` | The landing text, sanitized HTML, in the default language |
 | `splash` | the guest home's splash (`layout.splash`) | Its title, slogan and ways in |
-| `post` | `posts.view` | Title, author, day, cover, body |
-| `discussion` | `discussions.view` | Title, author, day, body |
+| `post` | `posts.view` | Title, author, day, cover, body, its poll |
+| `discussion` | `discussions.view` | Whether it is pinned, locked or resolved, title, author, day, body, its poll |
 | `profile` | `identity.profile` | Cover, picture, name, handle, about |
 | `group` | `groups.view` | Name, handle, about |
-| `feed` | `timeline.public`, `.hot`, `.for_you`, `.profile` | Each activity: author, day linked to the item, title, body or text, media |
+| `feed` | `timeline.public`, `.hot`, `.for_you`, `.profile` | Each activity: author, day linked to the item, title, body or text, media, its poll |
 | `activity` | `timeline.feed_post` | One activity, as a feed shows it |
-| `media` | `photos.view`, `videos.view`, `files.view` | Title, author, the photo, the video (with its still) or a link to the file, the description |
+| `media` | `photos.view`, `videos.view`, `files.view` | Title, author, the photo, the video (with its still) or a link to the file, a video on another site as a link to it (`embed_url`, http and https alone), the description |
 | `album` | `albums.view` | Title, author, day, how many items, the description; its photos are the `albums.items` block under it |
-| `event` | `events.view` | Title, author, day, when (in UTC, which it says) and where, how many are going, cover, body |
+| `event` | `events.view` | Title, author, day, when (in the event's time zone, which it says) and where, how many are going, cover, body |
 | `media_list` | `photos.list`, `videos.list`, `files.list` | A grid of links with stills |
 | `post_list` | `posts.list` | Cards: title, summary, author |
 | `discussion_list` | `discussions.list` | Cards: title, excerpt, author |
-| `comments` | `social.comments` | Each comment: author, day, text |
-| `profile_info` | `fields.profile_info` | The fields shown as text: words, numbers, dates, choices |
+| `comments` | `social.comments` | Each comment: author, day, text, how many replies it has; where the page has not all of them (a next page, any reply), a link to sign in that comes back to them |
+| `profile_info` | `fields.profile_info` | The profile's fields by type: words, a text's own lines, numbers, both ends of a range, yes or no, dates, choices, sanitized HTML |
 | `profiles` | `identity.people`, `groups.list` | Links with pictures and handles |
+| `form` | `layout.form` of `identity.login`, `invites.request`, `contact.send` and `identity.unsubscribe` | The form, or for an unsubscribe link with no token that it isn't good; other forms are members' and draw nothing ([web-member-forms.md](web-member-forms.md)) |
 
 Every page has one `<h1>`. The subject's blocks and the splash draw their own
 (`OWN_HEADING` in `render.rs`); on any other page the first block's title is
@@ -112,7 +148,16 @@ una-rs sanitized when it was saved, is the only markup passed through
 (`|safe`); a test reads every template for `|safe` on anything else. Words
 come from the catalog in the site's default language (a block's `title_key`,
 the splash's buttons, a field's label and choices). Dates are the day, as
-written (`2026-11-21`), in a `<time datetime>`.
+written (`2026-11-21`), in a `<time datetime>`; a time beside one is in UTC,
+which it says. The components write them the same way, so the takeover changes
+nothing; only `profile_info` drawn on a member's page (`BlockProps.member`)
+writes them in the reader's language and time zone. An event's are the day, and
+the hour, where it is (`2026-12-15 19:00 Europe/Berlin`, on its page, on the
+tile in its header and in lists), so an all-day event is on the day its
+organizer chose; one whose zone isn't in the time zone database is in UTC, and
+says so (`day_in` and `moment` in `render.rs`, `web/src/blocks/when.ts`). A poll
+is there to be read: its answers and their votes, or that its results are
+hidden.
 
 ## The takeover
 

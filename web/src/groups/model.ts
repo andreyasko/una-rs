@@ -138,7 +138,7 @@ export function contentPath(kind: ContentKind, group: string, cursor: string | n
 }
 
 /** One row of a kind's list as the section shows it, whatever the kind's own shape. */
-export type ContentRow = { id: string; kind: string; title: string; author: Schemas['Profile'] | null; at: string | null; href: string };
+export type ContentRow = { id: string; kind: string; title: string; author: Schemas['Profile'] | null; at: string | null; zone?: string; href: string };
 
 const ITEM_BASE: Record<string, string> = { post: 'posts', discussion: 'discussions', event: 'events', photo: 'photos', video: 'videos', file: 'files', album: 'albums' };
 const SINGULAR: Record<ContentKind, string> = { posts: 'post', discussions: 'discussion', events: 'event', photos: 'photo', videos: 'video', files: 'file', albums: 'album' };
@@ -148,7 +148,9 @@ export function contentRow(kind: ContentKind, item: Record<string, unknown>): Co
     const title = [item.title, item.summary, item.excerpt].find((x): x is string => typeof x === 'string' && x.trim() !== '') ?? '';
     const at = [item.starts_at, item.published_at, item.created_at].find((x): x is string => typeof x === 'string') ?? null;
     const id = String(item.id);
-    return { id, kind: one, title: title.trim(), author: (item.author as Schemas['Profile'] | null | undefined) ?? null, at, href: `/${ITEM_BASE[one]}/${id}` };
+    // An event is on its day where it is, which an all-day one's instant isn't everywhere.
+    const zone = kind === 'events' && typeof item.timezone === 'string' ? item.timezone : undefined;
+    return { id, kind: one, zone, title: title.trim(), author: (item.author as Schemas['Profile'] | null | undefined) ?? null, at, href: `/${ITEM_BASE[one]}/${id}` };
 }
 
 /** A list read page by page: what is shown, and the cursor of the next page. Ids already shown aren't shown twice. */

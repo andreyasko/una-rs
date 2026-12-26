@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id AS \"id!: Id\" FROM content c LEFT JOIN comments cm ON cm.id = c.id\n           WHERE c.id = ANY($1) AND (c.state = 'deleted' OR cm.erased_at IS NOT NULL)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e0de3a797e01238ba696519a4df9dae173649a2324b772362bf75d26be025cb7"
+}

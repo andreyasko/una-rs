@@ -1,12 +1,11 @@
 # The web app's frame (stage 2a)
 
-Built 21 November 2026 for stage 2 of the web client track ([review.md](private/review.md),
-"Web client track", "One app, one session"). The frame is what every page of
-the Solid app in `web/` sits in, and what Studio's screens will be built on:
-the router, the API client, the session, translations, problems, the confirm
-dialog, the realtime socket, design tokens, and the UI wrappers over UI SDK
-([web-ui-sdk.md](web-ui-sdk.md)). Studio's own screens are not in it: `/studio`
-is a skeleton that lists the admin areas.
+Built 21 November 2026 for stage 2 of the web client track. The frame is what
+every page of the Solid app in `web/` sits in, and what Studio's screens are
+built on: the router, the API client, the session, translations, problems, the
+confirm dialog, the realtime socket, design tokens, and the UI wrappers over UI
+SDK ([web-ui-sdk.md](web-ui-sdk.md)). Studio's own screens are in
+[web-studio.md](web-studio.md).
 
 ## What's where
 
@@ -26,11 +25,11 @@ is a skeleton that lists the admin areas.
 | `web/src/app/realtime.ts`, `live.ts` | The WebSocket, `hello`, reconnects; what it learned. |
 | `web/src/app/studio-access.ts` | `canOpenStudio(me)`: `/me` holds one of what the routes opening Studio's areas name (`studio-openers.gen.ts`, generated from `openapi.json` and `src/studio/areas.ts`): any `studio.*` permission, and member permissions such as `admin.assign_roles` that Accounts' routes accept. What each part of Studio shows is `web/src/studio/access.ts`'s ([web-studio.md](web-studio.md)). |
 | `web/src/app/theme.ts`, `styles/tokens.css` | Light, dark or the system's; the tokens. |
-| `web/src/frame/` | The bar, the account menu, display settings, the confirm dialog, the Studio gate; the navigation (`nav.tsx`: the rail, the phone bar, the top layout's sections; `more.tsx`, `links.ts`, `icons.gen.ts` from Lucide by `scripts/icons.mjs`) and the palette (`palette.tsx`), lazy chunks. |
+| `web/src/frame/` | The bar, the account menu, display settings, the confirm dialog, the Studio gate; the navigation (`nav.tsx`: the rail, the phone bar, the top layout's sections; `more.tsx`, `links.ts`, and `nav-icon.tsx` with the navigation's own icons, `icons.gen.ts`; `icon.tsx` brings the rest, `icons-more.gen.ts`, to everything else that draws one: both from Lucide by `scripts/icons.mjs`) and the palette (`palette.tsx`), lazy chunks. |
 | `web/src/frame/columns.tsx`, `column-edge.tsx`, `splitter.ts` | The edges that resize a page's side columns, a lazy chunk ("The columns' edges", below), and the drag and highlight they share with the sidebar's edge (`rail-edge.tsx`). |
 | `web/src/pages/` | Guest home, member home, sign-in, the page a sign-in provider sends the browser back to, account recovery, not-found, and the catch-all that lists a layout page's blocks. |
 | `web/src/member/` | The member app since stage 4a ([web-member.md](web-member.md)): a layout page for someone signed in behind its gate (`app/gate.ts`), feeds, the item view, the media viewer, and the store the change stream keeps current. One lazy chunk. |
-| `web/src/studio/` | Studio: the rail, Home, Configuration, Permissions, Roles, Accounts and the Audit log, each a lazy chunk, and placeholders for the other areas ([web-studio.md](web-studio.md)). `commands.ts`: its areas and settings for the palette, loaded by the palette only for those who may open Studio. |
+| `web/src/studio/` | Studio: its bar, its home and its areas, each a lazy chunk ([web-studio.md](web-studio.md)). `commands.ts`: its areas and settings for the palette, loaded by the palette only for those who may open Studio. |
 | `web/src/ui/` | The wrappers: dialog (`Prompt`, `Sheet`), menu, tabs, combobox, command (the palette), toast, popover, and a keyboard grid (plain Solid; UI SDK has none). The only files that import `@ui-sdk/*`. |
 | `crates/una-web/i18n/` | The app's own words, `web.*`, in English and Russian, served with every module's in the catalog. |
 | `web/scripts/` | `check-build.mjs`, `budget.mjs`, `test-checks.mjs` (with `fixtures/`), `test-message.mjs`, `test-api.mjs`, `test-external.mjs`, `e2e.mjs`, `e2e-shards.mjs` (which scenarios run in which of CI's shards), `e2e-server.sh`, `icons.mjs`. |
@@ -204,7 +203,8 @@ check counts CSP refusals on every page it visits (none).
 
 | | KB |
 |---|---|
-| First view JS (gate: 58 since 21 December 2026) | **57.0** on 21 December 2026, when the owner raised the gate from 57 to 58: it had sat 0.02 KB under, and saved views' lazy chunks importing more of Solid lengthened the minified names the entry and the navigation import by, with no new code in the first view. |
+| First view JS (gate: 56.5 since 26 December 2026) | **55.3** on 26 December 2026 (57.9 before), with first load 49.3 (gate 50) and takeover 98.5 (gate 100; 97.7 before): the navigation's chunk brings the 22 icons the frame and the seeded menus draw (`icons.gen.ts`, with the renderer 1.9), and the other 62 (`icons-more.gen.ts`, 3.4) come with what draws them (`icon.tsx`). They were one chunk of 4.5, so a page that draws both downloads 0.8 more in all, compressed apart. |
+| First view JS (gate: 58 from 21 to 26 December 2026) | **57.0** on 21 December 2026, when the owner raised the gate from 57 to 58: it had sat 0.02 KB under, and saved views' lazy chunks importing more of Solid lengthened the minified names the entry and the navigation import by, with no new code in the first view. |
 | First load JS with sign-in through providers (gate: 50) | **42.0** on 22 November 2026 (41.9 before), first view 48.5 (gate 57), takeover 47.6 (gate 50): the entry gained two lazy routes. The pages themselves are lazy chunks (gzip, Vite's report): `sign-in` 1.3, `auth` 2.4 (the requests and `app/external.ts`), `external` 4.0 (the callback page with the sign-up form), `recover` 1.2, and what they share, `sign-in-parts` 1.2 with 0.4 of CSS. |
 | First load JS, stages 2c and 3 together (gate: 50) | **41.8** on 22 November 2026, with first view 48.3 (gate 57) and takeover 47.5 (gate 50): stage 2c's navigation and boot on stage 3's own router. The rows below are each branch's own figures before they were merged. |
 | First load JS (gate: 50) | **49.9** since round 3 of stage 2c's review (the deploy told apart from being offline and its reload in the first load, about 0.4, paid for by moving the socket's start and stop into `app/realtime.ts`, the palette's and the confirm dialog's wiring into their own chunks (`PaletteHost`, `ConfirmHost`), and the account menu's and display popover's loading onto `pressed`; `app/notify.ts` and `app/chunks.ts` now share the Solid chunk); 49.9 since round 2 of it (chunks that failed asked for again, `app/chunks.ts`, 0.3); **49.6** after round 1 of it (the entry 5.0, Solid and the router with the API client's reads, the catalog, the boot's retries and the first-load message renderer 44.6, one chunk, `vite.config.ts`); 49.9 when stage 2c was built. Stage 2b's 49.9 was Solid 43.0, the entry 5.7, the API client 1.2. |
@@ -224,7 +224,8 @@ components; six components use more of Solid. Left to itself the bundler also
 cut Solid into four first-load chunks, each compressed alone; one `solid` chunk
 (`codeSplitting` in `vite.config.ts`) saves 2.9 KB on the wire. The member home
 and the socket's code are lazy chunks, which guests never load, and so is the
-Studio gate. The frame has 0.4 KB to spare, and the first view 1.1 KB.
+Studio gate. On 26 December 2026 the first load has 0.7 KB to spare, and the
+first view 1.2 KB.
 
 Stage 2c paid for what it put in the first load (the boot's time limits and
 retries, the fallback words, the navigation's loader and room, the search
@@ -486,10 +487,9 @@ the rail and the phone bar.
   the profiles to act as (when there's more than one), Home, Studio, Sign out.
   A dot beside the name is the socket (green live, amber reconnecting), and a
   badge the unread count, so the state of the session is in one place.
-- **Studio is a section, not a second app.** Same bar, same session; inside it
-  a rail of areas at the inline start, which becomes a row of chips on phones.
-  A placeholder lists the admin routes the area will use, so the skeleton is
-  also a map of the API.
+- **Studio is a section, not a second app.** The same build and the same
+  session. Under `/studio` a bar of its own takes the place of the site's top
+  bar and rail ([web-studio.md](web-studio.md)).
 - **Confirming is a dialog over the work.** The edit stays where it was; the
   dialog asks only for what the session needs and sends the write again.
 - **Display settings in menus**, not a settings page: the language, the theme
@@ -663,7 +663,7 @@ desktop is often wrong for a phone:
   members' default.
 - **Defaults.** Members keep what they had: a sidebar on desktops and
   tablets, a drawer and the phone bar on phones. Guests get UNA's visitor
-  navigation: the `visitor` menu (Home, About, seeded as UNA installs
+  navigation: the `visitor` menu (Home, About, Contact, seeded as UNA installs
   `sys_site_visitor`) in the top bar, no phone bar. A site that had chosen
   `layout: top` gets horizontal for both audiences, its main menu for
   guests too (`migrations/*_layout_visitor_menu.sql`).
@@ -790,7 +790,7 @@ Navigation's part, as well as Configuration):
 | Setting | Default | What | UNA |
 |---|---|---|---|
 | `rail_menu` | `main` | the members' main menu: the sidebar, or the top bar's sections where the navigation is horizontal | the site menu, `sys_site` |
-| `guest_menu` | `visitor` | the guests' main menu, in the same places | the visitors' header menu, `sys_site_visitor` (Home, About) |
+| `guest_menu` | `visitor` | the guests' main menu, in the same places | the visitors' header menu, `sys_site_visitor` (Home, About, Contact) |
 | `bar_menu` | `application` | the phone bar; when missing, or with no item a phone shows the viewer (one not hidden on phones that leads to a page, another site or an action that opens one), the rail's menu (`bar.name` says which); the client falls back the same way when nothing it can open is left | the application menu, `sys_application`, the Application page type's sidebar |
 | `account_menu` | `account` | the menu under the avatar | the member toolbar, `sys_toolbar_member`, and its account popup |
 | `bar_items` | 4 | items in the phone bar before More (1 to 5) | `more-auto`, which collects what doesn't fit |
@@ -1409,7 +1409,11 @@ an account? Sign in". Where discovery says the site takes no new accounts
 the page says so, and where passwords are off it has only the providers.
 The splash's and the sign-in page's links lead here, and so does a menu
 item whose action is `sign_up` (it led to the layout's `/register`, which
-the app doesn't draw).
+the app doesn't draw). `/register` and `/login` themselves, which an
+invitation's email and other clients name, are answered with a `301` here and
+to `/sign-in`, their query kept (`serve.rs`, `web_path`). A member of a site
+that runs NEO web (`neo_url`) goes there with them, as with any page the app
+doesn't answer.
 
 **The pages a mail leads to** (4 December 2026). `/forgot-password` asks
 the account's email, posts `forgotPassword` and says what the recovery
@@ -1471,10 +1475,6 @@ block each, which the web app doesn't draw; NEO does).
 
 ## Decisions made here
 
-- Stage 0 and stage 1 weren't on this slice's base: their branches
-  (`web-stage0-ui-sdk`, `web-stage1-una-web`) are merged into
-  `web-stage2a-frame`, review.md's one conflict resolved by keeping both
-  lines.
 - The app's words live in the server's catalog (`web.*` in `una-web`), not in
   the bundle: they are overridable in Studio and translated with the rest.
 - A write confirmed through `/me/confirm` is sent with a new key (above).
@@ -1498,8 +1498,6 @@ block each, which the web app doesn't draw; NEO does).
 - Guests at `/studio` are asked to sign in; members without access are told
   they have none (`403` in the page, not a not-found): `/studio` exists on every
   UNA site, so hiding it hides nothing.
-- `canOpenStudio` falls back to `admin.manage` before the role's name, as A2
-  moved checks to permissions.
 - The catch-all route keeps stage 1's list of a layout page's blocks, and shows
   the not-found page when una-rs has no page there.
 - The member home and the socket's code are lazy chunks, to keep the first

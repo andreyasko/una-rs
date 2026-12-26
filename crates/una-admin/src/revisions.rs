@@ -11,13 +11,14 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::Viewer;
 use una_kernel::AppState;
+use una_kernel::digest::{canonical_value, hex};
 use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -1141,29 +1142,7 @@ fn compute_digest(base_revision: i32, ops: &[ConfigOperation]) -> String {
         "operations": ops,
     });
     let canonical = canonical_json_string(&payload);
-    let bytes = Sha256::digest(canonical.as_bytes());
-    let mut out = String::with_capacity(64);
-    for b in bytes {
-        use std::fmt::Write;
-        let _ = write!(&mut out, "{b:02x}");
-    }
-    out
-}
-
-fn canonical_value(value: &Value) -> Value {
-    match value {
-        Value::Object(map) => {
-            let sorted: BTreeMap<&String, Value> =
-                map.iter().map(|(k, v)| (k, canonical_value(v))).collect();
-            let mut out = Map::new();
-            for (k, v) in sorted {
-                out.insert(k.clone(), v);
-            }
-            Value::Object(out)
-        }
-        Value::Array(items) => Value::Array(items.iter().map(canonical_value).collect()),
-        other => other.clone(),
-    }
+    hex(&Sha256::digest(canonical.as_bytes()))
 }
 
 fn canonical_json_string(value: &Value) -> String {
@@ -1227,4 +1206,29 @@ where
         updated_at: r.updated_at,
         published_at: r.published_at,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Digests are stored with their revisions and compared with new ones:
+    /// what one is made from can't change, its keys' order included.
+    #[test]
+    fn a_revisions_digest_is_what_it_was() {
+        let ops = [
+            ConfigOperation::SetSetting {
+                group: "site".into(),
+                value_json: r#"{"name":"Ünа","about":{"z":1,"a":[2]}}"#.into(),
+            },
+            ConfigOperation::SetModule {
+                name: "events".into(),
+                enabled: false,
+            },
+        ];
+        assert_eq!(
+            compute_digest(7, &ops),
+            "271e5a23e54f0d7f702edc36f7c497ba09cd951806c926e9697578132f674009"
+        );
+    }
 }

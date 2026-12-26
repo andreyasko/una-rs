@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workflows w\n         SET status = 'failed', job_died = true, error = j.last_error,\n             updated_at = now(), finished_at = now()\n         FROM unnest($1::bigint[], $2::bigint[]) AS t (job, workflow)\n         JOIN jobs j ON j.id = t.job\n         WHERE w.id = t.workflow",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a05edb02068257568dfad23784894ea05a0f07acc9b4788fedcf2536996225a9"
+}

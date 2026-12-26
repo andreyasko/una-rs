@@ -16,7 +16,7 @@ use una_content::ViewerCtx;
 use una_core::{Error, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
-use una_kernel::http::{ApiError, ApiResult, Ext, Json, Path, Problem, Query};
+use una_kernel::http::{ApiError, ApiResult, Ext, Json, Path, Problem, Query, percent_encode};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -541,7 +541,7 @@ async fn file(
             .collect();
         format!(
             "attachment; filename=\"{ascii}\"; filename*=UTF-8''{}",
-            crate::percent_encode(file)
+            percent_encode(file)
         )
     };
     Ok((

@@ -240,12 +240,14 @@ async fn get_branding(State(state): State<AppState>) -> ApiResult<Json<Branding>
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct BrandingImageRequest {
-    /// An image the admin uploaded and hasn't attached to anything else.
+    /// An image the admin uploaded and hasn't attached to an item. One may be
+    /// in several slots.
     pub media_id: Id,
 }
 
-/// Puts an upload in a branding slot. The image that was there is let go
-/// and expires like any unattached upload.
+/// Puts an upload in a branding slot. The image that was there expires like
+/// any unattached upload, unless something else still shows it: another slot,
+/// a profile, a page's cover or a message.
 #[utoipa::path(
     put, path = "/admin/branding/{slot}", tag = "media", operation_id = "setBrandingImage", extensions(("x-una-permission" = json!(["studio.appearance"]))),
     params(("slot" = String, Path, description = "`logo`, `logo_dark`, `mark`, `mark_dark`, `icon` or `cover`.")), request_body = BrandingImageRequest,

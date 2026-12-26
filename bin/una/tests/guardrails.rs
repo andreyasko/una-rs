@@ -1894,6 +1894,14 @@ async fn check_budgets(app: &TestApp, pool: &PgPool, warm: bool) {
     budgets_hold(app, &world, BUDGETS, warm).await;
 }
 
+/// The caches at the longest lives a server may give them. A slow run
+/// outlasts the default ones, and what expired between asking for a page
+/// and counting it would be counted as the page's own query.
+fn keep_caches_warm(config: &mut una_kernel::Config) {
+    config.cache.sessions_seconds = 300;
+    config.cache.items_seconds = 3_600;
+}
+
 /// Closes ana's profile to all but her friends.
 async fn close_ana(app: &TestApp, world: &World) {
     ok(
@@ -1963,7 +1971,7 @@ async fn test_apps_write_no_node_claim(pool: PgPool) {
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn list_routes_cost_a_fixed_number_of_queries_with_caches(pool: PgPool) {
-    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let app = TestApp::with_modules(&pool, modules::all(), keep_caches_warm).await;
     check_budgets(&app, &pool, true).await;
 }
 
@@ -1979,7 +1987,7 @@ async fn list_routes_cost_a_fixed_number_of_queries_without_caches(pool: PgPool)
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_closed_profile_costs_its_viewer_one_query_more_with_caches(pool: PgPool) {
-    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let app = TestApp::with_modules(&pool, modules::all(), keep_caches_warm).await;
     check_closed_budgets(&app, &pool, true).await;
 }
 
@@ -2084,7 +2092,7 @@ async fn item_budgets_hold(app: &TestApp, world: &World, budgets: &[ItemBudget],
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn item_routes_cost_their_budget_with_caches(pool: PgPool) {
-    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let app = TestApp::with_modules(&pool, modules::all(), keep_caches_warm).await;
     check_item_budgets(&app, &pool, true).await;
 }
 
@@ -2443,8 +2451,8 @@ fn deprecated_operations_have_dates_and_six_months_notice() {
 const NAMES_ROLES: &[(&str, usize, &str)] = &[
     (
         "crates/una-acl/src/lib.rs",
-        22,
-        "makes admin a default holder of every member permission, grants and revokes roles of accounts and profiles (one, or an account and all its profiles), locks the admins (by their accounts' and active profiles' grants) with the owners and keeps the last admin",
+        25,
+        "makes admin a default holder of every member permission, grants and revokes roles of accounts and profiles (one, or an account and all its profiles), locks the admins (by their accounts' and active profiles' grants) with the owners and keeps the last admin, and finds the first admin, whom the site is reached through",
     ),
     (
         "crates/una-admin/src/accounts.rs",
@@ -2570,6 +2578,11 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
         2,
         "tells a buyer which of the roles on sale they hold and until when, their own and nobody \
          else's; nothing is allowed by it",
+    ),
+    (
+        "modules/contact/src/lib.rs",
+        2,
+        "declares who may write to the site by default, written out since `roles::EVERYONE` leaves suspended people out; not a check",
     ),
 ];
 
@@ -2736,7 +2749,12 @@ async fn hot_queries_use_indexes(pool: PgPool) {
         },
         guardrails::ExplainCheck {
             name: "jobs_claim_ready",
-            sql: "SELECT id FROM jobs WHERE status = 'queued' AND run_at <= now() AND NOT EXISTS (SELECT 1 FROM paused_job_kinds p WHERE p.kind = jobs.kind) ORDER BY run_at, id LIMIT 10".into(),
+            sql: "SELECT id FROM jobs WHERE status = 'queued' AND run_at <= now() AND NOT COALESCE(kind = ANY (ARRAY(SELECT p.kind FROM paused_job_kinds p UNION ALL SELECT unnest('{media.video}'::text[]))), false) ORDER BY run_at, id LIMIT 10".into(),
+            allowed_seq_scans: &["paused_job_kinds"],
+        },
+        guardrails::ExplainCheck {
+            name: "jobs_claim_heavy",
+            sql: "SELECT due.id FROM unnest('{media.video}'::text[]) AS heavy (kind) CROSS JOIN LATERAL (SELECT j.id, j.run_at FROM jobs j WHERE j.status = 'queued' AND (j.kind, j.run_at) >= (heavy.kind, '-infinity'::timestamptz) AND (j.kind, j.run_at) <= (heavy.kind, now()) ORDER BY j.kind, j.run_at, j.id LIMIT 2) due WHERE NOT EXISTS (SELECT 1 FROM paused_job_kinds p WHERE p.kind = heavy.kind) ORDER BY due.run_at, due.id LIMIT 2".into(),
             allowed_seq_scans: &["paused_job_kinds"],
         },
         guardrails::ExplainCheck {

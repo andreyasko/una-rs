@@ -75,15 +75,7 @@ pub(crate) async fn queue(
         .timing(state, note.kind)
         .push_delay;
     if delay.is_zero() {
-        let job = FanOut {
-            notification: id,
-            last_event: Some(last_event),
-            standing: None,
-        };
-        Enqueue::new(&job)?
-            .unique_key(format!("{}:{id}:{last_event}", FanOut::KIND))
-            .send(conn, state.ids())
-            .await?;
+        at_once(id, last_event)?.send(conn, state.ids()).await?;
         return Ok(());
     }
     let job = FanOut {
@@ -97,6 +89,17 @@ pub(crate) async fn queue(
     let run_at = Utc::now() + chrono::Duration::from_std(delay).map_err(anyhow::Error::from)?;
     let key = format!("{}:{}:{}", FanOut::KIND, note.recipient, note.group_key);
     queue_after(conn, state, &job, &key, run_at).await
+}
+
+/// The job that pushes notification `id` as of `last_event` without delay.
+/// Every kind without a describer goes out so.
+pub(crate) fn at_once(id: Id, last_event: Id) -> una_core::Result<Enqueue> {
+    let job = FanOut {
+        notification: id,
+        last_event: Some(last_event),
+        standing: None,
+    };
+    Ok(Enqueue::new(&job)?.unique_key(format!("{}:{id}:{last_event}", FanOut::KIND)))
 }
 
 /// Queues a [`SendPush`] for each device of the account a notification

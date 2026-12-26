@@ -51,6 +51,10 @@ async fn require_confirmed(state: &AppState, viewer: &Viewer) -> ApiResult<()> {
 /// leading to `page` of the app's settings. Queued in the change's
 /// transaction, under a key of its own, so its job sends it once however
 /// often it runs.
+///
+/// It names no account, so it stays with the address the account had then:
+/// someone who takes an account over may change its password and then its
+/// address, and the address it has by the time this is sent would be theirs.
 pub(crate) async fn tell(
     conn: &mut sqlx::PgConnection,
     state: &AppState,

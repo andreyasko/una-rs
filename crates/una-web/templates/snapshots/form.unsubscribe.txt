@@ -1,0 +1,6 @@
+<section class="block block-form" data-kind="layout.form">
+  <h2 class="block-title">
+    "Unsubscribe"
+  <div class="stack" data-step="no-token" data-ui="unsubscribe">
+    <p class="form-error" data-ui="form-error" role="alert">
+      "This link is invalid or has expired."

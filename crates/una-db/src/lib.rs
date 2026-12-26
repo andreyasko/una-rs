@@ -899,6 +899,11 @@ mod tests {
     /// for one would time out.
     #[sqlx::test(migrations = false)]
     async fn migrations_never_take_a_shared_connection(pool: PgPool) {
+        // CI's template1 holds the migrations (scripts/ci-template.sh).
+        sqlx::raw_sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+            .execute(&pool)
+            .await
+            .expect("empties the database");
         let mut config = config(&pool);
         config.max_connections = 1;
         config.acquire_timeout_ms = 500;

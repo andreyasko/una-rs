@@ -321,7 +321,7 @@ async fn a_guests_page_ends_with_the_sites_footer(pool: PgPool) {
     let year = chrono::Utc::now().year();
     for part in [
         r#"</main><footer class="site-footer" data-style="full" data-ui="site-footer">"#.to_owned(),
-        r#"<nav class="site-footer-links" aria-label="Site links"><a href="/about">About</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>"#.to_owned(),
+        r#"<nav class="site-footer-links" aria-label="Site links"><a href="/about">About</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/contact">Contact</a></nav>"#.to_owned(),
         format!(r#"<small class="site-footer-copyright">© {year} UNA. All rights reserved.</small>"#),
         r#"<a class="site-footer-powered" href="https://unacms.com" target="_blank" rel="noopener noreferrer"><span class="site-footer-una" aria-hidden="true"></span>Powered by UNA</a>"#.to_owned(),
     ] {
@@ -500,19 +500,192 @@ async fn the_tag_answers_304_until_the_page_changes(pool: PgPool) {
     assert_ne!(other.header("etag"), worded.header("etag"));
 }
 
+/// `path` is an address with no page for whoever asks: the app's shell with
+/// `404`, which nothing keeps and no search engine indexes.
+fn assert_no_page(answer: &Answer, path: &str) {
+    assert_eq!(answer.status, StatusCode::NOT_FOUND, "{path}");
+    assert_eq!(answer.header("x-robots-tag"), Some("noindex"), "{path}");
+    let kept = answer.header("cache-control").unwrap();
+    assert!(kept.contains("no-store"), "{path}: {kept}");
+    assert!(answer.header("etag").is_none(), "{path}");
+    assert!(answer.header("cache-tag").is_none(), "{path}");
+    let html = answer.header("content-type");
+    assert_eq!(html, Some("text/html; charset=utf-8"), "{path}");
+    assert!(answer.header("content-security-policy").is_some(), "{path}");
+}
+
+/// Makes `pages` as an admin does. Tests' admins have no second factor.
+async fn make_pages(app: &TestApp, pages: &[Value]) {
+    let studio = una_admin::StudioSettings {
+        require_two_factor: false,
+        ..Default::default()
+    };
+    app.state()
+        .settings()
+        .update(app.state().db(), studio)
+        .await
+        .unwrap();
+    let boss = app.member("boss").await;
+    app.grant(&boss, "admin").await;
+    app.grant_studio(&boss, "owner").await;
+    app.confirm(&boss).await;
+    for page in pages {
+        app.post("/api/v1/admin/layout/pages", &boss.auth, page.clone())
+            .await
+            .assert_status(StatusCode::CREATED);
+    }
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_address_with_no_page_answers_404_with_the_shell(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let friends = post(&app, &ana, "Friends only", "friends").await;
+    let deleted = post(&app, &ana, "Gone", "public").await;
+    let gone = app
+        .delete(&format!("/api/v1/posts/{deleted}"), &ana.auth)
+        .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT);
+    // Pages an admin made: one for everyone, one for members.
+    let made = [("/team", json!(null)), ("/crew", json!(["member"]))].map(|(uri, roles)| {
+        json!({
+            "uri": uri, "title": "Ours", "layout": "single", "visible_to": roles,
+            "blocks": [{ "cell": "main", "kind": "layout.text", "params": { "body_html": "<p>Hi</p>" } }],
+        })
+    });
+    make_pages(&app, &made).await;
+    let cookie = browser(&app, "bob").await;
+
+    let nobodys = [
+        "/nowhere".to_owned(),
+        "/nowhere/".to_owned(),
+        "/nowhere/at/all".to_owned(),
+        "/nowhere?utm_source=x".to_owned(),
+        // An old address of UNA's that leads nowhere, and any other query.
+        "/page.php?i=nowhere".to_owned(),
+        "/nowhere/at/all?page=2".to_owned(),
+        "/people/nobody".to_owned(),
+        "/people/1".to_owned(),
+        "/people/1/photos".to_owned(),
+        "/sign-in/nowhere".to_owned(),
+        "/posts/1".to_owned(),
+        "/posts/not-an-id".to_owned(),
+        format!("/posts/{deleted}"),
+        // The API answers it as one that never was, and so does its page.
+        format!("/posts/{friends}"),
+        // About what una-web draws no block of: its page's one block.
+        "/agents/1".to_owned(),
+    ];
+    let tag = guest(&app, "/notifications").await;
+    let tag = tag.header("etag").unwrap();
+    for path in &nobodys {
+        // Whatever the browser holds: a `304` would be the page it has.
+        let answer = send(&app, path, &[("if-none-match", tag)]).await;
+        assert_no_page(&answer, path);
+        assert!(answer.is_shell(), "{path}: {}", answer.body);
+        let answer = send(&app, path, &[("cookie", &cookie)]).await;
+        assert_no_page(&answer, path);
+        assert_eq!(
+            answer.data("una-first")["me"]["account"]["email"],
+            "bob@example.com"
+        );
+    }
+    // A page for members is to a guest as one that isn't there.
+    let theirs = guest(&app, "/crew").await;
+    assert_no_page(&theirs, "/crew");
+    assert_eq!(theirs.body, guest(&app, "/crewe").await.body);
+    assert_no_page(&guest(&app, "/crew?x=1").await, "/crew?x=1");
+    let made_up = "/nowhere/at/all?page=2";
+    let (answer, asked) = app.statements(|| guest(&app, made_up)).await;
+    assert_no_page(&answer, made_up);
+    assert!(asked.is_empty(), "{asked:?}");
+    // With a query the page is the app's to draw, and one there is stays.
+    for path in ["/team?x=1", "/?x=1", "/people/1?x=1", "/profiles/1?x=1"] {
+        assert_eq!(guest(&app, path).await.status, StatusCode::OK, "{path}");
+    }
+    let crew = send(&app, "/crew", &[("cookie", &cookie)]).await;
+    assert_eq!(crew.status, StatusCode::OK);
+    assert_eq!(guest(&app, "/team").await.status, StatusCode::OK);
+}
+
+/// A page is about what its address names: a group an admin put on every
+/// person's page, before the person's own block, says neither that a person
+/// who is there isn't nor that one who isn't is.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_page_is_about_what_its_address_names(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = json!({ "display_name": "Club" });
+    let club = made(&app, &ana, "/api/v1/groups", club).await;
+    let beside = |uri: &str, group: &str| {
+        json!({
+            "uri": uri, "title": "Ours", "layout": "sidebar_left",
+            "blocks": [
+                { "cell": "side", "kind": "groups.view", "params": { "id": group } },
+                { "cell": "main", "kind": "identity.profile", "params": {} },
+            ],
+        })
+    };
+    let pages = [beside("/friends/{id}", &club), beside("/others/{id}", "1")];
+    make_pages(&app, &pages).await;
+    let cookie = browser(&app, "bob").await;
+    for page in ["friends", "others"] {
+        let there = format!("/{page}/{}", ana.profile_id);
+        let answer = guest(&app, &there).await;
+        assert_eq!(answer.status, StatusCode::OK, "{there}");
+        assert!(!answer.is_shell(), "{there}: {}", answer.body);
+        assert!(answer.body.contains("<title>ana "), "{}", answer.body);
+        let answer = send(&app, &there, &[("cookie", &cookie)]).await;
+        assert_eq!(answer.status, StatusCode::OK, "{there}");
+
+        let nobody = format!("/{page}/1");
+        assert_no_page(&guest(&app, &nobody).await, &nobody);
+        let answer = send(&app, &nobody, &[("cookie", &cookie)]).await;
+        assert_no_page(&answer, &nobody);
+    }
+}
+
+/// Every address the app draws a page at answers `200`, also where the
+/// layout has none: the list is the gate's, the app's own pages with it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_address_the_app_has_is_never_a_404(pool: PgPool) {
+    let app = app(&pool).await;
+    let cookie = browser(&app, "bob").await;
+    for route in una_web::MEMBER_ROUTES {
+        // One about an item there isn't is the item's `404`.
+        if route.contains('{')
+            && !["/messages/", "/payments/", "/join", "/edit"]
+                .iter()
+                .any(|own| route.contains(own))
+        {
+            continue;
+        }
+        let path = route.replace("{id}", "1");
+        for headers in [&[][..], &[("cookie", cookie.as_str())]] {
+            let answer = send(&app, &path, headers).await;
+            assert_ne!(answer.status, StatusCode::NOT_FOUND, "{path}");
+        }
+    }
+    for path in [
+        "/sign-in",
+        "/auth/callback/github",
+        "/recover-account",
+        "/studio",
+        "/studio/anything",
+    ] {
+        for headers in [&[][..], &[("cookie", cookie.as_str())]] {
+            let answer = send(&app, path, headers).await;
+            assert_eq!(answer.status, StatusCode::OK, "{path}");
+        }
+    }
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn what_a_guest_cant_see_answers_the_shell(pool: PgPool) {
     let app = app(&pool).await;
     let ana = app.member("ana").await;
-    let friends = post(&app, &ana, "Friends only", "friends").await;
-    let members = post(&app, &ana, "Members only", "members").await;
     for path in [
-        format!("/posts/{friends}"),
-        format!("/posts/{members}"),
-        "/posts/1".to_owned(),
-        "/posts/not-an-id".to_owned(),
         "/notifications".to_owned(),
-        "/nowhere/at/all".to_owned(),
         // The app's own pages, though the layout has a page at some of these paths.
         "/sign-up".to_owned(),
         "/forgot-password".to_owned(),
@@ -569,9 +742,12 @@ async fn a_members_shell_carries_their_first_answers(pool: PgPool) {
     let friends = post(&app, &ana, "Friends only", "friends").await;
     let cookie = browser(&app, "bob").await;
 
-    for path in ["/settings".to_owned(), format!("/posts/{friends}")] {
+    for (path, status) in [
+        ("/settings".to_owned(), StatusCode::OK),
+        (format!("/posts/{friends}"), StatusCode::NOT_FOUND),
+    ] {
         let page = send(&app, &path, &[("cookie", &cookie)]).await;
-        assert_eq!(page.status, StatusCode::OK);
+        assert_eq!(page.status, status, "{path}");
         assert_eq!(
             page.header("cache-control"),
             Some("private, no-store"),
@@ -805,9 +981,10 @@ async fn an_album_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
     );
 
     for id in hidden {
-        let page = guest(&app, &format!("/albums/{id}")).await;
+        let path = format!("/albums/{id}");
+        let page = guest(&app, &path).await;
         assert!(page.is_shell(), "{}", page.body);
-        assert_eq!(page.header("cache-control"), Some("no-cache"));
+        assert_no_page(&page, &path);
     }
     // Closed to guests after it was read: the page is the shell from then on.
     let reply = app
@@ -844,7 +1021,12 @@ async fn an_event_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
         made(&app, &ana, "/api/v1/events", body).await
     };
     let public = event("Rust <meetup>", json!({})).await;
-    let all_day = event("Fair", json!({ "all_day": true, "ends_at": null })).await;
+    // Midnight of the day, where it is.
+    let all_day = event(
+        "Fair",
+        json!({ "all_day": true, "starts_at": "2032-05-03T14:00:00Z", "ends_at": null, "timezone": "Australia/Sydney" }),
+    )
+    .await;
     let hidden = [
         event("Friends only", json!({ "audience": "friends" })).await,
         event("Members only", json!({ "audience": "members" })).await,
@@ -869,8 +1051,8 @@ async fn an_event_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
         "<title>Rust &lt;meetup&gt; · UNA</title>",
         "<dt>Starts</dt>",
         "<dt>Where</dt>",
-        "2032-05-04 18:00 UTC</time>",
-        "2032-05-04 21:30 UTC</time>",
+        "2032-05-04 20:00 Europe/Berlin</time>",
+        "2032-05-04 23:30 Europe/Berlin</time>",
         "<dd>Main &lt;hall&gt;</dd>",
         "<dd>1</dd>",
         "<div class=\"body prose\"><p>Talks and <b>pizza</b></p></div>",
@@ -884,15 +1066,85 @@ async fn an_event_is_rendered_for_guests_who_may_see_it(pool: PgPool) {
     let theirs = send(&app, &path, &[("cookie", &cookie)]).await;
     assert_eq!(theirs.body, page.body);
 
-    // A day's event says the day alone.
+    // A day's event says the day alone, the one it is where it is held: on
+    // its page, on the tile in its header and in the list.
     let day = guest(&app, &format!("/events/{all_day}")).await;
     assert!(day.body.contains("\">2032-05-04</time>"), "{}", day.body);
-    assert!(!day.body.contains(" UTC</time>"), "{}", day.body);
+    assert!(!day.body.contains(">2032-05-03"), "{}", day.body);
+    assert!(
+        day.body.contains("<span class=\"page-head-day\">4</span>"),
+        "{}",
+        day.body
+    );
+    let list = guest(&app, "/events").await;
+    assert!(!list.is_shell());
+    assert!(
+        list.body
+            .contains("<time datetime=\"2032-05-03T14:00:00Z\">2032-05-04</time>"),
+        "{}",
+        list.body
+    );
 
     for id in hidden {
-        let page = guest(&app, &format!("/events/{id}")).await;
+        let path = format!("/events/{id}");
+        let page = guest(&app, &path).await;
         assert!(page.is_shell(), "{}", page.body);
-        assert_eq!(page.header("cache-control"), Some("no-cache"));
+        assert_no_page(&page, &path);
+    }
+}
+
+/// A discussion's page says what a guest can't act on but reads: its poll,
+/// that it is resolved, how many replies a comment has, and the way to the
+/// comments the page doesn't have.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_discussion_says_its_poll_its_state_and_that_there_is_more(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let discussion = made(
+        &app,
+        &ana,
+        "/api/v1/discussions",
+        json!({
+            "title": "What next?", "body_html": "<p>Hm</p>", "audience": "public", "resolvable": true,
+            "poll": { "question": "Tea or <coffee>?", "options": ["Tea", "Coffee"] },
+        }),
+    )
+    .await;
+    let path = format!("/discussions/{discussion}");
+    let more = format!("href=\"/sign-in?next=%2Fdiscussions%2F{discussion}%23comments\"");
+    let plain = guest(&app, &path).await;
+    assert!(!plain.is_shell());
+    assert!(!plain.body.contains(&more), "{}", plain.body);
+    assert!(!plain.body.contains("Resolved"), "{}", plain.body);
+
+    let comments = format!("/api/v1/content/{discussion}/comments");
+    let first = made(&app, &ana, &comments, json!({ "body": "Tea" })).await;
+    made(
+        &app,
+        &ana,
+        &comments,
+        json!({ "body": "Under it", "parent_id": first }),
+    )
+    .await;
+    let reply = app
+        .post(
+            &format!("/api/v1/discussions/{discussion}/resolution"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+    app.kernel.run_pending().await.unwrap();
+
+    let page = guest(&app, &path).await;
+    for part in [
+        "<span class=\"chip accent\">Resolved</span>",
+        "Tea or &lt;coffee&gt;?",
+        "<dt>Coffee</dt>",
+        "Replies: 1",
+        more.as_str(),
+    ] {
+        assert!(page.body.contains(part), "{part}: {}", page.body);
     }
 }
 
@@ -1642,7 +1894,7 @@ async fn unas_addresses_redirect_to_their_pages(pool: PgPool) {
         "/view-post/some-title",
     ] {
         let answer = guest(&app, old).await;
-        assert_eq!(answer.status, StatusCode::OK, "{old}");
+        assert_no_page(&answer, old);
         assert!(answer.is_shell(), "{old}");
     }
     // An import that brings the missing one: found once the cache hears.
@@ -1996,7 +2248,7 @@ async fn every_page_carries_the_pages_the_app_answers_for_members(pool: PgPool) 
     let cookie = browser(&app, "bob").await;
     let rendered = guest(&app, &format!("/posts/{public}")).await;
     assert!(rendered.body.contains("una-page"));
-    let shell = guest(&app, "/elsewhere").await;
+    let shell = guest(&app, "/notifications").await;
     assert!(shell.is_shell());
     let theirs = send(&app, "/elsewhere", &[("cookie", &cookie)]).await;
     assert!(theirs.body.contains("una-first"));
@@ -2015,18 +2267,18 @@ async fn every_page_carries_the_pages_the_app_answers_for_members(pool: PgPool) 
         assert_eq!(page.body.matches("id=\"una-web\"").count(), 1);
         tags.push(page.header("etag").map(str::to_owned));
     }
-    // With no other client nobody is sent anywhere: a member on a page
+    // With no other client nobody is sent anywhere: a member at an address
     // outside the list gets the app, which says so.
-    assert_eq!(theirs.status, StatusCode::OK);
+    assert_no_page(&theirs, "/elsewhere");
     assert!(theirs.header("location").is_none());
     // The shell's tag is of what it carries: another list, another tag.
     let other = app_with(&pool, json!({ "member_routes": ["/"] })).await;
-    let narrowed = guest(&other, "/elsewhere").await;
+    let narrowed = guest(&other, "/notifications").await;
     assert_eq!(narrowed.data("una-web")["member_routes"], json!(["/"]));
     assert_ne!(narrowed.header("etag").map(str::to_owned), tags[1]);
     let held = send(
         &app,
-        "/elsewhere",
+        "/notifications",
         &[("if-none-match", tags[1].as_deref().unwrap())],
     )
     .await;
@@ -2092,7 +2344,7 @@ async fn a_member_outside_the_apps_pages_is_sent_to_the_other_client(pool: PgPoo
         "/auth/callback/e2e?code=1".to_owned(),
     ] {
         let answer = send(&app, &path, &member).await;
-        assert_eq!(answer.status, StatusCode::OK, "{path}");
+        assert_ne!(answer.status, StatusCode::FOUND, "{path}");
         assert!(answer.header("location").is_none(), "{path}");
         assert_eq!(
             answer.data("una-web")["neo_url"],
@@ -2188,9 +2440,12 @@ async fn the_messengers_addresses_are_a_members(pool: PgPool) {
 
     // A site whose members' messenger is elsewhere keeps its addresses.
     let elsewhere = app_with(&pool, json!({ "member_routes": ["/"] })).await;
-    for path in ["/messages", "/messenger/inbox/34"] {
+    for (path, status) in [
+        ("/messages", StatusCode::OK),
+        ("/messenger/inbox/34", StatusCode::NOT_FOUND),
+    ] {
         let answer = guest(&elsewhere, path).await;
-        assert_eq!(answer.status, StatusCode::OK, "{path}");
+        assert_eq!(answer.status, status, "{path}");
         assert!(answer.header("location").is_none(), "{path}");
     }
 }
@@ -2309,4 +2564,90 @@ async fn the_settings_addresses_are_a_members(pool: PgPool) {
         let answer = guest(&default, path).await;
         assert!(answer.header("location").is_none(), "{path}");
     }
+}
+
+/// The layout's sign-up and sign-in pages, which an invitation's email
+/// names (`/register?invite=`), are the app's own: whoever opens one is
+/// sent there, with the invitation still in the address.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_invitations_link_leads_to_the_apps_sign_up(pool: PgPool) {
+    let app = app(&pool).await;
+    let cookie = browser(&app, "bob").await;
+    let member = [("cookie", cookie.as_str())];
+    for (asked, to) in [
+        ("/register", "/sign-up"),
+        ("/register/", "/sign-up"),
+        ("/register?invite=a-B_9", "/sign-up?invite=a-B_9"),
+        ("/login?next=%2Fposts", "/sign-in?next=%2Fposts"),
+    ] {
+        for headers in [vec![], member.to_vec()] {
+            let answer = send(&app, asked, &headers).await;
+            assert_eq!(answer.status, StatusCode::MOVED_PERMANENTLY, "{asked}");
+            assert_eq!(answer.header("location"), Some(to), "{asked}");
+        }
+    }
+    for path in ["/registered", "/register/x"] {
+        assert!(guest(&app, path).await.header("location").is_none());
+    }
+}
+
+/// The forms open to guests are on their pages before the app starts: the
+/// one that asks for an invitation, the one that writes to the site, and, on
+/// an address with no token in it, that the unsubscribe link isn't good. With a token the app draws
+/// the page.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_guest_asks_for_an_invitation_writes_to_the_site_and_unsubscribes(pool: PgPool) {
+    let app = app(&pool).await;
+    let page = guest(&app, "/request-invite").await;
+    assert_eq!(page.status, StatusCode::OK);
+    for part in [
+        r#"<h1 class="block-title">Request an invitation</h1>"#,
+        r#"data-ui="request-invite-form""#,
+        r#"name="name""#,
+        r#"name="email""#,
+        r#"<textarea"#,
+    ] {
+        assert!(page.body.contains(part), "{part}: {}", page.body);
+    }
+    let page = guest(&app, "/contact").await;
+    assert_eq!(page.status, StatusCode::OK);
+    for part in [
+        r#"<h1 class="block-title">Contact us</h1>"#,
+        r#"<form class="stack" method="post" action="/contact" data-ui="contact-form">"#,
+        r#"<span class="ui-label">Your name</span><input class="ui-input" name="name" autocomplete="name" maxlength="150" required>"#,
+        r#"<span class="ui-label">Your email</span><input class="ui-input" name="email" type="email" autocomplete="email" required>"#,
+        r#"<span class="ui-label">Message subject</span><input class="ui-input" name="subject" maxlength="250" required>"#,
+        r#"<span class="ui-label">Message text</span><textarea class="ui-input" name="body" rows="8" maxlength="5000" required></textarea>"#,
+        r#"data-ui="contact-send">Send</button>"#,
+    ] {
+        assert!(page.body.contains(part), "{part}: {}", page.body);
+    }
+    // A site that keeps the form from guests says so before they write.
+    let taken = una_acl::Grant {
+        allowed: false,
+        quota: None,
+    };
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(app.state().db(), "guest", "contact.send", Some(taken))
+        .await
+        .unwrap();
+    app.sync().await;
+    let page = guest(&app, "/contact").await;
+    let denied =
+        r#"<p class="muted" data-ui="form-denied">You don&#39;t have permission to do that.</p>"#;
+    assert!(page.body.contains(denied), "{}", page.body);
+    assert!(!page.body.contains("contact-form"), "{}", page.body);
+    let page = guest(&app, "/unsubscribe").await;
+    assert_eq!(page.status, StatusCode::OK);
+    for part in [
+        r#"<h1 class="block-title">Unsubscribe</h1>"#,
+        "This link is invalid or has expired.",
+    ] {
+        assert!(page.body.contains(part), "{part}: {}", page.body);
+    }
+    let token = "A".repeat(34);
+    let page = guest(&app, &format!("/unsubscribe?token={token}")).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.is_shell(), "{}", page.body);
 }

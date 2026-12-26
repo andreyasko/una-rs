@@ -5,7 +5,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, blocked};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
@@ -186,6 +186,261 @@ async fn visibility_of_groups(pool: PgPool) {
         .await
         .status,
         StatusCode::NOT_FOUND
+    );
+}
+
+/// A quota counts the groups made, not the tries: one refused gives its use
+/// back, which matters most where the quota is for life.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_refused_costs_no_use_of_the_quota(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    group(
+        &app,
+        &bob,
+        json!({ "display_name": "Rustaceans", "handle": "rust" }),
+    )
+    .await;
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(
+            app.state().db(),
+            "member",
+            "groups.create",
+            Some(una_acl::Grant {
+                allowed: true,
+                quota: Some(una_kernel::Quota {
+                    count: 1,
+                    period_secs: 0,
+                }),
+            }),
+        )
+        .await
+        .unwrap();
+    let create = async |handle: &str| {
+        app.post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Crabs", "handle": handle }),
+        )
+        .await
+    };
+    create("rust")
+        .await
+        .assert_problem(StatusCode::CONFLICT, "handle_taken");
+    create("crabs").await.assert_status(StatusCode::CREATED);
+    create("crabs2")
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "quota_used_up");
+}
+
+/// An invitation tells someone, so there is a limit on new ones; asking for
+/// one that is there already, or that is refused, is no use of it. A role
+/// that may not invite makes no links either, and is told so.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn new_invitations_are_counted(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd, dee) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dee").await,
+    );
+    let id = group(&app, &ana, json!({ "display_name": "Crabs" })).await;
+    let grant = async |allowed: bool| {
+        let quota = una_kernel::Quota {
+            count: 1,
+            period_secs: 0,
+        };
+        let grant = una_acl::Grant {
+            allowed,
+            quota: Some(quota),
+        };
+        app.state()
+            .ext::<una_acl::Acl>()
+            .set_grant(app.state().db(), "member", "groups.invite", Some(grant))
+            .await
+            .unwrap();
+    };
+    let path = format!("/api/v1/groups/{id}/invitations");
+    let invite = async |who: &Member| {
+        let body = json!({ "profile_id": who.profile_id });
+        app.post(&path, &ana.auth, body).await
+    };
+    let can_invite = async || {
+        let seen = app.get(&format!("/api/v1/groups/{id}"), &ana.auth).await;
+        seen.assert_ok()["viewer"]["can_invite"].clone()
+    };
+    grant(true).await;
+    assert_eq!(can_invite().await, true);
+    join(&app, &dee, &id, json!({})).await;
+    invite(&dee)
+        .await
+        .assert_problem(StatusCode::CONFLICT, "already_member");
+    for _ in 0..2 {
+        invite(&bob).await.assert_status(StatusCode::NO_CONTENT);
+    }
+    invite(&cyd)
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "quota_used_up");
+    // Refused, it left no invitation.
+    let invited: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM group_members WHERE status = 'invited'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(invited, 1);
+
+    grant(false).await;
+    assert_eq!(can_invite().await, false);
+    invite(&cyd)
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "permission_denied");
+    app.post(
+        &format!("/api/v1/groups/{id}/invite-links"),
+        &ana.auth,
+        json!({}),
+    )
+    .await
+    .assert_problem(StatusCode::FORBIDDEN, "permission_denied");
+}
+
+/// Two members invite the same person at once, and someone asks twice to
+/// join: the second is answered as after the first, and an invitation that
+/// is there by then is no use of the limit.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_same_person_twice_at_once_is_once(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let open = group(&app, &ana, json!({ "display_name": "Open" })).await;
+    let asks = json!({ "display_name": "Asks", "join_policy": "approval" });
+    let asks = group(&app, &ana, asks).await;
+    join(&app, &bob, &open, json!({})).await;
+
+    // The first to write stops at the row it refers to.
+    let gate = async || {
+        let mut gate = pool.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM profiles WHERE id = $1 FOR UPDATE")
+            .bind(cyd.profile_id)
+            .execute(&mut *gate)
+            .await
+            .unwrap();
+        gate
+    };
+    let release = async |mut gate: sqlx::Transaction<'_, sqlx::Postgres>| {
+        blocked(&mut gate, 2).await;
+        gate.commit().await.unwrap();
+    };
+
+    let path = format!("/api/v1/groups/{open}/invitations");
+    let body = json!({ "profile_id": cyd.profile_id });
+    let held = gate().await;
+    let (first, second, ()) = futures::join!(
+        app.post(&path, &ana.auth, body.clone()),
+        app.post(&path, &bob.auth, body.clone()),
+        release(held),
+    );
+    first.assert_status(StatusCode::NO_CONTENT);
+    second.assert_status(StatusCode::NO_CONTENT);
+    let used: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum(used), 0)::bigint FROM permission_usage WHERE permission = 'groups.invite'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(used, 1);
+
+    let held = gate().await;
+    let (first, second, ()) = futures::join!(
+        join(&app, &cyd, &asks, json!({})),
+        join(&app, &cyd, &asks, json!({})),
+        release(held),
+    );
+    assert_eq!(first, (StatusCode::OK, Some("pending".into())));
+    assert_eq!(second, first);
+}
+
+/// Two members who act on each other at once don't wait for each other.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn members_who_act_on_each_other_at_once_are_both_answered(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = group(&app, &ana, json!({ "display_name": "Crabs" })).await;
+    join(&app, &bob, &id, json!({})).await;
+
+    // Each may read its own row, and waits to change the other's.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM group_members FOR SHARE")
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let path = format!("/api/v1/groups/{id}/invitations");
+    let (one, other, ()) = futures::join!(
+        app.post(&path, &ana.auth, json!({ "profile_id": bob.profile_id })),
+        app.post(&path, &bob.auth, json!({ "profile_id": ana.profile_id })),
+        async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        },
+    );
+    one.assert_problem(StatusCode::CONFLICT, "already_member");
+    other.assert_problem(StatusCode::CONFLICT, "already_member");
+}
+
+/// The site's own names (`admin`, `support`) aren't a group's to take, as
+/// they aren't a person's. One that has such a handle from before keeps it
+/// while its other fields change.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_takes_no_reserved_handle(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let refused = |reply: una_testkit::Reply| {
+        reply.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        let error = &reply.body["errors"][0];
+        assert_eq!(
+            (&error["field"], &error["code"]),
+            (&json!("handle"), &json!("reserved"))
+        );
+    };
+    refused(
+        app.post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Site staff", "handle": "Admin" }),
+        )
+        .await,
+    );
+    let id = group(
+        &app,
+        &ana,
+        json!({ "display_name": "Rustaceans", "handle": "rust" }),
+    )
+    .await;
+    let path = format!("/api/v1/groups/{id}");
+    refused(
+        app.patch(&path, &ana.auth, json!({ "handle": "support" }))
+            .await,
+    );
+    let kept = app.get(&path, &ana.auth).await;
+    assert_eq!(kept.assert_ok()["handle"], "rust");
+
+    sqlx::query("UPDATE profiles SET handle = 'help' WHERE id = $1")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let edited = app
+        .patch(&path, &ana.auth, json!({ "about": "Crabs" }))
+        .await;
+    let edited = edited.assert_ok();
+    assert_eq!(
+        (&edited["about"], &edited["handle"]),
+        (&json!("Crabs"), &json!("help"))
     );
 }
 
@@ -429,6 +684,12 @@ async fn roles_only_act_downwards(pool: PgPool) {
     assert_eq!(cleared.status, StatusCode::OK, "{}", cleared.body);
     assert!(cleared.body["handle"].is_null(), "{}", cleared.body);
     assert_eq!(cleared.body["about"], "Still ranked");
+    // A form sends the field emptied, which asks for the same.
+    app.patch(&path, &bob.auth, json!({ "handle": "ranked_again" }))
+        .await;
+    let emptied = app.patch(&path, &bob.auth, json!({ "handle": " " })).await;
+    assert_eq!(emptied.status, StatusCode::OK, "{}", emptied.body);
+    assert!(emptied.body["handle"].is_null(), "{}", emptied.body);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -811,6 +1072,22 @@ async fn bans_keep_their_rank_and_invitations_their_policy(pool: PgPool) {
         StatusCode::FORBIDDEN,
         "a member's invitation would skip the approval"
     );
+    // Someone in the group already isn't invited; someone invited is again.
+    let invite = async |who: &Member| {
+        app.post(
+            &format!("/api/v1/groups/{id}/invitations"),
+            &ana.auth,
+            json!({ "profile_id": who.profile_id }),
+        )
+        .await
+    };
+    invite(&bob)
+        .await
+        .assert_problem(StatusCode::CONFLICT, "already_member");
+    let eve = app.member("eve").await;
+    for _ in 0..2 {
+        invite(&eve).await.assert_status(StatusCode::NO_CONTENT);
+    }
 
     let ban = format!("/api/v1/groups/{id}/members/{}/ban", dee.profile_id);
     assert_eq!(
@@ -1909,4 +2186,426 @@ async fn a_deleted_groups_pictures_go(pool: PgPool) {
         .unwrap();
     app.kernel.run_pending().await.unwrap();
     assert_eq!(uploads().await, [(shared, false)]);
+}
+
+/// An owner deletes the group and then the account: the group's removal and
+/// the erasure go over the same comments at the same moment, and both take
+/// a comment's own row before its shared row.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_removed_while_its_owner_is_erased_waits_its_turn(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    join(&app, &bob, &club, json!({})).await;
+    let posted = post(&app, &ana, &club, "Hello").await;
+    posted.assert_status(StatusCode::CREATED);
+    let item = posted.body["id"].as_str().unwrap();
+    let mut comments = Vec::new();
+    for _ in 0..3 {
+        let reply = app
+            .post(
+                &format!("/api/v1/content/{item}/comments"),
+                &bob.auth,
+                json!({ "body": "Hi" }),
+            )
+            .await;
+        reply.assert_status(StatusCode::CREATED);
+        comments.push(reply.body["id"].as_str().unwrap().parse::<i64>().unwrap());
+    }
+    app.kernel.run_pending().await.unwrap();
+
+    // The table has the first comment's row last, as it has any row changed
+    // since it was written, and is read whole while it is small.
+    sqlx::query("UPDATE content SET updated_at = now() WHERE id = $1")
+        .bind(comments[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // The erasure stops at the first comment's shared row.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content WHERE id = $1 FOR UPDATE")
+        .bind(comments[0])
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'social.erase_profile', $1)")
+        .bind(json!({ "profile_id": ana.profile_id, "content": true }))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (erased, removed) = futures::join!(app.kernel.run_pending(), async {
+        blocked(&mut gate, 1).await;
+        app.delete(&format!("/api/v1/groups/{club}"), &ana.auth)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(app.kernel.run_pending(), release).0
+    });
+    erased.unwrap();
+    removed.unwrap();
+    let failed: Vec<Option<String>> =
+        sqlx::query_scalar("SELECT last_error FROM jobs WHERE last_error IS NOT NULL")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(failed, []);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM content")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// A group made closed while something else changes many of its items, which
+/// takes them in the order of their ids: it takes them in that order too,
+/// whatever order it finds them in.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn closing_a_group_takes_its_items_in_order(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let mut posts = Vec::new();
+    for title in ["One", "Two", "Three"] {
+        let posted = post(&app, &ana, &club, title).await;
+        posted.assert_status(StatusCode::CREATED);
+        let id = posted.body["id"].as_str().unwrap();
+        posts.push(id.parse::<i64>().unwrap());
+    }
+    // The table has the first one last, as it has any row changed since it
+    // was written, and is read whole while it is small.
+    sqlx::query("UPDATE content SET updated_at = now() WHERE id = $1")
+        .bind(posts[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content WHERE id = $1 FOR UPDATE")
+        .bind(posts[0])
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let other = async {
+        let mut tx = pool.begin().await.unwrap();
+        let held = una_content::hold_all(&mut tx, &posts).await;
+        tx.commit().await.unwrap();
+        held
+    };
+    let path = format!("/api/v1/groups/{club}");
+    let closed = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        let close = app.patch(&path, &ana.auth, json!({ "visibility": "closed" }));
+        futures::join!(close, release).0
+    };
+    let (other, closed) = futures::join!(other, closed);
+    closed.assert_ok();
+    other.unwrap();
+    let open: i64 = sqlx::query_scalar("SELECT count(*) FROM content WHERE audience <> 'context'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(open, 0);
+}
+
+/// A group made closed while one of its items is edited: saving who sees the
+/// item reads the group, so the group is changed after its items are held.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_closed_while_an_item_of_it_is_edited(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let posted = post(&app, &ana, &club, "Hello").await;
+    posted.assert_status(StatusCode::CREATED);
+    let id = posted.body["id"].as_str().unwrap();
+
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content WHERE id = $1 FOR UPDATE")
+        .bind(id.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let edit = json!({ "title": "Again", "audience": "public" });
+    let path = format!("/api/v1/posts/{id}");
+    let group = format!("/api/v1/groups/{club}");
+    let closed = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        let close = app.patch(&group, &ana.auth, json!({ "visibility": "closed" }));
+        futures::join!(close, release).0
+    };
+    let (edited, closed) = futures::join!(app.patch(&path, &ana.auth, edit), closed);
+    edited.assert_ok();
+    closed.assert_ok();
+    let after = app.get(&path, &ana.auth).await;
+    assert_eq!(after.assert_ok()["title"], "Again");
+    assert_eq!(after.body["audience"], "context");
+}
+
+async fn comment(app: &TestApp, who: &Member, on: &str, parent: Option<&str>) -> String {
+    let path = format!("/api/v1/content/{on}/comments");
+    let body = json!({ "body": "hi", "parent_id": parent });
+    let reply = app.post(&path, &who.auth, body).await;
+    reply.assert_status(StatusCode::CREATED);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+async fn delete_comment(app: &TestApp, who: &Member, id: &str) {
+    let path = format!("/api/v1/comments/{id}");
+    let gone = app.delete(&path, &who.auth).await;
+    gone.assert_status(StatusCode::NO_CONTENT);
+}
+
+/// Closes `club` while `reply`, the last under a deleted comment on `post`,
+/// is being deleted: held up at the post's counters, as by another comment,
+/// until the group's change waits too.
+async fn close_while_deleting(app: &TestApp, ana: &Member, club: &str, post: &str, reply: &str) {
+    let pool = app.state().db().rw();
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE")
+        .bind(post.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let path = format!("/api/v1/groups/{club}");
+    let closed = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        let close = app.patch(&path, &ana.auth, json!({ "visibility": "closed" }));
+        futures::join!(close, release).0
+    };
+    let ((), closed) = futures::join!(delete_comment(app, ana, reply), closed);
+    closed.assert_ok();
+    let left: (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE kind = 'comment'), count(*) FILTER (WHERE audience <> 'context')
+         FROM content",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(left, (0, 0), "the comments are gone, the post is members'");
+}
+
+/// A group made closed while the last reply under a deleted comment is
+/// deleted, which takes that comment along: both take the two in the order
+/// of their ids.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_closed_while_a_thread_in_it_goes(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let posted = post(&app, &ana, &club, "Hello").await;
+    let on = posted.body["id"].as_str().unwrap();
+    let top = comment(&app, &ana, on, None).await;
+    let reply = comment(&app, &ana, on, Some(&top)).await;
+    delete_comment(&app, &ana, &top).await;
+    close_while_deleting(&app, &ana, &club, on, &reply).await;
+}
+
+/// The same with a reply deleted before, whose row goes with the comment
+/// above it, in a group closed once already: that comment is its members'
+/// since then, so the group's change doesn't wait for it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_closed_again_while_a_thread_in_it_goes(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let posted = post(&app, &ana, &club, "Hello").await;
+    let on = posted.body["id"].as_str().unwrap();
+    let top = comment(&app, &ana, on, None).await;
+    for visibility in ["closed", "public"] {
+        let path = format!("/api/v1/groups/{club}");
+        let change = json!({ "visibility": visibility });
+        app.patch(&path, &ana.auth, change).await.assert_ok();
+    }
+    let before = comment(&app, &ana, on, Some(&top)).await;
+    let reply = comment(&app, &ana, on, Some(&top)).await;
+    delete_comment(&app, &ana, &before).await;
+    delete_comment(&app, &ana, &top).await;
+    close_while_deleting(&app, &ana, &club, on, &reply).await;
+}
+
+/// Waits until a statement waits for a row that some transaction other than
+/// `conn`'s holds.
+async fn blocked_by_another(conn: &mut sqlx::PgConnection) {
+    for _ in 0..3_000 {
+        let waits: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                 SELECT 1 FROM pg_locks l
+                 WHERE NOT l.granted AND cardinality(pg_blocking_pids(l.pid)) > 0
+                   AND NOT pg_backend_pid() = ANY (pg_blocking_pids(l.pid))
+                   AND l.pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database()))",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        if waits {
+            return;
+        }
+        sqlx::query("SELECT pg_sleep(0.01)")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    panic!("a statement should be waiting for the other's row by now");
+}
+
+/// A group closed for the second time, so that the comment above two replies
+/// is its members' already, while the replies go one after the other. The
+/// first goes as the change waits for another post: it holds that reply's
+/// row all the same once it comes to it, and then waits for the second's,
+/// whose delete takes both.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_closed_again_while_the_replies_in_it_go(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let path = format!("/api/v1/groups/{club}");
+    let posted = post(&app, &ana, &club, "Hello").await;
+    let on = posted.body["id"].as_str().unwrap();
+    let top = comment(&app, &ana, on, None).await;
+    for visibility in ["closed", "public"] {
+        let change = json!({ "visibility": visibility });
+        app.patch(&path, &ana.auth, change).await.assert_ok();
+    }
+    let edited = post(&app, &ana, &club, "Edited").await;
+    let edited: i64 = edited.body["id"].as_str().unwrap().parse().unwrap();
+    let one = comment(&app, &ana, on, Some(&top)).await;
+    let last = comment(&app, &ana, on, Some(&top)).await;
+    delete_comment(&app, &ana, &top).await;
+
+    let mut edit = pool.begin().await.unwrap();
+    una_content::hold_all(&mut edit, &[edited]).await.unwrap();
+    let deletes = async {
+        blocked(&mut edit, 1).await;
+        delete_comment(&app, &ana, &one).await;
+        let mut counters = pool.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE")
+            .bind(on.parse::<i64>().unwrap())
+            .execute(&mut *counters)
+            .await
+            .unwrap();
+        let go_on = async {
+            blocked(&mut counters, 2).await;
+            edit.commit().await.unwrap();
+            blocked_by_another(&mut counters).await;
+            counters.commit().await.unwrap();
+        };
+        futures::join!(delete_comment(&app, &ana, &last), go_on);
+    };
+    let close = app.patch(&path, &ana.auth, json!({ "visibility": "closed" }));
+    let (closed, ()) = futures::join!(close, deletes);
+    closed.assert_ok();
+}
+
+/// A group is deleted, and what was posted in it, as the last live reply
+/// under a deleted comment goes: the reply beside it that was deleted before
+/// is newer, so the group's deletion comes to that one first and the delete
+/// to it last.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_deleted_as_the_last_reply_in_a_thread_goes(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let posted = post(&app, &ana, &club, "Hello").await;
+    let on = posted.body["id"].as_str().unwrap();
+    let top = comment(&app, &ana, on, None).await;
+    let last = comment(&app, &ana, on, Some(&top)).await;
+    let before = comment(&app, &ana, on, Some(&top)).await;
+    for id in [&before, &top] {
+        delete_comment(&app, &ana, id).await;
+    }
+    app.kernel.run_pending().await.unwrap();
+
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE")
+        .bind(on.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let group_deleted = async {
+        blocked(&mut gate, 1).await;
+        app.delete(&format!("/api/v1/groups/{club}"), &ana.auth)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(app.kernel.run_pending(), release).0
+    };
+    let ((), ran) = futures::join!(delete_comment(&app, &ana, &last), group_deleted);
+    ran.unwrap();
+    let failed: Vec<String> =
+        sqlx::query_scalar("SELECT last_error FROM jobs WHERE last_error IS NOT NULL")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert!(failed.is_empty(), "{failed:?}");
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM content")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// A comment is edited as the group it is in is closed, on a site with a
+/// CDN: each holds the comment's shared row before it notes that the page
+/// the comment is on is to be purged.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_comment_edited_while_its_group_is_closed(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let posted = post(&app, &ana, &club, "Hello").await;
+    let on = posted.body["id"].as_str().unwrap();
+    let said = comment(&app, &ana, on, None).await;
+    app.kernel.run_pending().await.unwrap();
+    for sql in [
+        "UPDATE web_cdn SET enabled = true",
+        "DELETE FROM web_purge_queue",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    let mut gate = pool.begin().await.unwrap();
+    let held = sqlx::query("SELECT 1 FROM groups WHERE id = $1 FOR UPDATE")
+        .bind(club.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    assert_eq!(held.rows_affected(), 1);
+    let edited = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        let path = format!("/api/v1/comments/{said}");
+        let edit = app.patch(&path, &ana.auth, json!({ "body": "Again" }));
+        futures::join!(edit, release).0
+    };
+    let path = format!("/api/v1/groups/{club}");
+    let close = app.patch(&path, &ana.auth, json!({ "visibility": "closed" }));
+    let (closed, edited) = futures::join!(close, edited);
+    closed.assert_ok();
+    assert_eq!(edited.assert_ok()["body"], "Again");
+    let queued: i64 = sqlx::query_scalar("SELECT count(*) FROM web_purge_queue WHERE tag = $1")
+        .bind(format!("content:{on}"))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(queued, 1);
 }

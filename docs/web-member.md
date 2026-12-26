@@ -51,10 +51,19 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
   none of those is ever redirected. A guest, and a browser with a cookie
   that is no longer a session, get their page as before.
 - **The app.** A member's pages are `web/src/member/page.tsx`. On a path
-  outside the list it shows `elsewhere.tsx`: with `neo_url`,
-  `location.replace` to the same address there (path, query and fragment);
-  without, a page that says "Not here yet". This is for addresses reached
-  inside the app; a first load is the server's redirect.
+  outside the list, with `neo_url`, it shows `elsewhere.tsx`:
+  `location.replace` to the same address there (path, query and fragment).
+  Without, the page is asked for as any other is (the shell came with it, or
+  the layout is asked) and none of it drawn: it says "Not here yet" when the
+  site has a page there, and "Page not found" when it has none or what it is
+  about isn't there. The page being left, one the app answers or not, stays
+  until the answer has come, or 300 ms ([web-transitions.md](web-transitions.md),
+  "Ready to draw"), but for the app's own screens (settings, messages), which
+  give way to a blank page at once, as on any move from them. Only the last
+  address's answer is drawn. A page that can't be asked for says why
+  under a heading of its own, with Try again. This is for addresses reached
+  inside the app; a first load is the server's redirect, or its `404`
+  ([web-public.md](web-public.md), "Addresses with no page").
 - **No open redirect.** `neo_url` is the operator's: it must be an `http` or
   `https` address with a host and at most a path (no sign-in, query or
   fragment), or no process starts. The redirect is that address with the
@@ -81,8 +90,11 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
   ([web-member-messenger.md](web-member-messenger.md)), and 4j's `/search`
   ([web-member-search.md](web-member-search.md)), and 4k's `/settings`,
   `/settings/account`, `/settings/security` and `/confirm`
-  ([web-member-settings.md](web-member-settings.md)). `neo_url`: empty. So
-  out of the box a member on a page the app hasn't built sees "Not here yet";
+  ([web-member-settings.md](web-member-settings.md)), and `/invite`,
+  `/request-invite`, `/contact` and `/unsubscribe`
+  ([web-member-forms.md](web-member-forms.md), "Forms with an outcome").
+  `neo_url`: empty. So
+  out of the box a member on a page the site has and the app hasn't built sees "Not here yet";
   a site that runs NEO web sets `neo_url`. A slice adds its routes to
   `MEMBER_ROUTES` in `crates/una-web/src/lib.rs` and to `una.example.toml`.
 - **Pages with a route of their own.** Most of a member's pages are the
@@ -395,14 +407,16 @@ around it, and get to what you may do with it.
 - **One view for every kind.** The page's item block (`posts.view`,
   `discussions.view`, `photos.view`, `videos.view`, `files.view`,
   `albums.view`, `events.view`, `timeline.feed_post`) becomes one shape
-  (`Shown` in `model.ts`) and one component: the kind and a discussion's
+  (`Shown` in `model.ts`) and one component: the kind, that it is a
+  draft, scheduled or hidden (to those who may see one), and a discussion's
   marks (pinned, locked, resolved) as chips, the title as the page's `h1`
   (a feed post, which has none, is named by its first 80 characters, to
   the tab and to a screen reader), the author and when, who may see it, an
-  event's time (in its own time zone) and place, the body, what is
-  attached, the poll, link previews, the counts and the action row's
-  place. The layout's other blocks follow as they are: comments, an album's
-  items, an event's attendees.
+  event's time (in its own time zone), place, online link and how many can
+  go, the body, what is attached (a video on another site is a link to it,
+  unless a preview of that link is shown), the poll, link previews, the
+  counts and the action row's place. The layout's other blocks follow as
+  they are: comments, an album's items, an event's attendees.
 - **What the viewer may do** is what the API answered for them:
   `viewer.can_edit`, `can_delete`, `can_comment`, `can_react` (and the
   activity's `can_repost`) are handed to the action row (`ItemActions`,
@@ -422,8 +436,9 @@ around it, and get to what you may do with it.
   feed a picture is a link to the item instead.
 - **Not there.** An item the API answers `404` for (it never was, or it
   isn't this viewer's to see: the API doesn't tell them apart, on purpose)
-  is the not-found page, with nothing of it shown. One this tab had shown
-  (a feed held it) that the API no longer answers, or that the stream sent
+  is the not-found page, with nothing of it shown, and so is its edit
+  page, whose form is all it has (`noForm` in `page.tsx`). One this tab
+  had shown (a feed held it) that the API no longer answers, or that the stream sent
   a tombstone for while its page was open, is "No longer available": the
   page changes by itself, its card leaves every open feed, and Back and
   Forward keep saying so. A feed post's page holds its activity, so its

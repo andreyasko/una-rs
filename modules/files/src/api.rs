@@ -181,6 +181,25 @@ fn validate_text(
     }
 }
 
+/// An item's title and text after an edit. A new item without a title is
+/// named after its file; one that is there keeps a title of its own.
+fn changed_text(changes: &FileItemChanges, current: &view::Row) -> Result<Text> {
+    let title = changes.title.as_deref();
+    if title.is_some_and(|t| t.trim().is_empty()) {
+        return Err(Error::invalid(
+            "title",
+            "invalid_length",
+            "Use 1 to 200 characters.",
+        ));
+    }
+    let text_html = changes.text_html.as_deref();
+    validate_text(
+        Some(title.unwrap_or(&current.title)),
+        Some(text_html.unwrap_or(&current.text_html)),
+    )
+    .map_err(Error::Invalid)
+}
+
 /// An `http(s)` address with a host, no spaces and no credentials. The
 /// link preview fetcher checks where it really leads.
 fn check_embed(url: &str) -> Option<String> {
@@ -575,7 +594,7 @@ async fn take_uploads(
     let acl = state.ext::<Acl>();
     let permission = family.permissions().create;
     for _ in 0..draft.media.len().max(1) {
-        acl.consume(state.db(), viewer.account_id, &viewer.roles, permission)
+        acl.consume_in(tx, viewer.account_id, &viewer.roles, permission)
             .await?;
     }
     Ok(uploads)
@@ -619,20 +638,30 @@ pub async fn add_to_album(
     let empty = sanitize("");
     // The album's picks are copied below, with its audience.
     let no_picks = una_content::Picks::default();
-    for (i, upload) in uploads.iter().enumerate() {
-        let family = Family::for_album(upload.kind).ok_or_else(|| {
-            Error::invalid("media_ids", "wrong_kind", "Albums take images and videos.")
-        })?;
-        // An album's photos and videos count against their own quotas.
-        state
-            .ext::<Acl>()
-            .consume(
-                state.db(),
+    let families = uploads
+        .iter()
+        .map(|upload| {
+            Family::for_album(upload.kind).ok_or_else(|| {
+                Error::invalid("media_ids", "wrong_kind", "Albums take images and videos.")
+            })
+        })
+        .collect::<Result<Vec<Family>>>()?;
+    // An album's photos and videos count against their own quotas, each
+    // count locked until the transaction ends: in one order, whatever order
+    // the uploads are in, or two additions could wait for each other.
+    let acl = state.ext::<Acl>();
+    for family in Family::ALL {
+        for _ in families.iter().filter(|f| **f == family) {
+            acl.consume_in(
+                &mut *conn,
                 viewer.account_id,
                 &viewer.roles,
                 family.permissions().create,
             )
             .await?;
+        }
+    }
+    for (i, (upload, family)) in uploads.iter().zip(families).enumerate() {
         let id = state.new_id()?;
         insert_item(
             &mut *conn,
@@ -661,6 +690,21 @@ pub async fn add_to_album(
     Ok(ids)
 }
 
+/// Locks the shared row of the album item `id` is in, if any. Before the
+/// item's own: a change to that writes the album's prebuilt document, and
+/// what changes the whole album locks the album, writes its document and only
+/// then takes its items.
+pub(crate) async fn hold_album(conn: &mut PgConnection, id: Id) -> Result<()> {
+    sqlx::query_scalar!(
+        "SELECT a.id FROM content a JOIN file_items f ON f.album_id = a.id
+         WHERE f.id = $1 FOR NO KEY UPDATE OF a",
+        id.get(),
+    )
+    .fetch_optional(conn)
+    .await?;
+    Ok(())
+}
+
 /// Publishes a video once una-media has transcoded it, or hides it when
 /// it couldn't; repeating it does nothing.
 pub(crate) async fn video_processed(
@@ -671,6 +715,7 @@ pub(crate) async fn video_processed(
         return Ok(());
     };
     let mut tx = state.db().rw().begin().await?;
+    hold_album(&mut tx, content_id).await?;
     let Some(item) = sqlx::query!(
         r#"SELECT c.state AS "state: ContentState", c.moderation AS "moderation: Moderation",
                   c.author_id AS "author_id: Id", c.context_id AS "context_id: Id", f.album_id AS "album_id: Id"
@@ -747,11 +792,7 @@ async fn update(
         .pop()
         .ok_or(Error::not_found(family.kind()))?;
     let text_changed = changes.title.is_some() || changes.text_html.is_some();
-    let text = validate_text(
-        Some(changes.title.as_deref().unwrap_or(&current.title)),
-        Some(changes.text_html.as_deref().unwrap_or(&current.text_html)),
-    )
-    .map_err(Error::Invalid)?;
+    let text = changed_text(&changes, &current)?;
     let title = text.title.clone().unwrap_or(current.title);
     if current.album_id.is_some()
         && (changes.audience.is_some()
@@ -775,6 +816,8 @@ async fn update(
     .await?;
 
     let mut tx = state.db().rw().begin().await?;
+    hold_album(&mut tx, id).await?;
+    una_content::hold(&mut tx, id).await?;
     kind::audit_staff_change_in(
         &mut tx,
         state,
@@ -794,14 +837,12 @@ async fn update(
     )
     .execute(&mut *tx)
     .await?;
-    let comments_enabled = changes.comments_enabled.unwrap_or(current.comments_enabled);
-    una_content::set_shared(
+    kind::save_shared(
         &mut tx,
         state,
         id,
-        shared.audience,
-        &shared.picks,
-        comments_enabled,
+        shared.as_ref(),
+        changes.comments_enabled,
     )
     .await?;
     if text_changed {
@@ -839,6 +880,7 @@ async fn delete(
     let item = kind::visible(state, &ctx, &spec, id).await?;
     kind::require_delete(state, &viewer, &ctx, &spec, &item).await?;
     let mut tx = state.db().rw().begin().await?;
+    hold_album(&mut tx, id).await?;
     kind::audit_staff_change_in(
         &mut tx,
         state,

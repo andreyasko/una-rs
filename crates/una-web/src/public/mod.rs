@@ -11,7 +11,8 @@
 //!
 //! A page a guest can't see (its item is private, a profile restricts who
 //! sees it, the page is for members) answers the shell, as before, and
-//! the app asks again as the viewer. The shell for a signed-in browser
+//! the app asks again as the viewer; with `404` when what a guest is told
+//! is that nothing is there ([`missing`]). The shell for a signed-in browser
 //! carries the first answers the app would ask for (`/me` and the page),
 //! as `private` (`una-first`), which saves the round trips after the
 //! script loads.
@@ -24,7 +25,6 @@ pub(crate) mod subject;
 #[cfg(test)]
 mod tree;
 
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -37,12 +37,14 @@ use axum::response::Response;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
+use una_kernel::digest::hex;
 use una_kernel::http::{ApiRouter, SESSION_COOKIE, if_none_match};
+use una_kernel::layout::GuestPages;
 use una_kernel::{AppState, SiteSettings};
 
 use self::render::{
     BlockView, FooterLinkView, FooterView, FrameLayout, HeaderActionView, HeaderCrumbView,
-    HeaderTabView, OWN_HEADING, PageHeaderView, Renderer, SPLASH, SUBJECTS, renderer,
+    HeaderTabView, OWN_HEADING, PageHeaderView, Renderer, SPLASH, renderer,
 };
 use crate::build::{Build, File};
 use crate::embed::json_script;
@@ -146,17 +148,88 @@ pub(crate) struct Asked<'a> {
     pub(crate) api: Option<&'a ApiRouter>,
 }
 
-/// The page for guests at `asked.path`, or `None` when guests get the
-/// shell there.
-pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool, Response)> {
+/// What guests get at `asked.path`.
+pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Guest {
+    rendered(pages, asked).await.unwrap_or(Guest::Shell)
+}
+
+/// What a guest gets at a path.
+pub(crate) enum Guest {
+    /// The page as HTML, and whether it is a `304` for one the browser holds.
+    Page(bool, Response),
+    /// Nothing is there, as far as a guest may know: [`missing`].
+    Missing,
+    /// The shell, whose app asks: its own pages, those that wait for a sign-in.
+    Shell,
+}
+
+/// Whether the layout says there is nothing at `path`: no page the viewer
+/// may see, and none the app draws itself. `navigation`, the layout's
+/// other answer, tells it from a server without the layout, where
+/// `resolve` isn't a route and every page is the app's.
+fn no_page(pages: &Pages, path: &str, resolved: StatusCode, navigation: &Value) -> bool {
+    resolved == StatusCode::NOT_FOUND && !navigation.is_null() && !pages.gate.may_draw(path)
+}
+
+/// Whether no page a guest may see is at `path`, by what this process
+/// holds in memory: for a page that is the app's to draw, with what its
+/// query asks, so nothing is asked of the database only to say this.
+fn unknown_path(pages: &Pages, path: &str) -> bool {
+    pages
+        .state
+        .try_ext::<GuestPages>()
+        .is_some_and(|may_have| !(may_have.0)(&pages.state, path) && !pages.gate.may_draw(path))
+}
+
+/// What a request in this process answered with `200`, or `null`.
+fn answered(answer: Option<(StatusCode, Value)>) -> Value {
+    match answer {
+        Some((StatusCode::OK, value)) => value,
+        _ => Value::Null,
+    }
+}
+
+/// Whether what a page is about isn't there for the viewer: the block of
+/// it answered `404`, for one that never was, one deleted and one that
+/// isn't theirs to see alike. The app draws its not-found page then
+/// (`refused` in `web/src/blocks/refused.ts`, by the same rule).
+fn no_subject(resolved: &Value) -> bool {
+    subject::about(resolved).is_some_and(|block| block["error"]["status"] == 404)
+}
+
+/// `404` with the app's shell, which draws its frame and says so. Nothing
+/// keeps it: a page made at the address, or a sign-in, changes the answer.
+pub(crate) fn missing(pages: &Pages, head: bool) -> Response {
+    let shell = &pages.shell;
+    let mut response = Response::new(if head {
+        Body::empty()
+    } else {
+        Body::from(shell.body.clone())
+    });
+    *response.status_mut() = StatusCode::NOT_FOUND;
+    let headers = response.headers_mut();
+    headers.insert(CONTENT_TYPE, shell.content_type.clone());
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(shell.body.len()));
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(VARY, HeaderValue::from_static("accept-encoding, cookie"));
+    headers.insert(CONTENT_SECURITY_POLICY, pages.build.csp.clone());
+    response
+}
+
+/// The page at a path as guests see it, rendered. `None` when the app is to
+/// draw it.
+async fn rendered(pages: &Pages, asked: &Asked<'_>) -> Option<Guest> {
     let api = asked.api?;
     // A shell with nowhere to put a page answers every page as itself.
     pages.build.page.as_ref()?;
     // The app's own pages are its own for guests too (sign-up and the pages a
     // mailed link opens), whatever the layout holds at the same path: the
     // home alone is a page of the layout's.
-    if !plain_query(asked.query) || (asked.path != "/" && is_app_path(asked.path)) {
+    if asked.path != "/" && is_app_path(asked.path) {
         return None;
+    }
+    if !plain_query(asked.query) {
+        return unknown_path(pages, asked.path).then_some(Guest::Missing);
     }
     let started = std::time::Instant::now();
     let resolve = format!(
@@ -168,17 +241,15 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
         internal(api, "/api/v1/branding", None),
         internal(api, "/api/v1/layout/navigation?platform=web", None),
     );
-    let (StatusCode::OK, resolved) = resolved? else {
+    let (status, resolved) = resolved?;
+    let branding = answered(branding);
+    let navigation = answered(navigation);
+    if no_page(pages, asked.path, status, &navigation) || no_subject(&resolved) {
+        return Some(Guest::Missing);
+    }
+    if status != StatusCode::OK {
         return None;
-    };
-    let branding = match branding {
-        Some((StatusCode::OK, branding)) => branding,
-        _ => Value::Null,
-    };
-    let navigation = match navigation {
-        Some((StatusCode::OK, nav)) => nav,
-        _ => Value::Null,
-    };
+    }
     let (nav, phone_bar) = nav_arrangement(&navigation);
     let resolved_in = started.elapsed();
     let shown = public_blocks(&resolved, asked.path, &pages.renderer)?;
@@ -241,7 +312,8 @@ pub(crate) async fn guest_page(pages: &Pages, asked: &Asked<'_>) -> Option<(bool
         render_us = (started.elapsed() - resolved_in).as_micros() as u64,
         "rendered a page for guests"
     );
-    Some(answer(pages, asked, html, &resolved))
+    let (held, response) = answer(pages, asked, html, &resolved);
+    Some(Guest::Page(held, response))
 }
 
 /// How guests' navigation runs on desktops, tablets and phones, and whether
@@ -728,13 +800,14 @@ pub(crate) async fn member_shell(pages: &Pages, asked: &Asked<'_>) -> Option<Res
     if let Some(me) = me.as_object_mut() {
         me.remove("csrf_token");
     }
-    let page = match page {
-        Some((StatusCode::OK, page)) => page,
-        _ => Value::Null,
-    };
-    let navigation = match navigation {
-        Some((StatusCode::OK, nav)) => nav,
-        _ => Value::Null,
+    let navigation = answered(navigation);
+    let (status, page) = match page {
+        Some((StatusCode::OK, page)) if no_subject(&page) => (StatusCode::NOT_FOUND, page),
+        Some((StatusCode::OK, page)) => (StatusCode::OK, page),
+        Some((status, _)) if no_page(pages, asked.path, status, &navigation) => {
+            (StatusCode::NOT_FOUND, Value::Null)
+        }
+        _ => (StatusCode::OK, Value::Null),
     };
     let mut data = pages.gate_data.clone();
     data.push_str(
@@ -750,6 +823,7 @@ pub(crate) async fn member_shell(pages: &Pages, asked: &Asked<'_>) -> Option<Res
     } else {
         Body::from(html.clone())
     });
+    *response.status_mut() = status;
     let headers = response.headers_mut();
     headers.insert(
         CONTENT_TYPE,
@@ -820,7 +894,11 @@ type Placed<'a> = (&'a str, &'static str, BlockView<'a>);
 /// What the page's header shows ([`subject`]) isn't a block of it again: a
 /// person or a group is the header, an event is without its name, and only
 /// the part of either that `path` names is there.
-fn public_blocks<'a>(resolved: &'a Value, path: &str, words: &Renderer) -> Option<Vec<Placed<'a>>> {
+fn public_blocks<'a>(
+    resolved: &'a Value,
+    path: &'a str,
+    words: &Renderer,
+) -> Option<Vec<Placed<'a>>> {
     let mut shown = Vec::new();
     if let Some(splash) = resolved.get("splash").filter(|s| s.is_object()) {
         static EMPTY_DESIGN: Value = Value::Null;
@@ -835,6 +913,7 @@ fn public_blocks<'a>(resolved: &'a Value, path: &str, words: &Renderer) -> Optio
                 design: &EMPTY_DESIGN,
                 target: None,
                 page: "",
+                path: "",
                 endpoint: None,
                 address: &Value::Null,
                 compact: false,
@@ -843,10 +922,15 @@ fn public_blocks<'a>(resolved: &'a Value, path: &str, words: &Renderer) -> Optio
             },
         ));
     }
+    // What the page is about is the app's to show when a guest may not see
+    // it; any other block that failed is only left out.
+    let about = subject::about(resolved);
+    if about.is_some_and(|b| !subject::answered(b) || b["data"]["restricted"] == true) {
+        return None;
+    }
     let about_something = resolved["params"]
         .as_object()
         .is_some_and(|params| !params.is_empty());
-    let mut subject_seen = false;
     let head = subject::block(resolved);
     let tab = subject::tab(resolved);
     let hosted = hosted_list(resolved);
@@ -861,14 +945,7 @@ fn public_blocks<'a>(resolved: &'a Value, path: &str, words: &Renderer) -> Optio
                 let Some(renderer) = renderer(kind) else {
                     continue;
                 };
-                let subject = SUBJECTS.contains(&renderer);
-                let failed = !block["error"].is_null() || block["data"].is_null();
-                if subject && !subject_seen {
-                    subject_seen = true;
-                    if failed || block["data"]["restricted"] == true {
-                        return None;
-                    }
-                }
+                let failed = !subject::answered(block);
                 let main = !subject::beside(cell_name);
                 let headed = head
                     .filter(|(_, head)| std::ptr::eq(*head, block))
@@ -886,7 +963,7 @@ fn public_blocks<'a>(resolved: &'a Value, path: &str, words: &Renderer) -> Optio
                     BlockView {
                         hosted,
                         headed: headed.is_some(),
-                        ..block_view(words, resolved, kind, block)
+                        ..block_view(words, resolved, path, kind, block)
                     },
                 ));
             }
@@ -898,11 +975,11 @@ fn public_blocks<'a>(resolved: &'a Value, path: &str, words: &Renderer) -> Optio
     if let Some(renderer) = renderer(kind).filter(|_| tab.is_some() && !list["data"].is_null()) {
         let list = BlockView {
             title: String::new(),
-            ..block_view(words, resolved, kind, list)
+            ..block_view(words, resolved, path, kind, list)
         };
         shown.insert(0, ("main", renderer, list));
     }
-    if about_something && !subject_seen {
+    if about_something && about.is_none() {
         return None;
     }
     if head.is_none() {
@@ -934,6 +1011,7 @@ fn give_heading(shown: &mut [Placed<'_>], resolved: &Value, words: &Renderer) {
 fn block_view<'a>(
     words: &Renderer,
     resolved: &'a Value,
+    path: &'a str,
     kind: &'a str,
     block: &'a Value,
 ) -> BlockView<'a> {
@@ -948,6 +1026,7 @@ fn block_view<'a>(
         design: &block["design"],
         target: block["target"].as_str(),
         page: resolved["uri"].as_str().unwrap_or_default(),
+        path,
         endpoint: block["endpoint"].as_str(),
         address: &block["address"],
         compact: false,
@@ -1094,13 +1173,6 @@ fn encode(path: &str) -> String {
     form_urlencoded::byte_serialize(path.as_bytes()).collect()
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(String::new(), |mut out, b| {
-        let _ = write!(out, "{b:02x}");
-        out
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1152,6 +1224,59 @@ mod tests {
         );
     }
 
+    /// An event's day and hour are the ones where it is, summer time and all,
+    /// and in UTC, which they say, for a zone that isn't one.
+    #[test]
+    fn an_event_is_written_in_its_own_zone() {
+        for (at, zone, moment, day) in [
+            (
+                "2026-07-15T18:00:00Z",
+                "Europe/Berlin",
+                "2026-07-15 20:00 Europe/Berlin",
+                "2026-07-15",
+            ),
+            (
+                "2026-12-15T18:00:00Z",
+                "Europe/Berlin",
+                "2026-12-15 19:00 Europe/Berlin",
+                "2026-12-15",
+            ),
+            (
+                "2027-01-09T13:00:00Z",
+                "Australia/Sydney",
+                "2027-01-10 00:00 Australia/Sydney",
+                "2027-01-10",
+            ),
+            (
+                "2027-01-20T02:30:00.5Z",
+                "America/New_York",
+                "2027-01-19 21:30 America/New_York",
+                "2027-01-19",
+            ),
+            (
+                "2026-12-15T18:00:00Z",
+                "UTC",
+                "2026-12-15 18:00 UTC",
+                "2026-12-15",
+            ),
+            (
+                "2026-12-15T18:00:00Z",
+                "Nowhere/At_all",
+                "2026-12-15 18:00 UTC",
+                "2026-12-15",
+            ),
+            (
+                "2026-12-15T18:00:00Z",
+                "",
+                "2026-12-15 18:00 UTC",
+                "2026-12-15",
+            ),
+        ] {
+            assert_eq!(render::moment(at, zone), moment);
+            assert_eq!(render::day_in(at, zone), day);
+        }
+    }
+
     /// Who replied in a discussion is nobody until someone does: its page
     /// has no side column then, and isn't laid out as if it had one.
     #[test]
@@ -1166,6 +1291,7 @@ mod tests {
                 design: &Value::Null,
                 target: None,
                 page: "",
+                path: "",
                 endpoint: None,
                 address: &Value::Null,
                 compact: false,

@@ -179,6 +179,7 @@ async fn personal(state: &AppState, profile: Id, ids: &[i64]) -> Result<HashMap<
                       SELECT count(*) FROM (
                           SELECT 1 FROM comments cm JOIN content cc ON cc.id = cm.id
                           WHERE cm.target_id = d.id AND cm.id > r.last_read_id AND cc.state = 'published'
+                            AND cm.erased_at IS NULL
                           LIMIT 1000
                       ) unread
                   ) END AS "unread!"

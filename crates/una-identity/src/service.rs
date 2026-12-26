@@ -1,5 +1,6 @@
 //! Storage and validation shared by the identity endpoints.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -668,7 +669,8 @@ pub(crate) fn validate_password(
     Ok(())
 }
 
-pub(crate) fn validate_display_name(name: &str) -> std::result::Result<String, FieldError> {
+/// A profile's name, a person's or a group's, trimmed, or why not.
+pub fn validate_display_name(name: &str) -> std::result::Result<String, FieldError> {
     let name = name.trim();
     let chars = name.chars().count();
     if (1..=100).contains(&chars) && !name.chars().any(char::is_control) {
@@ -682,7 +684,9 @@ pub(crate) fn validate_display_name(name: &str) -> std::result::Result<String, F
     }
 }
 
-pub(crate) fn validate_handle(handle: &str) -> std::result::Result<String, FieldError> {
+/// A handle, lowercased, or why not. People, organizations and groups take
+/// theirs from one set, so none takes one the site reserves.
+pub fn validate_handle(handle: &str) -> std::result::Result<String, FieldError> {
     let handle = handle.trim().to_ascii_lowercase();
     if !(3..=30).contains(&handle.len())
         || !handle
@@ -804,6 +808,26 @@ pub async fn owned_profile_ids(db: &Db, account_id: Id) -> Result<Vec<Id>> {
     )
     .fetch_all(db.rw())
     .await?)
+}
+
+/// [`owned_profile_ids`] of the account of each of `profiles`, by profile,
+/// in one query; a profile that isn't there is left out.
+pub async fn owned_beside(db: &Db, profiles: &[Id]) -> Result<HashMap<Id, Vec<Id>>> {
+    let ids: Vec<i64> = profiles.iter().map(|id| id.get()).collect();
+    let rows = sqlx::query!(
+        r#"SELECT p.id AS "id: Id",
+                  ARRAY(SELECT o.id FROM profiles o
+                        WHERE o.account_id = p.account_id AND o.kind <> 'group' AND o.status <> 'deleted')
+                      AS "owned!"
+           FROM profiles p WHERE p.id = ANY($1)"#,
+        &ids,
+    )
+    .fetch_all(db.rw())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.id, r.owned.into_iter().map(Id::from_raw).collect()))
+        .collect())
 }
 
 #[cfg(test)]

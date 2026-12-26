@@ -255,6 +255,54 @@ export async function transitionChecks(ctx) {
         const carded = await until(`!!document.querySelector('${cardOf(article.id)}') && !document.querySelector('${feed} [data-ui="feed-row"]')`, 5000);
         check(S, 'and List → Cards redraws every row as a card, none left behind', carded);
 
+        // ---------- Between pages this app doesn't answer yet ----------
+        // The layout says what is at each, so the one being left stays until it has.
+        await ready('/about', `[data-ui="not-here-yet"]`);
+        const elsewhere = async (go) => {
+            await js(`window.__vts.length = 0; window.__left = document.querySelector('[data-ui="not-here-yet"]'); window.__blank = 0; window.__see = new MutationObserver(() => { if (document.querySelector('main > [aria-busy]:empty, main .page[aria-busy]:empty')) window.__blank++; }); window.__see.observe(document.querySelector('main'), { childList: true, subtree: true })`);
+            await go();
+            await until(`document.querySelector('[data-ui="not-here-yet"]') && document.querySelector('[data-ui="not-here-yet"]') !== window.__left`, 5000);
+            await sleep(450);
+            return { vts: await records(), blank: await js(`window.__see.disconnect(), window.__blank`), path: await js(`location.pathname`), focus: await js(`document.activeElement === document.querySelector('main h1')`) };
+        };
+        const toTerms = () => js(`(() => { const a = document.createElement('a'); a.href = '/terms'; document.querySelector('main').append(a); a.click(); a.remove(); })()`);
+        const onward = await elsewhere(toTerms);
+        const homeward = await elsewhere(() => js(`history.back()`));
+        check(S, 'About → Terms, pages this app doesn’t answer, crossfades once, the page left shown until the next is known, and back', [[onward, 'forward', '/terms'], [homeward, 'back', '/about']].every(([r, way, path]) => r.path === path && r.blank === 0 && r.focus && ranOne(r.vts)?.vt === way && unique(ranOne(r.vts).old) && unique(ranOne(r.vts).new)), [onward, homeward].map((r) => ({ ...r, vts: r.vts.map((v) => ({ vt: v.vt, ready: v.ready })) })));
+        // The layout's answer held back once: the page left stays, and nothing starts before it has come.
+        const wait = 150;
+        await js(`window.__fetch = window.fetch; window.__asked = window.__came = null; window.fetch = async (what, how) => {
+            if (!String(what?.url ?? what).includes('/layout/resolve')) return window.__fetch(what, how);
+            window.__asked = performance.now();
+            const answer = await window.__fetch(what, how);
+            await new Promise((r) => setTimeout(r, Math.max(0, ${wait} - (performance.now() - window.__asked))));
+            window.__came = Math.round(performance.now());
+            window.fetch = window.__fetch;
+            return answer;
+        }`);
+        const later = await elsewhere(toTerms);
+        const heldBack = await js(`({ waited: Math.round(window.__came - window.__asked), came: window.__came })`);
+        const started = later.vts.map((v) => ({ vt: v.vt, ready: v.ready, after: v.at - heldBack.came }));
+        check(S, 'About → Terms with the answer held back: no transition before it, one with it, the page left shown until then', later.path === '/terms' && later.blank === 0 && heldBack.waited >= wait - 1 && ranOne(later.vts)?.vt === 'forward' && started[0].after >= 0, { ...heldBack, started, blank: later.blank });
+        await elsewhere(() => js(`history.back()`));
+
+        // The answer came in time, and the browser is slow to take the pictures: the time limit passes under them.
+        await js(`document.startViewTransition = function (arg) { const update = typeof arg === 'function' ? arg : arg.update; const slow = async () => { await new Promise((r) => setTimeout(r, ${READY_MS + 100})); await update(); }; delete document.startViewTransition; return document.startViewTransition(typeof arg === 'function' ? slow : { ...arg, update: slow }); }`);
+        const slowly = await elsewhere(toTerms);
+        check(S, 'and an answer that has come isn’t preceded by a blank page, however long its transition takes to start', slowly.path === '/terms' && slowly.blank === 0 && ranOne(slowly.vts)?.vt === 'forward', { blank: slowly.blank, vts: slowly.vts.map((v) => ({ vt: v.vt, ready: v.ready, took: v.readyAt - v.at })) });
+        await elsewhere(() => js(`history.back()`));
+
+        // From a page this app does answer, and back to it.
+        await ready('/people', `[data-ui="people-list"] a`);
+        const from = await elsewhere(() => js(`(() => { const a = document.createElement('a'); a.href = '/about'; document.querySelector('main').append(a); a.click(); a.remove(); })()`));
+        check(S, 'People → About, a page this app doesn’t answer, crossfades once, People shown until the answer', from.path === '/about' && from.blank === 0 && from.focus && ranOne(from.vts)?.vt === 'forward' && unique(ranOne(from.vts).old) && unique(ranOne(from.vts).new), { ...from, vts: from.vts.map((v) => ({ vt: v.vt, ready: v.ready })) });
+
+        await ready('/about', `[data-ui="not-here-yet"]`);
+        await media({ reduce: true });
+        const plainly = await elsewhere(toTerms);
+        check(S, 'and with reduced motion without one', plainly.path === '/terms' && plainly.vts.length === 0, plainly);
+        await media();
+
         // ---------- The picture into the viewer, and back ----------
         await ready(`/feed-posts/${pictured.object.id}`, `${ui('item-view')}[data-whole] [data-ui="media-open"]`);
         await clickOn(`[data-ui="item-view"] [data-ui="media-open"]`);
@@ -613,6 +661,23 @@ export async function transitionChecks(ctx) {
             const chat = await until(`${ui('detail-pane')}?.querySelector('[data-ui="event-chat"]')`, 5000);
             check(S, 'an event in the pane has its chat for its organizer', !!chat, !!chat);
             await api('DELETE', `/events/${gathering.id}`, undefined, me.token);
+
+            // An item an admin put beside every article (`from_path`), first in its page, isn't the one its address names.
+            await ready(`/people/${profile}`, cardOf(article.id));
+            await js(`window.__fetch = window.fetch; window.fetch = async (what, how) => {
+                const answer = await window.__fetch(what, how);
+                if (!String(what?.url ?? what).includes('/layout/resolve')) return answer;
+                const page = await answer.json();
+                const like = page.cells.flatMap((c) => c.blocks).find((b) => b.from_path);
+                page.cells.unshift({ name: 'side', blocks: [{ ...like, from_path: false, data: { ...like.data, id: '1', title: 'Beside it' } }] });
+                window.__beside = true;
+                return new Response(JSON.stringify(page), { status: 200, headers: { 'content-type': 'application/json' } });
+            }`);
+            await clickOn(`${cardOf(article.id)} .card-title a`);
+            await until(`window.__beside && ${ui('detail-pane')}?.querySelector('[data-ui="item-view"]')`, 8000);
+            await sleep(450);
+            const named = await js(`({ beside: !!window.__beside, id: ${ui('detail-pane')}?.querySelector('[data-ui="item-view"]')?.dataset.id ?? null })`);
+            check(S, 'the pane shows the item its address names, not one an admin put beside it', named.beside && named.id === article.id, named);
 
             // Reduced motion: the pane opens and closes with no transition.
             await viewport(1440, 900);

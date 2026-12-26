@@ -189,10 +189,12 @@ fn describe_subject(meta: &mut Meta, subject: Option<(&'static str, &Value)>) {
     }
 }
 
-/// The block the page is about, with its renderer: the first of a subject
-/// renderer's.
+/// The block the page is about, with its renderer: the one its address
+/// names ([`super::subject::about`]), or the first of a subject renderer's
+/// on a page whose address names nothing.
 fn subject(resolved: &Value) -> Option<(&'static str, &Value)> {
-    blocks(resolved).find_map(|block| {
+    let about = super::subject::about(resolved).into_iter();
+    about.chain(blocks(resolved)).find_map(|block| {
         let renderer = renderer(block["kind"].as_str()?)?;
         SUBJECTS
             .contains(&renderer)

@@ -570,3 +570,103 @@ async fn a_quota_is_shared_by_an_accounts_profiles(pool: PgPool) {
     let cy = app.member("cyd").await;
     organization(&app, &cy, "cyds_org").await;
 }
+
+/// The mails about a role, given and ending soon, that `member` got when
+/// `change` happened to the account while they waited: to whom each went.
+async fn told_after(
+    app: &TestApp,
+    pool: &PgPool,
+    boss: &Member,
+    member: &Member,
+    before: &'static str,
+    change: &'static str,
+) -> Vec<String> {
+    let run = async |sql: &'static str| {
+        sqlx::query(sql)
+            .bind(member.account_id.get())
+            .execute(pool)
+            .await
+            .unwrap();
+        app.sync().await;
+    };
+    run(before).await;
+    let sent = app.emails().await.len();
+    sqlx::query("INSERT INTO paused_job_kinds (kind) VALUES ('mail.send')")
+        .execute(pool)
+        .await
+        .unwrap();
+    let soon = (chrono::Utc::now() + chrono::Duration::days(2)).to_rfc3339();
+    for holder in [
+        json!({ "expires_at": soon }),
+        json!({ "expires_at": soon, "profile": member.profile_id }),
+    ] {
+        app.put(
+            &format!("/api/v1/admin/accounts/{}/roles/premium", member.account_id),
+            &boss.auth,
+            holder,
+        )
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    }
+    una_kernel::Job::run(una_admin::RemindExpiring, app.state().clone())
+        .await
+        .unwrap();
+    run(change).await;
+    sqlx::query("DELETE FROM paused_job_kinds")
+        .execute(pool)
+        .await
+        .unwrap();
+    let emails = app.emails().await;
+    emails[sent..].iter().map(|e| e.to.clone()).collect()
+}
+
+/// A mail about a role names the member's roles and profiles, so it goes to
+/// the address the account has when it's sent, not to one given up while it
+/// waited, and not at all once the account is deleted. An account whose
+/// address isn't confirmed yet is told as well.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn mails_about_roles_follow_the_account(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    let (bob, cyd, dan) = (
+        app.member("bob").await,
+        app.member("cyd").await,
+        app.member("dan").await,
+    );
+    const AS_IT_IS: &str = "UPDATE accounts SET locale = locale WHERE id = $1";
+    assert_eq!(
+        told_after(
+            &app,
+            &pool,
+            &boss,
+            &bob,
+            AS_IT_IS,
+            "UPDATE accounts SET email = 'bob@new.example' WHERE id = $1",
+        )
+        .await,
+        ["bob@new.example"; 4]
+    );
+    assert_eq!(
+        told_after(
+            &app,
+            &pool,
+            &boss,
+            &cyd,
+            AS_IT_IS,
+            "UPDATE accounts SET status = 'deleted' WHERE id = $1",
+        )
+        .await,
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        told_after(
+            &app,
+            &pool,
+            &boss,
+            &dan,
+            "UPDATE accounts SET email_verified_at = NULL WHERE id = $1",
+            AS_IT_IS,
+        )
+        .await,
+        ["dan@example.com"; 4]
+    );
+}

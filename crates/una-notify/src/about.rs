@@ -82,7 +82,7 @@ pub(crate) async fn about(
 }
 
 /// [`about`] for a reader's context: a viewer's, or a recipient's as a
-/// job sees it (`recipient_ctx`, the audience alone).
+/// job sees it (`recipients::recipient_ctx`, the audience alone).
 pub(crate) async fn about_for(
     state: &AppState,
     ctx: &ViewerCtx,

@@ -103,7 +103,7 @@ account is Master; Master can't be granted and its actions can't be edited.
   needs, and a site keeps an owner (see "Studio roles (per account)").
   `admin.manage` is gone. Since A1 the last permanent admin (active,
   `admin` with no end date) can't be revoked, given an end date or
-  deleted, through the API or the CLI (`una_acl::keep_a_permanent_admin`);
+  deleted, through the API or the CLI (`una_acl::keep_a_permanent_admin_of`);
   A3 keeps the last owner the same way.
 - **The audit (A6)** covers Studio changes, CLI role changes (`"by":
   "cli"`), imports' owner changes, moderation decisions, staff edits and
@@ -202,7 +202,11 @@ How A4 built it (21 November):
   making profiles. The quota's size is the most generous of the acting
   profile's roles and the account's, so a premium profile uses its larger
   quota against the same count. Storage is counted per account too
-  (`account_storage`), against the acting roles' limits.
+  (`account_storage`), against the acting roles' limits. Making a group, a
+  profile, a runtime type's item, photos, videos, files or a report counts
+  its use in the transaction that makes it (`Acl::consume_in`), so one that
+  is refused or fails gives the use back. Elsewhere `Acl::consume` counts
+  the attempt.
 - **The admin API and the CLI.** `grantRole` takes `profile` in its body
   and `revokeRole` as a query parameter: one of the account's person or
   organization profiles. Without it `grantRole` gives the role to the
@@ -376,9 +380,9 @@ One registry, declared by modules as today, in three families:
   as `extensions(("x-una-permission" = json!([...])))`: a Studio
   permission, `studio` for any of them, or a member permission (a
   module's categories, `admin.assign_roles`), any one of the list. The
-  checks are `una_admin::require_admin(_change)(_any)`;
-  `una_admin::require_change` keeps taking a module's category permission,
-  Studio or member, as the module names it. Two guardrails hold it:
+  checks are `una_admin::require_admin(_change)(_any)`; a module's
+  categories take `require_admin_change_any` with `studio.content` and the
+  module's own permission. Two guardrails hold it:
   `admin_routes_name_their_permission` (every `/admin/` operation names
   declared permissions, and so may a staff route elsewhere that a Studio
   app calls, by the same rules; `the_permission_guardrail_sees_each_fault`
@@ -394,7 +398,7 @@ One registry, declared by modules as today, in three families:
   | `studio.content` | `use content`: content modules | the content modules' settings groups (`posts`, `discussions`, `groups`, `events`, `messages`, `photos`, `videos`, `files`, `albums`) through `listSettings` and `updateSettings`; with `posts.manage_categories` or `discussions.manage_categories`: the modules' category routes |
   | `studio.users` | `use users`: accounts | with `admin.assign_roles`: `listAccounts`, `grantRole`, `revokeRole` (the staff roles need `studio.users`); with `studio.configuration` and `admin.assign_roles`: `listRoles`; members' orders: `listPaymentOrders`, `getPaymentOrder`, and `refundPaymentOrder` (a change: a recent confirmation, audited about the buyer) |
   | `studio.configuration` | `use configuration`: settings, permissions and roles builders, agents | `listSettings`, `updateSettings` (every group), `listPermissions`, `setGrant`, `resetGrant`, `createRole`, `updateRole`, `deleteRole`, `/admin/agents/*` (12) |
-  | `studio.extensions` | `use extensions`: audit, notifications, timeline, invitations | `listAudit`, `listNotificationDefaults`, `updateNotificationDefaults`; the `timeline` and `invites` settings groups through `listSettings` and `updateSettings`; with `invites.manage`: `listInviteRequests`, `decideInviteRequest` (outside `/admin/`, named and checked as admin routes are) |
+  | `studio.extensions` | `use extensions`: audit, notifications, timeline, invitations, contact | `listAudit`, `listNotificationDefaults`, `updateNotificationDefaults`; the `timeline`, `invites` and `contact` settings groups through `listSettings` and `updateSettings`; with `invites.manage`: `listInviteRequests`, `decideInviteRequest` (outside `/admin/`, named and checked as admin routes are) |
   | `studio.integrations` | `use integrations` | with `studio.configuration`: `listSignInProviders`; the `sign_in` settings group through `listSettings` and `updateSettings` |
   | `studio.roles` | `manage roles` | `/admin/studio/roles*`, `listStudioPermissions`, `grantStudioRole`, `revokeStudioRole` |
   | `studio.apps` | `manage apps`: launcher, enable and uninstall | `setModule`, `setLauncherOrder`, `featureApp`, `unfeatureApp` |
@@ -818,6 +822,10 @@ How A6 built it (22 November):
     then; so do the invitation it joined by, the request behind that, and
     the addresses its profiles sent invitations to. One that wasn't
     confirmed may be someone else's, and what names it stays.
+  - What it wrote to the site through the contact form while signed in
+    goes (`contact.forget_account`), and an email of it still waiting isn't
+    sent. What a guest wrote names no account: it goes after 30 days, as
+    all of it does (`contact.prune_messages`).
   - Its roles, quotas, preferences, saved views, the tabs added to its
     profiles' pages, bookmarks and the notifications it received go.
   - The audit log keeps its rows about the account until their retention

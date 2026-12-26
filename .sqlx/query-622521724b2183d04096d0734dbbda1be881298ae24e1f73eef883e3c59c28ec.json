@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM view_marks WHERE ctid IN (\n                     SELECT ctid FROM view_marks WHERE day < current_date - 1\n                     ORDER BY day LIMIT $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "622521724b2183d04096d0734dbbda1be881298ae24e1f73eef883e3c59c28ec"
+}

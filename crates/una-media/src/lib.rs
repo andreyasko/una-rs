@@ -38,6 +38,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use subtle::ConstantTimeEq;
 use una_core::{Error, FieldError, Id, Result};
+use una_kernel::http::percent_encode;
 use una_kernel::{
     AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
 };
@@ -381,19 +382,6 @@ fn download_name(name: &str) -> String {
     }
 }
 
-/// Percent-encodes everything but unreserved characters (RFC 3986).
-pub(crate) fn percent_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for b in text.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
 /// Attaches the account's unattached uploads to `content_id`, in order.
 /// Fails without changes if any id isn't such an upload, or is one that
 /// expired: its files may be going.
@@ -572,36 +560,76 @@ pub fn check_count(count: usize, max: u32) -> Result<()> {
     Ok(())
 }
 
+/// Attaches a new item's uploads (`media`, as [`with_cover`] lists them),
+/// its cover among them: an image, refused otherwise.
+pub async fn attach_with_cover(
+    conn: &mut PgConnection,
+    account_id: Id,
+    content_id: Id,
+    cover: Option<Id>,
+    media: &[Id],
+) -> Result<()> {
+    attach(&mut *conn, account_id, content_id, media).await?;
+    check_cover(conn, cover).await
+}
+
+/// Refuses a cover that isn't an image. Asked once it's attached, so that
+/// nothing is said of an upload that isn't the account's own.
+async fn check_cover(conn: &mut PgConnection, cover: Option<Id>) -> Result<()> {
+    let Some(cover) = cover else {
+        return Ok(());
+    };
+    let image = sqlx::query_scalar!(
+        r#"SELECT kind::text = 'image' AS "image!" FROM media WHERE id = $1"#,
+        cover.get(),
+    )
+    .fetch_one(conn)
+    .await?;
+    if !image {
+        return Err(Error::invalid(
+            "cover_media_id",
+            "not_an_image",
+            "Upload an image.",
+        ));
+    }
+    Ok(())
+}
+
 /// Applies an edit to an item's cover and attachments. A new list (`media`)
-/// replaces the old one, with `cover` first. A new cover alone joins the
-/// attachments already there. Either way the item keeps at most `max`.
+/// replaces the old one, with `cover` first. A new cover alone, or none any
+/// more, takes the place of the `previous` one, which leaves the item, and
+/// the other attachments stay. Either way the item keeps at most `max`, and
+/// a new cover is an image.
 pub async fn change_attachments(
     conn: &mut PgConnection,
     account_id: Id,
     content_id: Id,
     cover: Option<Id>,
-    cover_changed: bool,
+    previous: Option<Id>,
     media: Option<&[Id]>,
     max: u32,
 ) -> Result<()> {
-    let all = match (media, cover) {
-        (Some(media), _) => with_cover(cover, media),
-        (None, Some(cover)) if cover_changed => {
+    let changed = cover != previous;
+    let all = match media {
+        Some(media) => with_cover(cover, media),
+        None if changed => {
             let mut keep: Vec<Id> = sqlx::query_scalar!(
                 r#"SELECT id AS "id: Id" FROM media WHERE content_id = $1 ORDER BY position"#,
                 content_id.get()
             )
             .fetch_all(&mut *conn)
             .await?;
-            if !keep.contains(&cover) {
-                keep.insert(0, cover);
-            }
-            keep
+            keep.retain(|id| Some(*id) != previous);
+            with_cover(cover, &keep)
         }
-        _ => return Ok(()),
+        None => return Ok(()),
     };
     check_count(all.len(), max)?;
-    replace_attachments(conn, account_id, content_id, &all).await
+    replace_attachments(&mut *conn, account_id, content_id, &all).await?;
+    if changed {
+        check_cover(conn, cover).await?;
+    }
+    Ok(())
 }
 
 /// An item's attachments as its cover and the rest.

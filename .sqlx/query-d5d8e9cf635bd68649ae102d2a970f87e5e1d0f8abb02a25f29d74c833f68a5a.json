@@ -1,0 +1,86 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE jobs\n               SET status = 'running', attempts = attempts + 1, locked_by = $1,\n                   locked_until = now() + make_interval(secs => $2), updated_at = now()\n               WHERE id IN (\n                   SELECT due.id FROM unnest($4::text[]) AS heavy (kind)\n                   CROSS JOIN LATERAL (\n                       SELECT j.id, j.run_at FROM jobs j\n                       WHERE j.status = 'queued'\n                         AND (j.kind, j.run_at) >= (heavy.kind, '-infinity'::timestamptz)\n                         AND (j.kind, j.run_at) <= (heavy.kind, now())\n                       ORDER BY j.kind, j.run_at, j.id\n                       LIMIT $3\n                       FOR UPDATE SKIP LOCKED\n                   ) due\n                   WHERE NOT EXISTS (\n                       SELECT 1 FROM paused_job_kinds p WHERE p.kind = heavy.kind\n                   )\n                   ORDER BY due.run_at, due.id\n                   LIMIT $3\n               )\n               RETURNING id AS \"id: Id\", kind, payload, attempts,\n                         GREATEST(EXTRACT(EPOCH FROM now() - run_at), 0)::float8 AS \"waited!\",\n                         trace",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "payload",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "attempts"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "waited!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "trace",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "trace"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Float8",
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      true
+    ]
+  },
+  "hash": "d5d8e9cf635bd68649ae102d2a970f87e5e1d0f8abb02a25f29d74c833f68a5a"
+}

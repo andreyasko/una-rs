@@ -35,8 +35,8 @@ use una_content::{Card, CardSource, Cards};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::events::ProfileDeleted;
 use una_kernel::{
-    AppState, BlockSpec, Envelope, FieldHint, FormMethod, FormSpec, ItemParams, Manifest, Module,
-    NoParams, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
+    AppState, BlockSpec, Enqueue, Envelope, FieldHint, FormMethod, FormSpec, ItemParams, Job,
+    Manifest, Module, NoParams, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
 };
 use una_notify::Note;
 use una_social::events::CommentCreated;
@@ -50,7 +50,7 @@ pub const KIND: &str = "discussion";
 /// yet; `una import` brings up to this many of a UNA discussion's.
 pub const MAX_ATTACHMENTS: usize = 20;
 
-/// Subscribers notified per query while fanning out a reply.
+/// Subscribers one job tells of a reply ([`TellSubscribers`]).
 const FAN_OUT_BATCH: i64 = 500;
 
 pub mod permissions {
@@ -102,9 +102,10 @@ impl Module for DiscussionsModule {
         r.on(
             "reply_subscribers",
             |state: AppState, e: Envelope<CommentCreated>| async move {
-                notify_subscribers(&state, e).await
+                queue_subscribers(&state, e).await
             },
         );
+        r.job::<TellSubscribers>();
         r.on(
             "forget_profile",
             |state: AppState, e: Envelope<ProfileDeleted>| async move {
@@ -258,8 +259,8 @@ fn forms(r: &mut Registrar<'_>) {
             None,
             const {
                 &[
-                    FieldHint::new("title", Widget::Text),
-                    FieldHint::new("body_html", Widget::RichText),
+                    FieldHint::new("title", Widget::Text).required(),
+                    FieldHint::new("body_html", Widget::RichText).required(),
                     FieldHint::select("category_id", "/discussions/categories"),
                     FieldHint::new("audience", Widget::Select),
                     FieldHint::new("resolvable", Widget::Toggle),
@@ -468,10 +469,12 @@ impl CommentHooks for Replies {
     }
 }
 
-/// Tells subscribers about a reply. The discussion's author and the author
-/// of the comment replied to already hear about it from notifications'
-/// own comment and reply notes.
-async fn notify_subscribers(state: &AppState, e: Envelope<CommentCreated>) -> anyhow::Result<()> {
+/// Has subscribers told about a reply, a page of them a job, so that the
+/// last of many doesn't wait for all the others and one that fails is tried
+/// again by itself. The discussion's author and the author of the comment
+/// replied to already hear about it from notifications' own comment and
+/// reply notes.
+async fn queue_subscribers(state: &AppState, e: Envelope<CommentCreated>) -> anyhow::Result<()> {
     let CommentCreated {
         comment_id,
         target_id,
@@ -504,6 +507,9 @@ async fn notify_subscribers(state: &AppState, e: Envelope<CommentCreated>) -> an
         .flatten()
         .map(Id::get)
         .collect();
+    // All the pages or none: run again after some, this would find others
+    // under the same first subscriber, and leave out who moved up a page.
+    let mut tx = state.db().rw().begin().await?;
     let mut after = 0_i64;
     loop {
         let batch: Vec<Id> = sqlx::query_scalar!(
@@ -517,29 +523,72 @@ async fn notify_subscribers(state: &AppState, e: Envelope<CommentCreated>) -> an
         )
         .fetch_all(state.db().ro())
         .await?;
-        let Some(last) = batch.last() else {
+        let (Some(first), Some(last)) = (batch.first().copied(), batch.last()) else {
             break;
         };
         after = last.get();
-        let notes = batch
-            .iter()
-            .map(|recipient| Note {
-                object_id: Some(target_id),
-                data: json!({ "comment_id": comment_id, "title": discussion.title }),
-                ..Note::new(
-                    *recipient,
-                    "discussions.reply",
-                    author_id,
-                    format!("discussions.reply:{target_id}"),
-                )
-            })
-            .collect();
-        una_notify::deliver_all(state, e.id, notes).await?;
-        if batch.len() < FAN_OUT_BATCH as usize {
+        let full = batch.len() == FAN_OUT_BATCH as usize;
+        let job = TellSubscribers {
+            event: e.id,
+            discussion: target_id,
+            title: discussion.title.clone(),
+            comment: comment_id,
+            by: author_id,
+            subscribers: batch,
+        };
+        Enqueue::new(&job)?
+            .unique_key(format!("{}:{}:{first}", TellSubscribers::KIND, e.id))
+            .send(&mut tx, state.ids())
+            .await?;
+        if !full {
             break;
         }
     }
+    tx.commit().await?;
     Ok(())
+}
+
+/// Tells one page of a discussion's subscribers about a reply. Run again,
+/// it passes over those it reached: notifications record who heard of the
+/// event.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct TellSubscribers {
+    event: Id,
+    discussion: Id,
+    title: String,
+    comment: Id,
+    by: Id,
+    subscribers: Vec<Id>,
+}
+
+impl Job for TellSubscribers {
+    const KIND: &'static str = "discussions.tell_subscribers";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        // Whoever unsubscribed while this waited isn't told.
+        let subscribers: Vec<i64> = self.subscribers.iter().map(|id| id.get()).collect();
+        let notes = sqlx::query_scalar!(
+            r#"SELECT profile_id AS "id: Id" FROM discussion_subscriptions
+               WHERE discussion_id = $1 AND profile_id = ANY($2) ORDER BY profile_id"#,
+            self.discussion.get(),
+            &subscribers,
+        )
+        .fetch_all(state.db().ro())
+        .await?
+        .into_iter()
+        .map(|recipient| Note {
+            object_id: Some(self.discussion),
+            data: json!({ "comment_id": self.comment, "title": self.title }),
+            ..Note::new(
+                recipient,
+                "discussions.reply",
+                self.by,
+                format!("discussions.reply:{}", self.discussion),
+            )
+        })
+        .collect();
+        una_notify::deliver_all(&state, self.event, notes).await
+    }
 }
 
 /// What a `discussions.reply` notification carries.

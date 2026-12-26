@@ -206,15 +206,15 @@ fn forms(r: &mut Registrar<'_>) {
             None,
             const {
                 &[
-                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("title", Widget::Text).required(),
                     FieldHint::new("summary", Widget::Textarea),
                     FieldHint::new("body_html", Widget::RichText),
                     FieldHint::new("cover_media_id", Widget::Media),
                     FieldHint::new("media_ids", Widget::Media),
-                    FieldHint::new("starts_at", Widget::DateTime),
+                    FieldHint::new("starts_at", Widget::DateTime).required(),
                     FieldHint::new("ends_at", Widget::DateTime),
                     FieldHint::new("all_day", Widget::Toggle),
-                    FieldHint::new("timezone", Widget::Text),
+                    FieldHint::new("timezone", Widget::Text).required(),
                     FieldHint::new("location", Widget::Text),
                     FieldHint::new("online_url", Widget::Text),
                     FieldHint::new("capacity", Widget::Number),

@@ -582,3 +582,57 @@ code `moved`; a draft revision that turns one on has to be made again, and
 rolling back an older revision leaves them out. `GET /configuration/client`
 still has both, and they now say what holds: whether an account needs an
 invitation, and whether the agents module is on and agents aren't stopped.
+
+## From 0.6: connections that ask nothing are closed
+
+A connection could stay open for as long as its client liked without sending
+a request. Now it has 30 seconds for the headers of its first
+(`http.header_timeout_ms`), 130 seconds after an answer for those of the next
+(`http.idle_timeout_ms`), and a process holds 8,192 at most
+(`http.max_connections`), open WebSockets aside. The defaults suit nginx, Caddy,
+Traefik and AWS's load balancers as they come. Before upgrading:
+
+- **A proxy or load balancer that keeps idle connections to una-rs for two
+  minutes or more** (Google's do for ten) needs `http.idle_timeout_ms` above
+  its own time, or it now and then sends a request into a connection that is
+  just being closed.
+- **A process that holds more than 8,192 connections** needs a higher
+  `http.max_connections`, and file descriptors (`ulimit -n`) for those and
+  `realtime.max_connections` together.
+  `una_http_shed_total{reason="connection"}` counts those it refused.
+
+## From 0.6: a job's run stops with its lease
+
+A worker holds each job it runs by a lease (`worker.lease_secs`, 300 seconds by default), which it renews. A run that lost its lease went on beside the one that took the job; now it is stopped, and counted in `una_jobs_total` as `lost`, where it was `ok` or `retry`. Nothing needs doing, except:
+
+- **A site that sets `worker.lease_secs` to 1 or 2** raises it to at least 3: a server refuses to start with less.
+- **A module outside this repository** may have a job stopped at any `await`, as when a process ends there. A handler that is idempotent, as every one must be, needs no change.
+
+## From 0.6: a workflow ends with its job
+
+No module in this repository has a workflow, so this is for sites with modules of their own. `20261226000149` adds a column to `workflows`, which says whether a failed one can be brought back.
+
+- **A workflow whose job is dead is `failed`**, where it stayed `running` and kept its unique key. Another can start under that key, and retrying the dead job sets the failed one going again. One that was left `running` by a job that died before the upgrade stays so: retry that job, or cancel the workflow in Studio. The same for one still `waiting` after its `wake_at`: its job is gone, so it no longer times out. Answer what it waits for, or cancel it.
+- **Forgetting the queued job of a workflow cancels it.** Code that matches on `una_kernel::jobs::ForgetOne::Deleted` has a field to name, `cancelled_workflow`, and doesn't build until it does.
+
+## From 0.6: the contact form
+
+- `20261226000143` creates `contact_messages`, empty, and adds the page `/contact` with its form, a link to it in the footer after Privacy, and one in the visitors' menu after About. A site that has a page at `/contact` keeps it and gets none of these; a menu that was arranged in Studio, or that links to `/contact` already, is left as it is.
+- **Anyone may write to the site from then on**, and until an address is set (Studio's `contact` settings, `email`) it is the first administrator who is mailed. Set the address, or, for a site that wants no form, switch the module `contact` off and take the page and the two links out in Studio: they stay when the module is off, as other modules' do, and the page then shows no form.
+- **A site that sets `[web] member_routes`** in its `una.toml` adds `/contact` (`una.example.toml` has the list). Left as it was, a member opening it is sent to `neo_url`, or told the page isn't here yet; guests have it either way.
+- **Behind a proxy** set `http.trusted_proxy_hops`: the form takes five messages an hour from an address ([operations.md](operations.md#the-contact-form)).
+
+## From 0.6: what comments left behind
+
+- `20261226000147` adds a trigger on `comments`, holding back writes to it for that moment, and a table with one row. A comment that went along with a deleted comment above it, or with an item deleted for good, left its shared row in `content`: its author, its times and the reports of it, which no page showed and erasing its author didn't find. From this release that row goes with the comment.
+- **The rows left before are deleted afterwards, and it can't be undone.** `social.sweep_comment_rows` starts within the hour and goes over `content` up to the newest row there was at the upgrade, a thousand at a time and a minute a run, hourly, until it has seen them all; then `comment_rows_sweep` is empty. Reports of such comments leave the moderation queue with them.
+- `20261226000148` replaces the function that takes a deleted subject's reports along (`reports_forget`), in the order moderators resolve them. It locks no table.
+
+## From 0.6: Rust functions that are gone
+
+This is for sites with modules of their own; nothing changes in the database or the API. Two public functions that nothing in una-rs called are removed, and a module that calls one doesn't build until it is changed:
+
+- `una_admin::require_change(state, viewer, PERMISSION)`: call `una_admin::require_admin_change`, which takes the same arguments. For something a site may hand to another role, such as a module's categories, call `una_admin::require_admin_change_any(state, viewer, &[una_admin::permissions::CONTENT, PERMISSION])`, which lets Studio's content staff make the change too and answers the account in `account`; the route's `x-una-permission` then names both.
+- `Kernel::cron_entries`: nothing takes its place. A module's test queues the job itself and runs it with `run_pending`.
+
+`una_importer::php::Value::to_map` is gone as well (the importer's Rust API was never promised), and so are four that came after 0.6.0 and were in no release: `una_acl::assign_role_in` (`grant_role_in` with `Grantee::Account`), `una_acl::keep_a_permanent_admin` (`keep_a_permanent_admin_of`), `una_acl::revoke_profile_role` (`take_role_in` with `Grantee::Profile`) and `I18n::is_builtin_key`.

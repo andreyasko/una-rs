@@ -2431,6 +2431,8 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
         .collect();
     let mut tx = import.state.db().rw().begin().await?;
     let mut conversations: Vec<i64> = msgs.iter().map(|m| m.conversation.get()).collect();
+    let replaced: Vec<i64> = stale.iter().map(|s| s.1.get()).collect();
+    hold_conversations(&mut tx, &conversations, &replaced).await?;
     if !stale.is_empty() {
         conversations.extend(drop_stale(import, &mut tx, name, &stale).await?);
     }
@@ -2952,9 +2954,32 @@ pub(crate) fn unlink_mentions(html: &str) -> String {
     out
 }
 
+/// Locks these conversations, and those of these messages, until `conn`'s
+/// transaction ends, in one order: what a message sent, edited or deleted
+/// here locks before anything of the conversation. So what is read of them
+/// next stays so while it is changed, and neither waits for the other. It
+/// comes first of all such a transaction locks.
+async fn hold_conversations(
+    conn: &mut PgConnection,
+    conversations: &[i64],
+    of: &[i64],
+) -> anyhow::Result<()> {
+    sqlx::query!(
+        "SELECT 1 AS one FROM conversations
+         WHERE id IN (SELECT unnest($1::bigint[]) UNION SELECT conversation_id FROM messages WHERE id = ANY($2))
+         ORDER BY id FOR UPDATE",
+        conversations,
+        of,
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(())
+}
+
 /// Removes the importer's messages among `gone` (each with the edit and
 /// deletion it was written with) that are still as it wrote them, with
-/// their files let go. Returns how many went, and their conversations.
+/// their files let go. Returns how many went, and their conversations,
+/// which the caller holds ([`hold_conversations`]).
 async fn take_back(
     import: &mut Import<'_>,
     conn: &mut PgConnection,
@@ -3373,6 +3398,7 @@ async fn sweep_messages(import: &mut Import<'_>, module: Module) -> anyhow::Resu
         let mut tx = pool.begin().await?;
         let ids: Vec<i64> = gone.iter().map(|g| g.1.get()).collect();
         let taking: Vec<(Id, (i64, i64))> = gone.iter().map(|g| (g.1, g.2)).collect();
+        hold_conversations(&mut tx, &[], &ids).await?;
         let (removed, conversations) = take_back(import, &mut tx, &taking).await?;
         // Forgotten, those removed and those gone here before.
         let present: HashSet<i64> =
@@ -3502,6 +3528,8 @@ async fn drop_conversations(
     for chunk in gone.chunks(BATCH as usize) {
         let ids: Vec<i64> = chunk.iter().map(|g| g.1.get()).collect();
         let mut tx = import.state.db().rw().begin().await?;
+        // Nobody writes in one between the look and its removal.
+        hold_conversations(&mut tx, &ids, &[]).await?;
         let kept: Vec<i64> = sqlx::query_scalar!(
             r#"SELECT DISTINCT m.conversation_id AS "id!" FROM messages m
                WHERE m.conversation_id = ANY($1)

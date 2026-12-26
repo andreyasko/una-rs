@@ -30,6 +30,15 @@
   "form.invites.requests_email": "Сообщать о запросах на адрес",
   "form.invites.requests_email.help": "Пусто — никому.",
   "form.invites.invite_days": "Срок приглашения, дней",
+  "form.invites.invite.email": "Email друга",
+  "form.invites.invite.email.help": "Приглашение придёт на этот адрес. Оставьте поле пустым, чтобы получить ссылку и поделиться ею самостоятельно.",
+  "form.invites.invite.submit": "Создать приглашение",
+  "form.invites.invite.done": "Приглашение создано",
+  "form.invites.request.name": "Ваше имя",
+  "form.invites.request.email": "Ваш email",
+  "form.invites.request.note": "Почему вы хотите присоединиться?",
+  "form.invites.request.submit": "Отправить запрос",
+  "form.invites.request.done": "Запрос отправлен. Если его одобрят, приглашение придёт вам на почту.",
   "form.invites.befriend_inviter": "Делать друзьями",
   "form.invites.befriend_inviter.help": "Пригласивший и новый пользователь становятся друзьями."
 }

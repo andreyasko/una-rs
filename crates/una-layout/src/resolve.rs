@@ -116,6 +116,12 @@ pub struct ResolvedBlock {
     /// The page's `?q=` searches this list, together with what `address`
     /// sets. It is no part of a view, so not one of `address`.
     pub searchable: bool,
+    /// A segment of the page's path is among the block's parameters: it is
+    /// about what the address names. A person's, a group's or an item's own
+    /// block that says `true` is what the page is about, and its `404` is
+    /// the page's; one an admin set to a certain person or group says
+    /// `false`.
+    pub from_path: bool,
 }
 
 /// One of a section's views of a list (`ResolvedBlock::section_views`).
@@ -287,13 +293,6 @@ fn segments(path: &str) -> Option<Vec<&str>> {
 /// page for a viewer the profile's `visible_to` doesn't reach.
 const PROFILE_CARD: &str = "identity.profile";
 
-/// A block as it was filled, and whether a segment of the page's path was
-/// among its parameters: the block is then about what the page is about.
-struct Shown {
-    block: ResolvedBlock,
-    from_path: bool,
-}
-
 /// Whether the block's endpoint refused the viewer for the profile's
 /// `visible_to`.
 fn refused(block: &ResolvedBlock) -> bool {
@@ -398,7 +397,7 @@ async fn fill_cells(
     rows: &[BlockRow],
 ) -> Result<Vec<Cell>> {
     let pending: Vec<_> = rows.iter().map(|b| fill(state, api, filling, b)).collect();
-    let filled: Vec<Result<Option<Shown>>> = futures::stream::iter(pending)
+    let filled: Vec<Result<Option<ResolvedBlock>>> = futures::stream::iter(pending)
         .buffered(CONCURRENT_BLOCKS)
         .collect()
         .await;
@@ -610,18 +609,18 @@ fn title_lists(state: &AppState, cells: &mut [Cell]) {
 fn place(
     cells: &mut [Cell],
     rows: &[BlockRow],
-    filled: Vec<Result<Option<Shown>>>,
+    filled: Vec<Result<Option<ResolvedBlock>>>,
     side_fallback: SideFallback,
 ) -> Result<()> {
-    let filled: Vec<Option<Shown>> = filled.into_iter().collect::<Result<_>>()?;
+    let filled: Vec<Option<ResolvedBlock>> = filled.into_iter().collect::<Result<_>>()?;
     let subject_private = filled
         .iter()
         .flatten()
-        .any(|s| s.from_path && (refused(&s.block) || restricted_card(&s.block)));
+        .any(|b| b.from_path && (refused(b) || restricted_card(b)));
     let mut above_main = Vec::new();
     let mut below_main = Vec::new();
     for (row, shown) in rows.iter().zip(filled) {
-        let Some(Shown { block, .. }) = shown else {
+        let Some(block) = shown else {
             continue;
         };
         if refused(&block) || (subject_private && block.kind != PROFILE_CARD) {
@@ -801,6 +800,32 @@ fn find_page(pages: &[PageRow], parts: &[&str]) -> Option<(PageRow, BTreeMap<Str
         })
         .max_by_key(|(rank, p, _)| (*rank, std::cmp::Reverse(p.id)))
         .map(|(_, p, captured)| (p.clone(), captured))
+}
+
+/// Whether [`resolve`] may answer a guest at `path`, without asking the
+/// database ([`una_kernel::layout::GuestPages`]): it says yes where only
+/// the database knows, an old profile's address.
+pub(crate) fn may_have_for_guests(state: &AppState, path: &str) -> bool {
+    let Some(parts) = segments(path) else {
+        return false;
+    };
+    let cache = state.ext::<LayoutCache>();
+    let viewer = MaybeViewer(None);
+    let roles = viewer.roles();
+    let pages = cache.pages();
+    let of_profile = || {
+        let at = state.profile_types().read(path)?;
+        find_page(&pages, &[at.ty.segment, at.id]).map(|(page, _)| page)
+    };
+    let page = find_page(&pages, &parts)
+        .or_else(|| home_page(state, &viewer, &roles, &pages).filter(|_| parts.is_empty()))
+        .map(|(page, _)| page)
+        .or_else(|| item_section(state, &cache, &pages, &parts).map(|(page, ..)| page))
+        .or_else(of_profile);
+    match page {
+        Some(page) => allows(page.visible_to.as_deref(), &roles),
+        None => parts.first() == Some(&una_kernel::profile_type::OLD_SEGMENT),
+    }
 }
 
 /// The item's page a path of one of its parts names, when the layout has no
@@ -984,7 +1009,7 @@ async fn profile_tabs(
     Ok(Some(ProfileTabs {
         items,
         shown: asked,
-        list: list.map(|shown| shown.block),
+        list,
     }))
 }
 
@@ -1008,7 +1033,7 @@ async fn fill(
     api: &ApiRouter,
     filling: &Filling<'_>,
     row: &BlockRow,
-) -> Result<Option<Shown>> {
+) -> Result<Option<ResolvedBlock>> {
     let Filling {
         viewer,
         path: _,
@@ -1016,7 +1041,6 @@ async fn fill(
         asked,
         platform,
     } = *filling;
-    let mut from_path = false;
     let mut block = ResolvedBlock {
         id: row.id,
         kind: row.kind.clone(),
@@ -1036,6 +1060,7 @@ async fn fill(
         preset: BTreeMap::new(),
         section_views: Vec::new(),
         searchable: false,
+        from_path: false,
     };
     let failed = |status: StatusCode, code: &str| BlockError {
         status: status.as_u16(),
@@ -1069,7 +1094,7 @@ async fn fill(
                 _ => serde_json::Map::new(),
             };
             let with_path = with_captures(spec, params, captured);
-            from_path = !with_path.implicit.is_empty() || !with_path.placeholders.is_empty();
+            block.from_path = !with_path.implicit.is_empty() || !with_path.placeholders.is_empty();
             if row.url_overrides {
                 block.address = address(spec, &with_path);
                 block.preset = only(&with_path.params, &block.address);
@@ -1097,7 +1122,7 @@ async fn fill(
             }
         }
     }
-    Ok(Some(Shown { block, from_path }))
+    Ok(Some(block))
 }
 
 /// Where a data block's data is read: its endpoint with `params` and the

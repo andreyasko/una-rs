@@ -34,6 +34,7 @@ async fn app_with(pool: &PgPool, extra: Vec<Arc<dyn una_kernel::Module>>) -> Tes
         Arc::new(una_discussions::DiscussionsModule),
         Arc::new(una_timeline::TimelineModule),
         Arc::new(una_invites::InvitesModule),
+        Arc::new(una_contact::ContactModule),
         Arc::new(una_files::PhotosModule),
         Arc::new(una_files::VideosModule),
         Arc::new(una_files::FilesModule),
@@ -54,6 +55,15 @@ async fn app_with(pool: &PgPool, extra: Vec<Arc<dyn una_kernel::Module>>) -> Tes
         .await
         .unwrap();
     app
+}
+
+/// A small picture to upload.
+fn png() -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(4, 4)
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+    out.into_inner()
 }
 
 async fn resolve(app: &TestApp, who: &Auth, path: &str) -> una_testkit::Reply {
@@ -643,6 +653,24 @@ async fn forms_describe_request_bodies(pool: PgPool) {
             .is_some_and(|e| e.contains('@')),
         "{email}"
     );
+    // A name an edit may leave out but not empty is marked so.
+    for (form, field) in [
+        ("photos.edit", "title"),
+        ("videos.edit", "title"),
+        ("files.edit", "title"),
+        ("identity.profile", "display_name"),
+    ] {
+        let form = app
+            .get(&format!("/api/v1/forms/{form}"), &ana.auth)
+            .await
+            .body;
+        let marked = form["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["field"] == field && f["required"] == true);
+        assert!(marked, "{field} in {form}");
+    }
     let guest = app.get("/api/v1/forms/identity.email", &Auth::None).await;
     assert_eq!(guest.status, StatusCode::OK);
     assert_eq!(guest.body["allowed"], false);
@@ -760,6 +788,131 @@ async fn edit_forms_come_filled(pool: PgPool) {
     );
 }
 
+/// What an edit form can't show, a save takes for taken away: a cover, the
+/// roles an item is for and its group come with the form too.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn edit_forms_come_with_cover_roles_and_group(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let mut uploads = Vec::new();
+    for name in ["cover.png", "one.png", "two.png"] {
+        let sent = app.upload(&ana.auth, name, &png()).await;
+        assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
+        uploads.push(sent.body["id"].clone());
+    }
+    let group = app
+        .post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Walkers" }),
+        )
+        .await;
+    assert_eq!(group.status, StatusCode::CREATED, "{}", group.body);
+    let made = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({
+                "title": "A walk", "body_html": "<p>Up</p>",
+                "cover_media_id": uploads[0], "media_ids": [uploads[1], uploads[2]],
+                "context_id": group.body["id"], "audience": "selected", "selected_roles": ["premium"],
+            }),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let id = made.body["id"].as_str().unwrap();
+    let form = app
+        .get(&format!("/api/v1/forms/posts.edit?id={id}"), &ana.auth)
+        .await
+        .body;
+    let values = &form["values"];
+    assert_eq!(values["cover_media_id"], uploads[0], "{values}");
+    assert_eq!(values["media_ids"], json!([uploads[1], uploads[2]]));
+    assert_eq!(values["audience"], "selected");
+    assert_eq!(values["selected_roles"], json!(["premium"]));
+    assert_eq!(values["selected_profiles"], json!([]));
+    assert_eq!(values["context_id"], group.body["id"]);
+    // An edit's body requires nothing; its form says what can't be emptied.
+    for field in form["fields"].as_array().unwrap() {
+        let must = matches!(field["field"].as_str().unwrap(), "title" | "body_html");
+        assert_eq!(field["required"] == json!(true), must, "{field}");
+    }
+
+    // One that has none of them says so, and no group.
+    let plain = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "Plain", "body_html": "<p>Up</p>" }),
+        )
+        .await;
+    let id = plain.body["id"].as_str().unwrap();
+    let values = &app
+        .get(&format!("/api/v1/forms/posts.edit?id={id}"), &ana.auth)
+        .await
+        .body["values"];
+    assert_eq!(values["cover_media_id"], Value::Null);
+    assert_eq!(values["context_id"], Value::Null, "{values}");
+}
+
+/// An album's photo is shown to whoever sees the album, so its own form
+/// doesn't ask; a photo of its own does.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_albums_photo_isnt_asked_who_sees_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let mut sent = Vec::new();
+    for name in ["in.png", "out.png"] {
+        sent.push(app.upload(&ana.auth, name, &png()).await.body["id"].clone());
+    }
+    let album = app
+        .post(
+            "/api/v1/albums",
+            &ana.auth,
+            json!({ "title": "Trip", "media_ids": [sent[0]] }),
+        )
+        .await;
+    assert_eq!(album.status, StatusCode::CREATED, "{}", album.body);
+    let items = app
+        .get(
+            &format!(
+                "/api/v1/albums/{}/items",
+                album.body["id"].as_str().unwrap()
+            ),
+            &ana.auth,
+        )
+        .await;
+    let alone = app
+        .post(
+            "/api/v1/photos",
+            &ana.auth,
+            json!({ "media_ids": [sent[1]] }),
+        )
+        .await;
+    assert_eq!(alone.status, StatusCode::CREATED, "{}", alone.body);
+    for (photo, asked) in [(&items.body["items"][0], false), (&alone.body[0], true)] {
+        let id = photo["id"].as_str().unwrap();
+        let form = app
+            .get(&format!("/api/v1/forms/photos.edit?id={id}"), &ana.auth)
+            .await
+            .body;
+        let fields: Vec<&str> = form["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["field"].as_str().unwrap())
+            .collect();
+        assert_eq!(fields.contains(&"audience"), asked, "{fields:?}");
+        assert_eq!(
+            form["schema"]["properties"]["audience"].is_object(),
+            asked,
+            "{form}"
+        );
+        assert_eq!(form["values"]["audience"].is_string(), asked);
+        assert_eq!(form["values"]["title"], photo["title"]);
+    }
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn moderators_see_everything_waiting(pool: PgPool) {
     let app = app(&pool).await;
@@ -806,7 +959,7 @@ async fn the_starting_site_uses_real_block_types(pool: PgPool) {
     let app = app(&pool).await;
     let boss = admin(&app).await;
     let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
-    assert_eq!(pages.as_array().unwrap().len(), 79);
+    assert_eq!(pages.as_array().unwrap().len(), 80);
     for page in pages.as_array().unwrap() {
         let id = page["id"].as_str().unwrap();
         let definition = app
@@ -1305,7 +1458,7 @@ async fn every_site_has_about_terms_and_privacy(pool: PgPool) {
         .iter()
         .filter_map(|i| i["target"]["path"].as_str())
         .collect();
-    assert_eq!(paths, ["/about", "/terms", "/privacy"]);
+    assert_eq!(paths, ["/about", "/terms", "/privacy", "/contact"]);
 
     // System pages can be edited, but not deleted or moved.
     let boss = admin(&app).await;
@@ -2021,14 +2174,21 @@ async fn the_footer_is_unas(pool: PgPool) {
     // The language switcher is left out: the site serves one language.
     assert_eq!(
         kinds,
-        ["route", "route", "route", "copyright", "powered_by"]
+        [
+            "route",
+            "route",
+            "route",
+            "route",
+            "copyright",
+            "powered_by"
+        ]
     );
-    let copyright = &footer["items"][3];
+    let copyright = &footer["items"][4];
     assert_eq!(copyright["label_key"], "menu.copyright");
     assert_eq!(copyright["owner"], "UNA", "the site's name");
     assert!(copyright.get("locales").is_none());
-    assert_eq!(footer["items"][4]["label_key"], "menu.powered_by");
-    assert!(footer["items"][4].get("owner").is_none());
+    assert_eq!(footer["items"][5]["label_key"], "menu.powered_by");
+    assert!(footer["items"][5].get("owner").is_none());
     // The site's name is the owner.
     let boss = admin(&app).await;
     let saved = app
@@ -2044,7 +2204,7 @@ async fn the_footer_is_unas(pool: PgPool) {
         .get("/api/v1/layout/menus/footer", &Auth::None)
         .await
         .body;
-    assert_eq!(footer["items"][3]["owner"], "Ana & Co");
+    assert_eq!(footer["items"][4]["owner"], "Ana & Co");
 
     // Admins add the new kinds as any other; the switcher is still left out with one language.
     let saved = app
@@ -2367,7 +2527,14 @@ async fn the_footer_switches_between_the_sites_languages(pool: PgPool) {
     };
     assert_eq!(
         kinds(&footer().await),
-        ["route", "route", "route", "copyright", "powered_by"],
+        [
+            "route",
+            "route",
+            "route",
+            "route",
+            "copyright",
+            "powered_by"
+        ],
         "a site that took up no other language has no switcher"
     );
     let known: Vec<String> = app
@@ -2400,6 +2567,7 @@ async fn the_footer_switches_between_the_sites_languages(pool: PgPool) {
             "route",
             "route",
             "route",
+            "route",
             "copyright",
             "action",
             "powered_by"
@@ -2407,10 +2575,10 @@ async fn the_footer_switches_between_the_sites_languages(pool: PgPool) {
         "with two languages the switcher is in"
     );
     let items = with_german["items"].as_array().unwrap();
-    let switcher = &items[4];
+    let switcher = &items[5];
     assert_eq!(switcher["target"]["action"], "switch_language");
     assert_eq!(switcher["locales"], json!(["de", "en"]));
-    assert!(items[3].get("locales").is_none());
+    assert!(items[4].get("locales").is_none());
 
     // Russian switched on joins them, after the default.
     let on = app
@@ -2422,7 +2590,7 @@ async fn the_footer_switches_between_the_sites_languages(pool: PgPool) {
         .await;
     assert_eq!(on.status, StatusCode::OK, "{}", on.body);
     assert_eq!(
-        footer().await["items"][4]["locales"],
+        footer().await["items"][5]["locales"],
         json!(["de", "en", "ru"])
     );
 }
@@ -3058,7 +3226,7 @@ async fn a_guests_kept_page_doesnt_outlive_a_profile_going_private(pool: PgPool)
 async fn members_find_messages_in_the_rail_and_the_bar(pool: PgPool) {
     let app = app_with(&pool, vec![Arc::new(una_messages::MessagesModule)]).await;
     let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
-    assert_eq!(item_labels(&nav["rail"]), ["Home", "About"]);
+    assert_eq!(item_labels(&nav["rail"]), ["Home", "About", "Contact"]);
     assert_eq!(item_labels(&nav["bar"]), ["Home", "About"]);
 
     let ana = app.member("ana").await;
@@ -3150,20 +3318,27 @@ async fn the_footer_is_answered_for_each_audience(pool: PgPool) {
     // One language served: no switcher.
     assert_eq!(
         item_labels(&nav["footer"]),
-        ["About", "Terms", "Privacy", "Copyright", "Powered by UNA"]
+        [
+            "About",
+            "Terms",
+            "Privacy",
+            "Contact",
+            "Copyright",
+            "Powered by UNA"
+        ]
     );
     assert_eq!(
-        nav["footer"]["items"][3]["target"],
+        nav["footer"]["items"][4]["target"],
         json!({ "type": "copyright" })
     );
-    assert_eq!(nav["footer"]["items"][3]["owner"], "UNA");
+    assert_eq!(nav["footer"]["items"][4]["owner"], "UNA");
     assert_eq!(nav["footer_style"], "full");
 
     let ana = app.member("ana").await;
     let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
     assert_eq!(
-        item_labels(&nav["footer"])[..3],
-        ["About", "Terms", "Privacy"]
+        item_labels(&nav["footer"])[..4],
+        ["About", "Terms", "Privacy", "Contact"]
     );
     assert_eq!(nav["footer_style"], "compact");
 
@@ -3238,7 +3413,7 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
     );
     assert_eq!(nav["bar_items"], 4);
     assert_eq!(nav["rail"]["name"], "visitor");
-    assert_eq!(item_labels(&nav["rail"]), ["Home", "About"]);
+    assert_eq!(item_labels(&nav["rail"]), ["Home", "About", "Contact"]);
     // UNA's sys_application: Home and About; More is the client's.
     assert_eq!(nav["bar"]["name"], "application");
     assert_eq!(item_labels(&nav["bar"]), ["Home", "About"]);

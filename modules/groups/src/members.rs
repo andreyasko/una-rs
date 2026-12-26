@@ -11,23 +11,24 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
+use una_acl::Acl;
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::row_actions::{PROFILE_ROW, RowSubject, lists};
 use una_identity::{MaybeViewer, Profile, ProfileKind, ProfileStatus, Viewer};
-use una_kernel::http::{ApiResult, ClientIp, Json, Path, Problem, Query, Valid};
+use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, publish};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::GroupsSettings;
-use crate::api::{Group, looker, to_group};
+use crate::api::{Group, looker, may_invite, to_group};
 use crate::events::{Invited, JoinApproved, JoinRequested, MemberJoined, MemberLeft};
 use crate::model::{
-    GroupRow, JoinPolicy, Lock, Membership, Role, Status, Visibility, load_group,
+    GroupRow, JoinPolicy, Lock, Membership, Role, Status, Visibility, hold_members, load_group,
     locked_membership, membership, visible_group,
 };
+use crate::{GroupsSettings, permissions};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -309,6 +310,7 @@ async fn join(
         Vec::new()
     };
     let mut tx = state.db().rw().begin().await?;
+    hold_members(&mut tx, id, &[profile]).await?;
     let group = load_group(&mut tx, id)
         .await?
         .ok_or(Error::not_found("group"))?;
@@ -679,6 +681,7 @@ async fn approve(
     Path((id, profile)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db().rw().begin().await?;
+    hold_members(&mut tx, id, &[viewer.require_profile()?, profile]).await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
     let actor = acting.actor;
     acting.refuse_self(&state, &viewer, profile).await?;
@@ -737,6 +740,7 @@ async fn remove_member(
     Path((id, profile)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db().rw().begin().await?;
+    hold_members(&mut tx, id, &[viewer.require_profile()?, profile]).await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
     let target = outranked(&mut tx, id, profile, acting.role).await?;
     acting
@@ -781,6 +785,7 @@ async fn set_role(
     Json(request): Json<RoleRequest>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db().rw().begin().await?;
+    hold_members(&mut tx, id, &[viewer.require_profile()?, profile]).await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Admin).await?;
     let role = acting.role;
     if request.role == Role::Owner || !role.outranks(request.role) {
@@ -821,6 +826,7 @@ async fn ban(
     Path((id, profile)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db().rw().begin().await?;
+    hold_members(&mut tx, id, &[viewer.require_profile()?, profile]).await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
     let (actor, role) = (acting.actor, acting.role);
     if actor == profile {
@@ -868,6 +874,7 @@ async fn unban(
     Path((id, profile)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state.db().rw().begin().await?;
+    hold_members(&mut tx, id, &[viewer.require_profile()?, profile]).await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
     let role = acting.role;
     let banned_by = sqlx::query_scalar!(
@@ -919,6 +926,12 @@ async fn transfer(
     Json(request): Json<TransferRequest>,
 ) -> ApiResult<Json<Group>> {
     let mut tx = state.db().rw().begin().await?;
+    hold_members(
+        &mut tx,
+        id,
+        &[viewer.require_profile()?, request.profile_id],
+    )
+    .await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Owner).await?;
     let (actor, role) = (acting.actor, acting.role);
     if role != Role::Owner {
@@ -952,7 +965,8 @@ async fn transfer(
         .ok_or(Error::not_found("group"))?;
     let mine = membership(&mut tx, id, actor).await?;
     tx.commit().await?;
-    Ok(Json(to_group(row, mine)))
+    let may_invite = may_invite(&state, Some(&viewer));
+    Ok(Json(to_group(row, mine, may_invite)))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -963,22 +977,26 @@ pub struct InviteRequest {
 /// Invites a person or organization. Any member may invite into an open
 /// group; where joining needs approval or an invitation, moderators and
 /// above do. Inviting someone who asked to join, as a moderator, lets them in.
+/// Only an invitation that wasn't there counts against the hourly limit.
 ///
 /// Not across a block: `403 blocked` when the viewer blocks the profile,
 /// `404` when it blocks the viewer, as for a profile that isn't there.
-#[utoipa::path(post, path = "/groups/{id}/invitations", tag = "groups", operation_id = "inviteToGroup", params(("id" = Id, Path)), request_body = InviteRequest, responses((status = 204), (status = 403, description = "`blocked`, `banned` or `permission_denied`.", body = Problem, content_type = "application/problem+json"), (status = 404, body = Problem, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/groups/{id}/invitations", tag = "groups", operation_id = "inviteToGroup", params(("id" = Id, Path)), request_body = InviteRequest, responses((status = 204), (status = 403, description = "`blocked`, `banned`, `permission_denied` or `quota_used_up`.", body = Problem, content_type = "application/problem+json"), (status = 404, body = Problem, content_type = "application/problem+json"), (status = 409, description = "`already_member`.", body = Problem, content_type = "application/problem+json")))]
 async fn invite(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
     Json(request): Json<InviteRequest>,
 ) -> ApiResult<StatusCode> {
+    acl.check(&viewer.roles, permissions::INVITE)?;
     let invitee = una_identity::load_profile(state.db(), request.profile_id)
         .await?
         .filter(|p| p.kind != ProfileKind::Group && p.status == ProfileStatus::Active)
         .ok_or(Error::not_found("profile"))?;
     let mut tx = state.db().rw().begin().await?;
+    hold_members(&mut tx, id, &[viewer.require_profile()?, invitee.id]).await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Member).await?;
     let (actor, role) = (acting.actor, acting.role);
     let group = &acting.group;
@@ -993,19 +1011,21 @@ async fn invite(
         return Err(refused.into());
     }
     let current = locked_membership(&mut tx, id, invitee.id, Lock::Update).await?;
-    if !current.is_some_and(|m| matches!(m.status, Status::Active | Status::Banned)) {
-        acting
-            .audit_in(
-                &mut tx,
-                &state,
-                &viewer,
-                ip.0,
-                StaffAction::about("invite", invitee.id),
-            )
-            .await?;
+    match current.map(|m| m.status) {
+        Some(Status::Banned) => return Err(Error::forbidden("banned").into()),
+        Some(Status::Active) => return Err(Error::conflict("already_member").into()),
+        _ => {}
     }
+    acting
+        .audit_in(
+            &mut tx,
+            &state,
+            &viewer,
+            ip.0,
+            StaffAction::about("invite", invitee.id),
+        )
+        .await?;
     match current {
-        Some(m) if m.status == Status::Banned => return Err(Error::forbidden("banned").into()),
         Some(m) if m.status == Status::Pending && role.at_least(Role::Moderator) => {
             activate(&mut tx, &state, id, invitee.id, Some(actor)).await?;
         }
@@ -1018,6 +1038,13 @@ async fn invite(
                 actor.get(),
             )
             .execute(&mut *tx)
+            .await?;
+            acl.consume_in(
+                &mut tx,
+                viewer.account_id,
+                &viewer.roles,
+                permissions::INVITE,
+            )
             .await?;
             publish(
                 &mut tx,
@@ -1070,11 +1097,13 @@ pub struct InviteLink {
 #[utoipa::path(post, path = "/groups/{id}/invite-links", tag = "groups", operation_id = "createInviteLink", extensions(("x-una-secret" = json!(true))), params(("id" = Id, Path)), request_body = InviteLinkRequest, responses((status = 201, body = InviteLink)))]
 async fn create_invite_link(
     State(state): State<AppState>,
+    Ext(acl): Ext<Acl>,
     viewer: Viewer,
     ip: ClientIp,
     Path(id): Path<Id>,
     Valid(request): Valid<InviteLinkRequest>,
 ) -> ApiResult<(StatusCode, Json<InviteLink>)> {
+    acl.check(&viewer.roles, permissions::INVITE)?;
     let mut tx = state.db().rw().begin().await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
     let actor = acting.actor;

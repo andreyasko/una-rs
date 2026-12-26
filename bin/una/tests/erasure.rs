@@ -31,6 +31,7 @@ const THEIRS: &[&str] = &[
     "permission_usage WHERE account_id = $2",
     "account_roles WHERE account_id = $2",
     "account_studio_roles WHERE account_id = $2",
+    "contact_messages WHERE account_id = $2",
     "agent_threads WHERE account_id = $2",
     "invites WHERE inviter_id = $1 AND email IS NOT NULL",
 ];
@@ -111,6 +112,8 @@ async fn fill(app: &TestApp, pool: &PgPool, who: &Member, other: &Member) {
          SELECT $2, 'groups.create', 'epoch', 1 WHERE $1::bigint > 0",
         "INSERT INTO account_roles (account_id, role) SELECT $2, 'moderator' WHERE $1::bigint > 0",
         "INSERT INTO profile_roles (profile_id, account_id, role) VALUES ($1, $2, 'moderator')",
+        "INSERT INTO contact_messages (id, account_id, name, email, subject, body)
+         SELECT $1, $2, 'Zoe', 'zoe@example.net', 'My clinic', 'I sail at dawn'",
         "INSERT INTO account_studio_roles (account_id, role)
          SELECT $2, min(key) FROM studio_roles WHERE key <> 'owner' AND $1::bigint > 0",
     ] {

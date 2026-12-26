@@ -184,9 +184,9 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
     .await
     .unwrap();
 
-    // Each answer of the web app's: a page, the same page again from the
-    // tag the client holds, a hashed file, a file at the top and an asset
-    // the build doesn't have.
+    // Each answer of the web app's: the shell, the same shell for another
+    // page from the tag the client holds, a hashed file, a file at the top
+    // and an asset the build doesn't have.
     let page = |uri: &str, tag: Option<&str>| {
         let mut request = Request::get(uri);
         if let Some(tag) = tag {
@@ -196,11 +196,11 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
             .clone()
             .oneshot(request.body(Body::empty()).unwrap())
     };
-    let shell = page("/posts/1", None).await.unwrap();
+    let shell = page("/notifications", None).await.unwrap();
     assert_eq!(shell.status(), StatusCode::OK);
     let tag = shell.headers()["etag"].to_str().unwrap().to_owned();
     for (uri, tag, status) in [
-        ("/posts/2", Some(tag.as_str()), StatusCode::NOT_MODIFIED),
+        ("/sign-in", Some(tag.as_str()), StatusCode::NOT_MODIFIED),
         ("/assets/index-Ab12Cd34.js", None, StatusCode::OK),
         ("/sw.js", None, StatusCode::OK),
         ("/assets/gone-00000000.js", None, StatusCode::NOT_FOUND),
@@ -402,7 +402,7 @@ async fn metrics_are_the_listed_ones_and_the_gauges_say_what_is_waiting(pool: Pg
     // The open socket holds no place among the requests in flight: its
     // handshake was one, and is over.
     assert_eq!(scrape.value("una_http_in_flight", &[]), 0.0);
-    for reason in ["process", "client"] {
+    for reason in ["process", "client", "connection"] {
         assert_eq!(
             scrape.value("una_http_shed_total", &[("reason", reason)]),
             0.0

@@ -15,6 +15,157 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `ResolvedBlock.from_path`: whether a segment of the page's path is
+  among the block's parameters, so that it is about what the address names. A
+  person's, a group's or an item's own block that says so is what the page is
+  about, and its `404` is the page's; one an admin set to a certain group
+  beside it says nothing about the page.
+- Fixed: a workflow whose job is out of attempts is `failed`, with the job's
+  error in `error` and a `finished_at`, and another may start under its key.
+  It stayed `running` for good. `retryJob` and `retryDeadJobs` on that job
+  set the workflow going again from the step it had come to. While another
+  workflow is active under its key, `retryJob` is `409 job_unique_key_taken`
+  and `retryDeadJobs` counts the job in `skipped_conflict`.
+  One that failed as its wait ran out keeps `wait_kind`, `wait_step` and
+  `wake_at`, which say where it goes on; `listWorkflows` with `wait_kind`
+  has only those that still wait.
+- Changed: `forgetJob` on the queued job a workflow would go on with cancels
+  the workflow, where it left it `running` or `waiting` with nothing to go
+  on with.
+- Fixed: `retryJob` on the queued job that wakes a waiting workflow keeps
+  the job's time. The job ran at once, found nothing to do and was gone, and
+  the workflow never woke.
+- Changed: the server closes a connection that asks nothing: 30 seconds after
+  it opens without the headers of a request, and 130 seconds after an answer
+  without those of the next. A process that has 8,192 open closes one more
+  unanswered. A request being answered, an upload, a download and an open
+  WebSocket aren't concerned, and a site can set each of the three
+  (`una.example.toml`, `[http]`). A client that keeps connections opens
+  another when one was closed, as most libraries do.
+- Changed: `inviteToGroup` has a limit, 100 new invitations an hour
+  (`groups.invite`, which an admin can change for a role): past it `429
+  rate_limited`, or `403 quota_used_up` where the limit is for good. Inviting
+  someone invited already, or letting in someone who asked, costs no use of
+  it. A role without `groups.invite` is refused by `inviteToGroup` and
+  `createInviteLink`, and `Group.viewer.can_invite` says so.
+- Changed: `createGroup` and `updateGroup` refuse a handle the site reserves
+  (`admin`, `support`, ...) as `createProfile` does: `422 invalid_input` on
+  `handle` with `reserved`. A group that has one keeps it.
+- Fixed: a quota counts what was made. `createGroup`, `createProfile`,
+  `createTypeItem`, `createPhotos`, `createVideo`, `createFiles`,
+  `addToAlbum`, `report` and `reportSubject` refused for any reason
+  (`handle_taken`, `invalid_input`, `already_reported`) cost no use of it,
+  and a batch of uploads with more items than are left costs none, where it
+  used up the rest. An answer that the quota is spent now comes after those.
+- Fixed: `resolveReport` at the moment another moderator resolves another
+  report of the same subject, or its author is erased, is `404`, as after
+  it; it could be `500`.
+- Fixed: `listOpenReports` no longer has reports of comments that went with their
+  item, or with the comment they answered, when that was deleted for good.
+- Fixed: an edit (`updatePost`, `updateEvent`, `updateDiscussion`,
+  `updateFeedPost`, `updatePhoto`, `updateVideo`, `updateFileItem`,
+  `updateTypeItem`, `editComment`) at the moment its item is deleted, hidden
+  or published answers as after it. One of an item deleted is `404`; it could
+  be `200`, and one naming a `status` brought the post or the event back. One
+  that didn't see the item hidden leaves it hidden, and a post published as
+  its time came can't go back to a draft (`409` `already_published`). What an
+  edit doesn't name of the audience and `comments_enabled` stays as it is by
+  then, not as the edit read it.
+- Fixed: `updateDiscussion` and `updatePost` that name no category, or the one
+  the item was in, at the moment it is moved to another leave it where it was
+  moved; they moved it back, a discussion without the limit of the category it
+  was taken out of. One whose category is deleted meanwhile is no longer `500`.
+- Fixed: `deleteDiscussionCategory` with `move_to` at the moment one of its
+  discussions is edited or deleted waits for it; either could be `500`.
+- Fixed: `updateGroup` that makes a group closed or secret,
+  `updateDiscussionCategory`, `deleteDiscussionCategory`, `updateAlbum`,
+  `deleteAlbum`, `resolveReport` and `deleteRole`, at the moment something
+  else changes many of the same items, wait for it; either could be `500`.
+- Fixed: `deleteComment`, and `resolveReport` and `decidePendingContent` for a
+  comment, at the moment another comment in its thread is deleted, its item or
+  group is for good, its group is made closed or secret, or somebody who
+  reacted to the thread is erased, wait for it and answer as after it; any
+  could be `500`.
+- Fixed: `editComment` at the moment the comment's group is made closed or
+  secret waits for it, on a site with a CDN; either could be `500`.
+- Fixed: `react`, `vote` and `favorite` on a comment that goes for good at
+  that moment, with the last answer to a deleted one, are `404`, and
+  `resolveDiscussion` with one as its answer is `422` `unknown_answer`, as
+  after it; they could be `500`.
+- Fixed: `updateDiscussion` that takes a discussion out of its category at the
+  moment that is limited to some roles leaves it without a limit. It
+  kept the category's, and stayed hidden from everybody else.
+- Fixed: `inviteToGroup` at the moment somebody else invites or bans the same
+  person, `joinGroup` twice at once, and two members who act on each other
+  (`inviteToGroup`, `removeMember`, `banMember`, `setMemberRole`) answer one
+  after the other; any could be `500`.
+- Fixed: `createPost` and `updatePost` with a category deleted at that moment
+  are `422` `unknown_category`, as after it; they could be `500`.
+- Fixed: `updateAlbum` at the moment the album is deleted or taken down
+  waits for it, and is `404` for one deleted; either could be `500`.
+- Fixed: `deletePhoto`, `updatePhoto`, `deleteVideo`, `updateVideo`,
+  `resolveReport` and `decidePendingContent` for one photo or video of an
+  album, at the moment the whole album is deleted, approved or taken down,
+  wait for it and answer as after it; either could be `500`.
+- Fixed: `decidePendingContent` for an item another moderator decides about at
+  the same moment is `409` `not_pending`, as after it. Two decisions at once
+  both went through.
+- Fixed: the document no longer gives `withdrawEventRsvp` a `404`, which it
+  never answered, and `setBrandingImage` says that an image something else
+  still shows doesn't expire.
+- Added: `Order.failure` tells the buyer why an order `failed`
+  (`checkout_not_opened`, `payment_failed`, `mismatch`, `paid_mismatch`), or
+  why a `paid` one gave nothing (`undelivered`, `duplicate_subscription`);
+  `null` for any other. It was only in `AdminOrder`. A member's export has it
+  with their orders.
+- New: the contact form. `sendContactMessage` (`POST /contact`), for guests
+  too, takes a `name` (1 to 150 characters), an `email`, a `subject` (5 to
+  250) and a `body` (10 to 5000) of plain text, and answers `202` with no
+  body; the site is mailed, nobody else is. `422 invalid_input` names every
+  wrong field (`invalid_length`, `invalid_characters`, `invalid_email`),
+  `403 contact_closed` (a new code) says that the site has nobody to send
+  it to, and `429 rate_limited` comes after five in an hour from one
+  address or a hundred to the site. Its form is `contact.send`, on the new
+  page `/contact`, which the footer and the visitors' menu lead to
+  (`menu.contact`); the permission is `contact.send`, and the settings group
+  `contact` has `email` and `reply_to`. A member's export gains
+  `contact.json`. A guest's message sent again with the same
+  `Idempotency-Key` is taken once and counted once.
+- Changed: limits counted by address (`429 rate_limited` when signing in,
+  registering, asking for an invitation and so on) count an IPv6 /64 as one
+  address, as `http.max_in_flight_per_client` does. Before, one subscriber
+  could take another address of theirs for another allowance.
+- Changed: `deleteComment`, and a report resolved with `delete`, keep a
+  comment that has replies as a placeholder (`Comment.deleted`, with no
+  `body` and no `author`), as erasing its author does; before, its replies
+  could no longer be read and were still counted. It counts as the comments
+  shown do and goes with its last reply. A placeholder's `viewer.can_delete`
+  is `false`, and deleting it again is `404`. It can't be reported (`404`),
+  isn't a reply for a discussion's participants, unread count or answer, and
+  a report on it shows it as `gone`.
+- Fixed: `updatePost` with `publish_at` and no `status` gives a scheduled
+  post its new time, checked as `createPost` checks it; it was ignored.
+- Fixed: `updatePost` and `updateEvent` with a new `body_html` and no
+  `summary` keep a summary the author wrote. One that was only the start of
+  the old text is still made anew from the new one, as an empty `summary`
+  is.
+- Fixed: a `cover_media_id` that replaces a cover, or `null`, takes the old
+  cover off the post or event; it stayed in `media`. One that `media_ids`
+  of the same request names stays as an attachment.
+- Changed: the cover of a post or an event is an image: `422 invalid_input`
+  on `cover_media_id` with `not_an_image` for any other upload.
+- Changed: an event's `timezone` is one of the tz database, under any of its
+  names (`invalid_timezone` otherwise), and is answered as the database
+  spells it. An event that has another from before keeps it until it is
+  changed.
+- Changed: a publish time that is missing or past is refused with the
+  field's code `not_in_future`, where it was `invalid_schedule`, and an
+  event's `online_url` that isn't `https://` with `https_required`, where it
+  was `invalid_url`: those two are the agents' and say something else.
+- Changed: `updatePhoto`, `updateVideo` and `updateFileItem` refuse an empty
+  `title` (`invalid_length`), where they kept the old one and said nothing.
+- Changed: `inviteToGroup` answers `409 already_member` (a new code) for
+  someone who is in the group, where it was `204` and did nothing.
 - New: tabs added to a profile's page. `createProfileTab`,
   `updateProfileTab`, `deleteProfileTab` and `orderProfileTabs`
   (`/profiles/{id}/tabs`) keep up to 10 tabs (`409 profile_tabs_full`) on a

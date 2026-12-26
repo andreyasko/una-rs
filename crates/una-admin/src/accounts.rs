@@ -687,6 +687,7 @@ async fn tell_granted(
     let mut tx = state.db().rw().begin().await?;
     let row = sqlx::query!(
         r#"SELECT a.email::text AS "email!", a.locale, x.title,
+                  a.status = 'active' AND a.email_verified_at IS NOT NULL AS "reachable!",
                   (SELECT display_name FROM profiles WHERE id = $3 AND account_id = a.id) AS "profile?"
            FROM accounts a, roles x WHERE a.id = $1 AND x.key = $2"#,
         account.get(),
@@ -720,6 +721,7 @@ async fn tell_granted(
         locale: row.locale,
         template: template.into(),
         args,
+        account: row.reachable.then_some(account),
         ..Default::default()
     }
     .queue(&mut tx, state.ids())

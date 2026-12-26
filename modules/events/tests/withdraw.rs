@@ -145,6 +145,11 @@ async fn withdrawing_tells_nothing_about_an_event(pool: PgPool) {
     }
     assert_eq!(answers[0], answers[1]);
     assert_eq!(answers[0].0, StatusCode::NO_CONTENT);
+    // Nor does the API's document say there is a 404.
+    let document = app.get("/api/v1/openapi.json", &Auth::None).await;
+    let answers = &document.assert_ok()["paths"]["/events/{id}/rsvp"]["delete"]["responses"];
+    assert!(answers["204"].is_object(), "{answers}");
+    assert!(answers["404"].is_null(), "{answers}");
     // Someone else's answer stays, and no one is told anything.
     let seen = app.get(&hidden, &ana.auth).await;
     assert_eq!(seen.body["going_count"], 1, "{}", seen.body);

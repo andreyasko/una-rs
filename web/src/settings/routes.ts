@@ -22,7 +22,7 @@ export type Section = {
     label: string;
     /** The palette's words for it besides its name (`web.settings.section.<id>.keywords`, comma-separated). */
     keywords: string;
-    /** Its icon in the list, a name frame/nav's icons know. */
+    /** Its icon in the list, a name frame/icon.tsx knows. */
     icon: string;
 };
 

@@ -78,6 +78,14 @@ mod tests {
             key.check(&token),
             Some((Id::from_raw(42), EmailClass::Notification))
         );
+        // The web app tells a link cut short by this shape
+        // (`web/src/blocks/form.tsx`, `mailed`).
+        assert_eq!(token.len(), 34);
+        assert!(
+            token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        );
         let news = key.token(Id::from_raw(42), EmailClass::News);
         assert_ne!(news, token);
         assert_eq!(key.check(&news), Some((Id::from_raw(42), EmailClass::News)));

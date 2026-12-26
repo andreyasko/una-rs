@@ -3,7 +3,8 @@
  * gate"). With another client (`[web] neo_url`) the member goes there, at
  * the same path, query and fragment; the server sends a first load there
  * itself, so this is for addresses reached inside the app. Without one the
- * page says it isn't here yet.
+ * page says it isn't here yet; the member's page (page.tsx) says so once it
+ * knows that the site has a page there.
  *
  * Only the operator's address and this page's own path make the address
  * (app/gate.ts): nothing a link carries can name another site.
@@ -24,8 +25,11 @@ export function Elsewhere(props: { neoUrl: string }): JSX.Element {
         if (address) window.location.replace(address);
     });
     return (
-        <Show when={to()} fallback={<NotFound mark="…" ui="not-here-yet" title={t('web.not_here.title')} text={t('web.not_here.text')} />}>
+        <Show when={to()} fallback={<NotHereYet />}>
             <Wait class="page narrow" ui="member-elsewhere" />
         </Show>
     );
 }
+
+/** The site has a page here, which this app doesn't draw yet. */
+export const NotHereYet = (): JSX.Element => <NotFound mark="…" ui="not-here-yet" title={t('web.not_here.title')} text={t('web.not_here.text')} />;

@@ -1,5 +1,87 @@
 # Load results
 
+## 2026-12-26: notifications to many
+
+The same machine and database server as below (load average 9 to 10), a
+release build of a test on a database of its own. 5,000 recipients, one in
+ten with a role of its own, are told of one members' item, 500 a call, one
+call after another as one job would make them; three runs, each about
+another item. The statements are what `pg_stat_statements` counted.
+
+| Channels | Statements for each recipient, before → after | Time for all, before → after |
+|---|---:|---:|
+| In the app | 13.0 → 0.24 | 12.2 to 12.9 → 0.9 to 1.5 s |
+| And by email | 15.0 → 2.24 | 13.6 to 15.2 → 1.9 to 3.5 s |
+| And pushed | 17.0 → 2.28 | 14.7 to 15.1 → 2.1 to 2.3 s |
+
+- Fifty are read for and written together: twelve statements, and one more
+  for their pushes' jobs with its notice to the workers. `una-notify`'s
+  `redelivery.rs` holds that three cost what one does.
+- An email is still held for each by itself, two statements.
+- With only the reads together, a recipient took 8 statements in the app, 10
+  with an email and 12 with a push.
+- A discussion's subscribers are told by a job for each 500, which run side
+  by side; the times here are of one after another.
+- `bin/una/tests/fan_out.rs` tells 50 recipients of 13 kinds of items: whom,
+  on which channels, and the rows, jobs and realtime messages left were the
+  same before and after.
+
+## 2026-12-26: claiming jobs from a long queue
+
+The same machine and database server as below. 100,000 light jobs of twenty
+kinds are due; each claim is the worker's statement, prepared, run and rolled
+back, 15 times or more for each row; the pages are what all but a session's
+first read.
+
+| Claim | Queue | Pages before → after | Time before → after |
+|---|---|---:|---:|
+| Heavy lane, 2 jobs | Light jobs only | 1,831 → 15 | 7 to 16 → 0.1 to 0.2 ms |
+| | One of the kinds paused | 1,832 → 12 | 7 to 25 → 0.1 to 0.2 ms |
+| | 5,000 heavy jobs due first | 1,918 → 38 | 9 to 20 → 0.1 to 0.3 ms |
+| Light lane, 14 jobs | Light jobs only | 2,000 → 171 | 35 to 75 → 0.2 to 0.5 ms |
+| | One of the kinds paused | 2,003 → 173 | 35 to 43 → 0.1 to 0.3 ms |
+| | 5,000 heavy jobs due first | 2,065 → 258 | 36 to 51 → 0.7 to 1.0 ms |
+
+- The light lane was the slower one: the table of paused kinds, empty and so
+  never analyzed, had the planner expect no job to be left, and it read and
+  sorted the whole queue for each claim. Taking those 100,000 is some
+  7,000 such claims.
+- What a light claim still reads is every job it passes over, heavy or of a
+  paused kind, that is due before those it takes: with 5,000 of them, 87 pages
+  more. A kind paused for long with a large backlog slows the lane by as much
+  as it holds, as it did before.
+- The heavy lane has an index of its own (`jobs_ready_kind`). It costs what is
+  queued: 100,000 jobs inserted in one statement take 335 to 444 ms where they
+  took 154 to 265, about 2 µs a job, and with 400,000 queued the table's
+  indexes hold 54 MB where they held 21.
+- Until a queue that was empty when Postgres last analyzed it is analyzed
+  again (a minute, by its defaults), a heavy claim may still read all that is
+  due: 28 to 32 ms here.
+
+## 2026-12-26: old view marks, found by the day
+
+M1 Max, Postgres 18 in Docker through Kiri, on databases of their own, while
+other builds ran (load average 20 to 30): the pages read are the firm
+numbers, the times are ranges over three runs. The clean-up's statement was
+called from a procedure, 5,000 rows a batch, before and after the key of
+`view_marks` began with the day.
+
+| `view_marks` | | Before | After |
+|---|---|---:|---:|
+| 3M rows, 1M of them old | All 201 batches | 1.4 to 2.0 s | 1.9 to 2.6 s |
+| | Slowest batch | 95 to 124 ms | 36 to 53 ms |
+| 5M rows, 20,000 of them old | All 5 batches | 410 to 482 ms | 17 to 19 ms |
+| | The last, which finds nothing | 200 to 264 ms | 0.5 to 0.6 ms |
+| | Pages that last one reads | 38,186 | 243 |
+| 200,000 more marks inserted | | 228 to 257 ms | 258 to 267 ms |
+| Indexes, after filling the 5M | | 248 MB | 385 MB |
+
+- Before, a batch cost what the table holds, and the last one always read all
+  of it; now it costs what it drops. Where a third of the table is old the
+  whole run is no faster.
+- The table keeps one index, so a counted view writes no more of them. It is
+  larger as filled here, because the rows came in the old key's order.
+
 ## 2026-12-24: statements saved in jobs and sessions
 
 Counted by tests on an M1 Max against the compose Postgres, which hold the

@@ -187,7 +187,8 @@ pub(crate) fn placement(
 /// state, and what a full run removes because UNA no longer has it is
 /// forgotten as it is removed, so such a row was deleted here, by its
 /// member or a moderator. It stays deleted: an import that wrote UNA's
-/// state over it would bring back what someone took down.
+/// state over it would bring back what someone took down. So does a comment
+/// kept as a placeholder for its replies.
 pub(crate) async fn deleted_here(
     import: &Import<'_>,
     entity: Entity,
@@ -201,7 +202,8 @@ pub(crate) async fn deleted_here(
         return Ok(HashSet::new());
     }
     Ok(sqlx::query_scalar!(
-        r#"SELECT id AS "id: Id" FROM content WHERE id = ANY($1) AND state = 'deleted'"#,
+        r#"SELECT c.id AS "id!: Id" FROM content c LEFT JOIN comments cm ON cm.id = c.id
+           WHERE c.id = ANY($1) AND (c.state = 'deleted' OR cm.erased_at IS NOT NULL)"#,
         &ids,
     )
     .fetch_all(import.state.db().rw())
@@ -738,6 +740,8 @@ struct Batch<'a> {
     target: Option<Entity>,
     events: &'a HashMap<i64, marks::Event>,
     deleted: &'a HashSet<Id>,
+    /// Comments brought before that have no row here any more.
+    lost: &'a HashSet<Id>,
     /// What the batch's comments are on, and how UNA's moderators left
     /// each.
     commented: HashSet<i64>,
@@ -782,12 +786,14 @@ async fn comment_batch(
         )
     });
     let deleted = deleted_here(import, entity, known).await?;
+    let lost = lost(import, entity, &rows).await?;
     let mut tx = import.state.db().rw().begin().await?;
     let mut batch = Batch {
         entity,
         target,
         events: &events,
         deleted: &deleted,
+        lost: &lost,
         commented: HashSet::new(),
         states: Vec::new(),
     };
@@ -835,13 +841,14 @@ async fn comment(
     }
     let at = int(row, "cmt_time");
     let id = entity.id(legacy, at);
-    if batch.deleted.contains(&id) {
+    if batch.deleted.contains(&id) || batch.lost.contains(&id) {
         import.report.skip(name, "deleted_in_una_rs");
         return Ok(());
     }
+    // An answer to a comment that has no row here any more stands alone.
     let parent = match int(row, "cmt_parent_id") {
         0 => None,
-        p => import.id(entity, p),
+        p => import.id(entity, p).filter(|p| !batch.lost.contains(p)),
     };
     let depth = if parent.is_some() {
         i16::try_from(int(row, "cmt_level").clamp(1, 8)).unwrap_or(1)
@@ -899,6 +906,35 @@ async fn comment(
     batch.commented.insert(target_id.get());
     import.report.counts(name).imported += 1;
     Ok(())
+}
+
+/// Of the comments brought before that `rows` are or answer, those with no
+/// row here any more: deleted in una-rs, and gone with the last answer to
+/// what they answered or with the item they were on. What a full run
+/// removes is forgotten as it is removed, so it isn't among them.
+async fn lost(
+    import: &Import<'_>,
+    entity: Entity,
+    rows: &[MySqlRow],
+) -> anyhow::Result<HashSet<Id>> {
+    let brought: Vec<i64> = rows
+        .iter()
+        .flat_map(|r| [int(r, "cmt_id"), int(r, "cmt_parent_id")])
+        .filter_map(|legacy| import.id(entity, legacy))
+        .map(Id::get)
+        .collect();
+    if brought.is_empty() {
+        return Ok(HashSet::new());
+    }
+    Ok(sqlx::query_scalar!(
+        r#"SELECT u.id AS "id!: Id" FROM UNNEST($1::bigint[]) AS u (id)
+           WHERE NOT EXISTS (SELECT 1 FROM comments cm WHERE cm.id = u.id)"#,
+        &brought,
+    )
+    .fetch_all(import.state.db().rw())
+    .await?
+    .into_iter()
+    .collect())
 }
 
 /// What a comment is on, if it was brought.

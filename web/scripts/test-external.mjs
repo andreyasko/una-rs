@@ -124,7 +124,7 @@ const kept = { provider: 'google', name: 'Google', flow: 'f1', state: 's1', next
         ['langs', 'en'],
         ['pay.min', '1'],
         ['pay.max', '2.5'],
-        ['bio', 'a <b> & c'],
+        ['bio', 'a <b> & c\nd\n\ne'],
         ['pet', ''],
         ['org', 'hidden by its condition'],
     ])
@@ -147,7 +147,7 @@ const kept = { provider: 'google', name: 'Google', flow: 'f1', state: 's1', next
             same(by.pay, { type: 'range', min: 1, max: 2.5 }),
         by,
     );
-    expect('rich text typed here is sent as text, never as markup', same(by.bio, { type: 'rich_text', value_html: 'a &lt;b&gt; &amp; c' }), by.bio);
+    expect('rich text typed here is sent as its paragraphs and lines, escaped, never as markup', same(by.bio, { type: 'rich_text', value_html: '<p>a &lt;b&gt; &amp; c<br>d</p><p>e</p>' }), by.bio);
     expect('a field left empty, or hidden by its condition, is not sent', !('pet' in by) && !('org' in by), Object.keys(by));
 
     const signing = new FormData();

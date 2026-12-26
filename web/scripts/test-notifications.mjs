@@ -27,6 +27,7 @@ registerHooks({
 const L = await import('../src/notifications/logic.ts');
 const S = await import('../src/social/state.ts');
 const { ICONS } = await import('../src/frame/icons.gen.ts');
+const { MORE_ICONS } = await import('../src/frame/icons-more.gen.ts');
 const { formatMessage } = await import('../src/app/message.ts');
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const openapi = read('../../openapi.json');
@@ -126,7 +127,7 @@ const site = { actor: null };
 expect("the site's own notices of a subscription lead to the reader's payments, and name what it is", PAYMENT_KINDS.every((k) => href(k, site) === '/settings/payments' && sentence(note(1, k, site), 'en').text.includes('Patron') && sentence(note(1, k, site), 'en').cut === null), PAYMENT_KINDS.map((k) => sentence(note(1, k, site), 'en').text));
 const signs = (n) => L.describe(n, all).icon;
 expect('one with no person to show has an icon instead: a payment’s, the app’s bell for a kind it doesn’t know, a person’s for one who is gone', PAYMENT_KINDS.every((k) => signs(note(1, k, site)) === 'credit-card') && signs(note(1, 'polls.closed', site)) === 'bell' && signs(note(1, 'social.comment', site)) === 'user', [...PAYMENT_KINDS, 'polls.closed', 'social.comment'].map((k) => signs(note(1, k, site))));
-expect('and each is in the app’s icon set', ['credit-card', 'bell', 'user'].every((name) => ICONS[name]), Object.keys(ICONS).length);
+expect('and each is in the app’s icon set', ['credit-card', 'bell', 'user'].every((name) => ICONS[name] ?? MORE_ICONS[name]), Object.keys({ ...ICONS, ...MORE_ICONS }).length);
 const ITEM_KINDS = ['discussions.reply', 'social.comment', 'social.reply', 'social.reacted', 'social.mentioned', 'timeline.reposted'];
 expect('one about an item leads to its page as the API names it, with the comment in view', ITEM_KINDS.every((k) => href(k, { item: ITEM }) === '/posts/40#comment-9'), href('social.comment', { item: ITEM }));
 const reply = { ...ITEM, comment_id: '11', comment_parent_id: '9' };

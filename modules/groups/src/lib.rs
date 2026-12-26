@@ -21,6 +21,7 @@ mod model;
 pub mod reports;
 pub mod rows;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
@@ -43,6 +44,8 @@ use crate::model::{PostPolicy as Policy, Visibility as Seen, load_group, members
 
 pub mod permissions {
     pub const CREATE: &str = "groups.create";
+    /// Invite people into a group one may invite into, and make its links.
+    pub const INVITE: &str = "groups.invite";
     /// Staff power over any group: see secret groups, edit, delete.
     pub const MANAGE_ANY: &str = "groups.manage_any";
 }
@@ -156,17 +159,7 @@ impl Job for DeleteGroup {
             tx.commit().await?;
             return Ok(());
         }
-        una_kernel::jobs::in_batches(DELETE_BATCH as u64, DELETE_BUDGET, || async {
-            let done = sqlx::query!(
-                "DELETE FROM content WHERE id IN (SELECT id FROM content WHERE context_id = $1 LIMIT $2)",
-                group,
-                DELETE_BATCH,
-            )
-            .execute(state.db().rw())
-            .await?;
-            Ok(done.rows_affected())
-        })
-        .await?;
+        delete_content(&state, group).await?;
         let mut tx = state.db().rw().begin().await?;
         let left = sqlx::query_scalar!(
             r#"SELECT EXISTS (SELECT 1 FROM content WHERE context_id = $1) AS "left!""#,
@@ -192,6 +185,76 @@ impl Job for DeleteGroup {
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// Deletes what was posted in `group`, as far as the time goes, locking rows
+/// in the order everything else does, which an author's erasure or a change
+/// to one photo may be doing at the same moment.
+async fn delete_content(state: &AppState, group: i64) -> anyhow::Result<()> {
+    let started = std::time::Instant::now();
+    let left = || DELETE_BUDGET.saturating_sub(started.elapsed());
+    // Albums are marked deleted first: a change to a photo writes its album's
+    // document after the photo, and deleting the album does it before.
+    una_kernel::jobs::in_batches(DELETE_BATCH as u64, left(), || async {
+        sqlx::query_scalar!(
+            r#"WITH picked AS MATERIALIZED (
+                   SELECT id FROM content
+                   WHERE context_id = $1 AND kind = 'album' AND state <> 'deleted' LIMIT $2
+               ), held AS MATERIALIZED (
+                   SELECT id FROM content WHERE id IN (SELECT id FROM picked)
+                   ORDER BY id FOR NO KEY UPDATE
+               ), hidden AS (
+                   UPDATE content SET state = 'deleted', updated_at = now()
+                   WHERE id IN (SELECT id FROM held)
+               )
+               SELECT count(*) AS "n!" FROM picked"#,
+            group,
+            DELETE_BATCH,
+        )
+        .fetch_one(state.db().rw())
+        .await
+        .map(|n| n as u64)
+    })
+    .await?;
+    // Comments before the items they are on, which would take all of their
+    // comments in one statement. Newest first, so a reply goes before what it
+    // answers.
+    una_kernel::jobs::in_batches(DELETE_BATCH as u64, left(), || async {
+        let picked = sqlx::query_scalar!(
+            "SELECT c.id FROM content c JOIN comments cm ON cm.id = c.id
+             WHERE c.context_id = $1 AND c.kind = 'comment' ORDER BY c.id DESC LIMIT $2",
+            group,
+            DELETE_BATCH,
+        )
+        .fetch_all(state.db().rw())
+        .await?;
+        una_social::delete_comments(state, &picked).await?;
+        Ok(picked.len() as u64)
+    })
+    .await?;
+    if left().is_zero() {
+        return Ok(());
+    }
+    una_kernel::jobs::in_batches(DELETE_BATCH as u64, left(), || async {
+        sqlx::query_scalar!(
+            r#"WITH picked AS MATERIALIZED (
+                   SELECT id FROM content WHERE context_id = $1 ORDER BY id DESC LIMIT $2
+               ), held AS MATERIALIZED (
+                   SELECT id FROM content WHERE id IN (SELECT id FROM picked)
+                   ORDER BY kind <> 'album', id FOR UPDATE
+               ), gone AS (
+                   DELETE FROM content WHERE id IN (SELECT id FROM held)
+               )
+               SELECT count(*) AS "n!" FROM picked"#,
+            group,
+            DELETE_BATCH,
+        )
+        .fetch_one(state.db().rw())
+        .await
+        .map(|n| n as u64)
+    })
+    .await?;
+    Ok(())
 }
 
 /// A profile that owns groups isn't deleted (`409 owns_groups`): a group
@@ -366,6 +429,17 @@ fn declare_permissions(r: &mut Registrar<'_>) {
         }),
         sensitive: false,
     });
+    // Each tells someone, by email too.
+    r.permission(PermissionSpec {
+        key: permissions::INVITE,
+        description: "Invite people into groups.",
+        granted_to: roles::MEMBERS,
+        quota: Some(Quota {
+            count: 100,
+            period_secs: 3_600,
+        }),
+        sensitive: false,
+    });
     r.permission(PermissionSpec {
         key: permissions::MANAGE_ANY,
         description: "See, edit and delete any group.",
@@ -474,7 +548,7 @@ fn blocks_and_forms(r: &mut Registrar<'_>) {
             None,
             const {
                 &[
-                    FieldHint::new("display_name", Widget::Text),
+                    FieldHint::new("display_name", Widget::Text).required(),
                     FieldHint::new("handle", Widget::Text),
                     FieldHint::new("about", Widget::Textarea),
                     FieldHint::new("visibility", Widget::Select),
@@ -576,19 +650,34 @@ impl ContextProvider for GroupContexts {
         profile: Id,
     ) -> BoxFuture<'a, Result<Vec<Membership>>> {
         Box::pin(async move {
-            Ok(sqlx::query!(
-                r#"SELECT group_id AS "id: Id", role IN ('owner', 'admin', 'moderator') AS "moderates!"
-                   FROM group_members WHERE profile_id = $1 AND status = 'active'"#,
-                profile.get(),
+            let mut of = self.memberships_of(state, &[profile]).await?;
+            Ok(of.remove(&profile).unwrap_or_default())
+        })
+    }
+
+    fn memberships_of<'a>(
+        &'a self,
+        state: &'a AppState,
+        profiles: &'a [Id],
+    ) -> BoxFuture<'a, Result<HashMap<Id, Vec<Membership>>>> {
+        Box::pin(async move {
+            let ids: Vec<i64> = profiles.iter().map(|id| id.get()).collect();
+            let rows = sqlx::query!(
+                r#"SELECT profile_id AS "profile: Id", group_id AS "group: Id",
+                          role IN ('owner', 'admin', 'moderator') AS "moderates!"
+                   FROM group_members WHERE profile_id = ANY($1) AND status = 'active'"#,
+                &ids,
             )
             .fetch_all(state.db().rw())
-            .await?
-            .into_iter()
-            .map(|m| Membership {
-                context: m.id,
-                moderates: m.moderates,
-            })
-            .collect())
+            .await?;
+            let mut of: HashMap<Id, Vec<Membership>> = HashMap::new();
+            for m in rows {
+                of.entry(m.profile).or_default().push(Membership {
+                    context: m.group,
+                    moderates: m.moderates,
+                });
+            }
+            Ok(of)
         })
     }
 

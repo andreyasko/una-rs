@@ -1,8 +1,7 @@
 # The member app: settings (stage 4k and 4l)
 
 A plan, 24 November 2026, for settings in the Solid app's member app, the
-last group of screens in stage 4 ([review.md](private/review.md), "Web client
-track", "Stage 4: the member app" and "A design pass in every stage").
+last group of screens in stage 4 of the web client track.
 The user approved its recommendations on 24 November 2026. The server's
 slices S1 ("S1 as built") and S2 (gaps 8, 9, 10 and 12, "The build") are
 built, and so is 4k, the frame with Account and Sign-in and security and
@@ -56,7 +55,7 @@ below says what changed):
 | The account's profiles | `getMe.profiles`, `setActiveProfile`, `createProfile` (form `identity.new_profile`: kind person or organization, name, handle, `visible_to`, `contactable_by`, sign-up fields), `deleteProfile` (S2) | account | `max_profiles_per_account` (5), `identity.profiles.create`. Deleting asks for a recent confirmation; `last_profile`, `owns_groups`, `last_admin`; `delete_content`. |
 | Delete the account | `deleteAccount` (`current_password`, `delete_content`) | account | At once: sessions end, profiles suspended, the address freed, links dropped, fields forgotten; `last_admin`, `last_owner`. In the background the profiles' names, handles and about texts, the agent chats and the rest that was only the account's (docs/access-model.md). With `delete_content` (S2) what the profiles wrote is erased too. |
 | Export my data | none | | Nothing in una-rs or UNA's core. |
-| Apps let in | `authorizeOAuth` | account | A client's token is a `native` session; there is no list of clients let in other than the sessions. No personal access tokens (UNA's Connectors; review.md puts them in Phase 5). |
+| Apps let in | `authorizeOAuth` | account | A client's token is a `native` session; there is no list of clients let in other than the sessions. No personal access tokens (UNA's Connectors). |
 | Staff's elevations | `listElevations`, `openElevation`, `closeElevation` | session | Studio's, not a member's (Not in this plan). |
 
 The layout seeds NEO's settings as UNA has them
@@ -991,8 +990,13 @@ it but where this says otherwise:
   (Organization unless Person is chosen), the name focused, a handle, the
   two audiences, then the site's sign-up fields for that kind
   (`hint.when`). The fields' audiences aren't asked here: each starts at
-  its default, and Privacy changes it. Made, the session acts as it and
-  goes to its page.
+  its default, and Privacy changes it. The other kind's fields stay in the
+  form, unseen and disabled, so a change of kind and back loses nothing. An
+  optional choice drawn as radios starts at Not set. Formatted text is typed
+  as plain text and sent as its paragraphs. Nothing is sent while a field
+  holds what can't be read or a range has one end (`forms/unfinished.ts`,
+  the profile editor's check too). Made, the session acts as it and goes to
+  its page.
 - **Your data** (`data.tsx`): Download your data says it isn't here yet,
   and that the staff can send a copy meanwhile (S3 replaces it). Delete
   your account, in a box of its own: at once, no time to change one's mind,
@@ -1181,6 +1185,8 @@ download goes through a signed link as well as the session.
     `getMyAgentThread` stopped showing an OpenAI-shaped tool answer
     (`role: tool`) as the agent's words; both read one function
     (`turn_text`).
+  - `contact`: what the account wrote to the site through the contact form
+    while signed in, for the 30 days it is kept.
   - `groups`: their memberships, requests, invitations and bans, with role
     and dates; not the groups' other members.
   - `media`: every upload of the account (kind, type, size, the name it was

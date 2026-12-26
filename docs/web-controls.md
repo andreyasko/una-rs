@@ -386,8 +386,8 @@ frame is 16:9, the shape every card gives a cover, and always filled.
    an avatar sets `width`, `height`, `inline-size` or `block-size` (or their
    `min-`/`max-`) to a number rather than a token, or a rule sets
    `--tab-icon` to a number;
-5. a source other than `frame/icon.tsx` imports `icons.gen` to draw icons
-   itself.
+5. a source other than `frame/icon.tsx` and `frame/nav-icon.tsx` imports
+   `icons.gen` or `icons-more.gen` to draw icons itself.
 
 Exceptions are explicit: a JSX control in `ALLOW` in the script, with why (a
 picture that opens a viewer, Studio's permission grid, the navigation's rows,
@@ -404,7 +404,8 @@ Every icon, avatar, row and popup width is a token from `tokens.css`, never
 a number typed where it is used, so one change moves every place and compact
 density follows by itself:
 
-- **Icons** are `Icon` (`frame/icon.tsx`), which has no size of its own: the
+- **Icons** are `Icon` (`frame/icon.tsx`; the navigation alone takes it from
+  `frame/nav-icon.tsx`, with its own icons), which has no size of its own: the
   slot that holds it sizes it. A button sizes its icon by the button's size
   (the table above); a menu row's slot (`.u-menu-row-icon`) and a tab beside
   their words take a regular control's (24 px) at 44 px (40 compact) and
@@ -523,14 +524,12 @@ Aligned `web/` with UNA PHP Artificer (`template/css/tailwind.css`) and NEO
    Settings (`src/settings/account.tsx`). Scoped strictly inside
    `@media (pointer: fine)` in `tokens.css` so coarse touch devices never drop
    below 44 px tap targets:
-   - **Controls:** UNA's compact steps (`24 / 32 / 36 / 44 / 52`, meeting
-     WCAG 2.2 AA 24×24 minimum): the small ones 4 px down, the regular and
-     larger ones 8 px or more, as UNA's `html[data-density="compact"]`.
-   - **Avatars:** `16 / 24 / 32 / 36 / 56 / 80 / 128 / 256`, the row tier
-     locked to the controls.
+   - **Controls and avatars:** the compact columns of the tables in "The set",
+     above: every control 4 px down, the smallest at WCAG 2.2 AA's 24×24
+     minimum, and the avatars of rows locked to them.
    - **Typography & spacing:** text at 15/16 of standard (`13 / 15 / 17 / 22 / 28 / 34 px`, a block's title `19 px`) over a `12 px` readable floor (for
      WCAG legibility and Cyrillic clarity), even compact spacing (`4 / 6 / 10 /
-     12 / 16 / 24 / 36 px`), and tighter chrome (`--bar-height: 48px`,
+     12 / 16 / 24 / 36 px`), and tighter chrome (`--bar-height: 56px`,
      `--card-pad: 12px`, `--radius-card: 16px`, `--radius-popup: 16px`, `--radius-row: 10px`).
 
 Documented visually with interactive specimens and sketch diagrams in the

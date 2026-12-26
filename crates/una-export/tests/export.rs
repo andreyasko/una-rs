@@ -189,6 +189,69 @@ fn walk(dir: &std::path::Path) -> Vec<String> {
     all
 }
 
+/// The mail goes to the address the account has when it's sent, and to no one
+/// once the account is deleted; one not confirmed yet gets it as well.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_mail_goes_to_the_address_the_account_has_then(pool: PgPool) {
+    let app = app(&pool).await;
+    for (name, confirmed, change, told) in [
+        (
+            "ana",
+            true,
+            "UPDATE accounts SET email = 'ana@new.example' WHERE id = $1",
+            Some("ana@new.example"),
+        ),
+        (
+            "bob",
+            true,
+            "UPDATE accounts SET status = 'deleted' WHERE id = $1",
+            None,
+        ),
+        (
+            "cyd",
+            false,
+            "UPDATE accounts SET locale = locale WHERE id = $1",
+            Some("cyd@example.com"),
+        ),
+    ] {
+        let member = app.member(name).await;
+        app.confirm(&member).await;
+        app.post("/api/v1/me/export", &member.auth, json!({}))
+            .await
+            .assert_status(StatusCode::ACCEPTED);
+        let sent = app.state().ext::<una_mail::Mailer>().captured().len();
+        sqlx::query("INSERT INTO paused_job_kinds (kind) VALUES ('mail.send')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE accounts SET email_verified_at = CASE WHEN $2 THEN now() END WHERE id = $1",
+        )
+        .bind(member.account_id.get())
+        .bind(confirmed)
+        .execute(&pool)
+        .await
+        .unwrap();
+        app.kernel.run_pending().await.unwrap();
+        sqlx::query(change)
+            .bind(member.account_id.get())
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM paused_job_kinds")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mails = app.emails().await;
+        let ready: Vec<&str> = mails[sent..]
+            .iter()
+            .filter(|m| m.subject.contains("ready to download"))
+            .map(|m| m.to.as_str())
+            .collect();
+        assert_eq!(ready, Vec::from_iter(told), "{name}");
+    }
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn asking_takes_a_session_and_a_recent_confirmation(pool: PgPool) {
     let app = app(&pool).await;

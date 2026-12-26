@@ -54,7 +54,7 @@ async fn create_note(
 
 ## 4. Admins and Staff
 
-- An admin's change calls `una_admin::require_admin_change`, which needs a recent `POST /me/confirm` (`TestApp::confirm` in tests). A change a site may hand to another role calls `una_admin::require_change` with its permission.
+- An admin's change calls `una_admin::require_admin_change`, which needs a recent `POST /me/confirm` (`TestApp::confirm` in tests). A change a site may hand to another role (a module's categories) calls `una_admin::require_admin_change_any` with `&[una_admin::permissions::CONTENT, PERMISSION]`, so that Studio's content staff and holders of the permission may both make it, and its route names both in `x-una-permission`.
 - Audit it in the same transaction with `una_admin::audit_in`, or `audit_about_in` naming whom the change is about, so the change and its record commit together. A moderator's change to someone else's item uses `una_social::kind::audit_staff_change_in`, and anything else `una_acl::Record::write_in`. The log is append-only at the database.
 
 ## 5. Data Its Owner Didn't Share

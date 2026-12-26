@@ -8,7 +8,7 @@
  * Filters live in the URL query string (`?status=dead&kind=mail.send`)
  * so links from Studio's Overview jump directly to failed jobs.
  */
-import { createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, Problem, type Schemas } from '../app/api';
 import { send } from '../app/send';
@@ -42,6 +42,7 @@ type DetailState = { loading: true } | { detail: JobDetail } | { error: unknown 
 
 type ConfirmTarget =
     | { scope: 'one'; job: Job }
+    | { scope: 'selected'; ids: readonly string[]; workflows: boolean }
     | { scope: 'dead'; kind: string };
 
 function isStatus(value: string): value is JobStatus {
@@ -78,6 +79,37 @@ function formatPayload(raw: string): string {
     }
 }
 
+/** A write for each job picked, and how many went through: one that fails leaves the others done. */
+async function writeEach(ids: readonly string[], write: (id: string) => Promise<unknown>) {
+    let written = 0;
+    const failure = await sendEach(ids, (id) => write(id).then(() => written++));
+    return { written, failure };
+}
+
+/** What the confirm dialog asks: which jobs go. */
+function forgetTitle(target: ConfirmTarget | null): string {
+    if (target?.scope === 'one') return t('web.studio.jobs.forget_one_title');
+    if (target?.scope === 'selected') return t('web.studio.jobs.forget_selected_title');
+    return t('web.studio.jobs.forget_dead_title');
+}
+
+/** Whether a workflow may go on with this job, and is then cancelled when it is forgotten. A dead one's has failed already. */
+const drivesWorkflow = (job: Job): boolean => job.kind === 'kernel.workflow_run' && job.status === 'queued';
+
+function forgetSure(target: ConfirmTarget | null): string | undefined {
+    if (!target) return undefined;
+    if (target.scope === 'one') {
+        const sure = t('web.studio.jobs.forget_one_sure', { id: target.job.id, kind: target.job.kind });
+        return drivesWorkflow(target.job) ? `${sure} ${t('web.studio.jobs.forget_one_workflow')}` : sure;
+    }
+    if (target.scope === 'selected') {
+        const sure = t('web.studio.jobs.forget_selected_sure', { count: target.ids.length });
+        if (!target.workflows) return sure;
+        return `${sure} ${t(target.ids.length === 1 ? 'web.studio.jobs.forget_one_workflow' : 'web.studio.jobs.forget_selected_workflows')}`;
+    }
+    return target.kind ? t('web.studio.jobs.forget_dead_kind_sure', { kind: target.kind }) : t('web.studio.jobs.forget_dead_all_sure');
+}
+
 export function Jobs(): JSX.Element {
     const tabs = [
         { value: 'queue', label: t('web.studio.jobs.summary'), panel: () => <JobQueue /> },
@@ -106,6 +138,8 @@ function JobQueue(): JSX.Element {
     const [open, setOpen] = createSignal<string | null>(null);
     const [details, setDetails] = createSignal<Record<string, DetailState>>({});
     const [confirming, setConfirming] = createSignal<ConfirmTarget | null>(null);
+    // What the dialog says stays while it fades out.
+    const asked = createMemo<ConfirmTarget | null>((was) => confirming() ?? was ?? null);
     const [confirmError, setConfirmError] = createSignal<unknown>(null);
     const [selected, setSelected] = createSignal<Set<string>>(new Set());
 
@@ -236,10 +270,22 @@ function JobQueue(): JSX.Element {
         if (!target || acting()) return;
         setActing(true);
         setConfirmError(null);
+        setActionError(null);
         try {
             if (target.scope === 'one') {
                 await send('DELETE', `/admin/jobs/${encodeURIComponent(target.job.id)}`);
                 notify({ title: t('web.studio.jobs.forget_done'), kind: 'success' });
+            } else if (target.scope === 'selected') {
+                const { written, failure } = await writeEach(target.ids, (id) => send('DELETE', `/admin/jobs/${encodeURIComponent(id)}`));
+                if (failure) {
+                    // None went through: the question stays, with what went wrong. Else it would ask again for jobs that are gone.
+                    if (!written) throw failure.error;
+                    setConfirming(null);
+                    await refreshAll();
+                    setActionError(failure.error);
+                    return;
+                }
+                notify({ title: t('web.studio.jobs.forget_selected_done', { count: written }), kind: 'success' });
             } else {
                 const res = await send<BulkForget>(
                     'POST',
@@ -284,23 +330,26 @@ function JobQueue(): JSX.Element {
         const all = selectable();
         setSelected(selected().size === all.length && all.length > 0 ? new Set<string>() : new Set(all.map((j) => j.id)));
     };
-    /** A write for every job picked. One that fails leaves the others done, so the list is asked for again. */
-    const actOnSelected = (write: (id: string) => Promise<unknown>, done: string) => {
+    const retrySelected = () => {
         const ids = [...selected()];
         if (ids.length === 0) return;
         void runAction(async () => {
-            let written = 0;
-            const failure = await sendEach(ids, (id) => write(id).then(() => written++));
+            const { written, failure } = await writeEach(ids, (id) => send('POST', `/admin/jobs/${encodeURIComponent(id)}/retry`));
             if (failure) {
                 // The confirm dialog closed before any went through: nothing changed, and the rows stay picked.
                 if (written || !(failure.error instanceof Problem && failure.error.dismissed)) await refreshAll();
                 throw failure.error;
             }
-            notify({ title: done, kind: 'success' });
+            notify({ title: t('web.studio.jobs.retry_done'), kind: 'success' });
         });
     };
-    const retrySelected = () => actOnSelected((id) => send('POST', `/admin/jobs/${encodeURIComponent(id)}/retry`), t('web.studio.jobs.retry_done'));
-    const forgetSelected = () => actOnSelected((id) => send('DELETE', `/admin/jobs/${encodeURIComponent(id)}`), t('web.studio.jobs.forget_done'));
+    /** Asks first, about the rows picked now: a list that comes meanwhile clears the picks. */
+    const forgetSelected = () => {
+        const ids = [...selected()];
+        if (ids.length === 0 || acting()) return;
+        setConfirmError(null);
+        setConfirming({ scope: 'selected', ids, workflows: items().some((job) => ids.includes(job.id) && drivesWorkflow(job)) });
+    };
 
     const narrowed = () => !!(filters().status || filters().kind);
 
@@ -608,17 +657,8 @@ function JobQueue(): JSX.Element {
 
             <FormDialog
                 open={confirming() !== null}
-                title={confirming()?.scope === 'one' ? t('web.studio.jobs.forget_one_title') : t('web.studio.jobs.forget_dead_title')}
-                description={(() => {
-                    const target = confirming();
-                    if (!target) return undefined;
-                    if (target.scope === 'one') {
-                        return t('web.studio.jobs.forget_one_sure', { id: target.job.id, kind: target.job.kind });
-                    }
-                    return target.kind
-                        ? t('web.studio.jobs.forget_dead_kind_sure', { kind: target.kind })
-                        : t('web.studio.jobs.forget_dead_all_sure');
-                })()}
+                title={forgetTitle(asked())}
+                description={forgetSure(asked())}
                 submit={t('web.studio.jobs.forget')}
                 busy={acting()}
                 error={confirmError()}

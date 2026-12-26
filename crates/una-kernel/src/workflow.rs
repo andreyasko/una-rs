@@ -8,6 +8,18 @@
 //! the workflow into `status = 'waiting'` and release the worker thread
 //! immediately; delayed wakeups or external signals enqueue the next
 //! `kernel.workflow_run` job cleanly.
+//!
+//! A workflow that is running, or that waits until a time, has a live job to
+//! go on with. Whatever ends that job for good ends the workflow in the same
+//! transaction: it is failed when the job dies, and cancelled when an admin
+//! forgets the job. Retrying the dead job brings the failed workflow back,
+//! with its completed steps, to where it stopped.
+//!
+//! Turns can overlap, as any job's runs can. The first result recorded for a
+//! step stands. A turn that comes to wait for what has already arrived ends
+//! there, and leaves the workflow to the turn that arrival queued. When a
+//! turn ends and there is no other to go on, as that one may be gone by then,
+//! its own job is queued again.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -220,7 +232,6 @@ pub struct WorkflowContext {
     kind: String,
     state: AppState,
     completed: HashMap<String, Value>,
-    timed_out_step: Option<String>,
 }
 
 impl WorkflowContext {
@@ -234,6 +245,10 @@ impl WorkflowContext {
 
     /// Runs `f` once and checkpoints its serialized result under `step_key`.
     /// Subsequent replays return the stored value without calling `f`.
+    ///
+    /// Two runs of a turn can overlap (delivery is at least once), and both
+    /// may run `f`. The result recorded first stands, and the other run is
+    /// given that one instead of its own.
     ///
     /// Anything put in the key at run time goes after a `:`, as in
     /// `notify:123`: traces name the step by what comes before it.
@@ -250,7 +265,10 @@ impl WorkflowContext {
         match span.run(f(self.state.clone())).await {
             Ok(value) => {
                 let json_value = serde_json::to_value(&value)?;
-                self.record_completed(step_key, json_value.clone()).await?;
+                if let Some(kept) = self.record_completed(step_key, &json_value).await? {
+                    self.completed.insert(step_key.to_owned(), kept.clone());
+                    return Ok(serde_json::from_value(kept)?);
+                }
                 self.completed.insert(step_key.to_owned(), json_value);
                 Ok(value)
             }
@@ -263,7 +281,8 @@ impl WorkflowContext {
                      ON CONFLICT (workflow_id, step_key) DO UPDATE SET
                          status = 'failed',
                          error = EXCLUDED.error,
-                         attempts = workflow_steps.attempts + 1",
+                         attempts = workflow_steps.attempts + 1
+                     WHERE workflow_steps.status <> 'completed'",
                     self.id.get(),
                     step_key,
                     message,
@@ -292,7 +311,7 @@ impl WorkflowContext {
         }
         if Utc::now() >= wake_at {
             let value = json!({ "woke_at": wake_at });
-            self.record_completed(step_key, value.clone()).await?;
+            self.record_completed(step_key, &value).await?;
             self.completed.insert(step_key.to_owned(), value);
             return Ok(());
         }
@@ -311,13 +330,6 @@ impl WorkflowContext {
     ) -> WorkflowResult<WaitOutcome<T>> {
         if let Some(cached) = self.completed.get(step_key) {
             return serde_json::from_value(cached.clone()).map_err(WorkflowError::from);
-        }
-        if self.timed_out_step.as_deref() == Some(step_key) {
-            let value = json!({ "outcome": "timed_out" });
-            self.record_completed(step_key, value.clone()).await?;
-            self.completed.insert(step_key.to_owned(), value);
-            self.timed_out_step = None;
-            return Ok(WaitOutcome::TimedOut);
         }
         Err(WorkflowError::Suspend(Box::new(Suspension::Event {
             step_key: step_key.to_owned(),
@@ -338,13 +350,6 @@ impl WorkflowContext {
         if let Some(cached) = self.completed.get(step_key) {
             return serde_json::from_value(cached.clone()).map_err(WorkflowError::from);
         }
-        if self.timed_out_step.as_deref() == Some(step_key) {
-            let value = json!({ "outcome": "timed_out" });
-            self.record_completed(step_key, value.clone()).await?;
-            self.completed.insert(step_key.to_owned(), value);
-            self.timed_out_step = None;
-            return Ok(ApprovalOutcome::TimedOut);
-        }
         Err(WorkflowError::Suspend(Box::new(Suspension::Approval {
             step_key: step_key.to_owned(),
             digest: digest.to_owned(),
@@ -358,8 +363,14 @@ impl WorkflowContext {
         Utc::now() + delta
     }
 
-    async fn record_completed(&self, step_key: &str, output: Value) -> sqlx::Result<()> {
-        sqlx::query!(
+    /// Records what a step came to. Returns the output recorded before, if
+    /// another run of the turn has completed the step, and leaves that one.
+    async fn record_completed(
+        &self,
+        step_key: &str,
+        output: &Value,
+    ) -> sqlx::Result<Option<Value>> {
+        let recorded = sqlx::query!(
             "INSERT INTO workflow_steps (workflow_id, step_key, status, output, attempts, finished_at)
              VALUES ($1, $2, 'completed', $3, 1, now())
              ON CONFLICT (workflow_id, step_key) DO UPDATE SET
@@ -367,14 +378,26 @@ impl WorkflowContext {
                  output = EXCLUDED.output,
                  error = NULL,
                  attempts = workflow_steps.attempts + 1,
-                 finished_at = now()",
+                 finished_at = now()
+             WHERE workflow_steps.status <> 'completed'",
             self.id.get(),
             step_key,
             output,
         )
         .execute(self.state.db().rw())
+        .await?
+        .rows_affected();
+        if recorded > 0 {
+            return Ok(None);
+        }
+        let kept = sqlx::query_scalar!(
+            "SELECT output FROM workflow_steps WHERE workflow_id = $1 AND step_key = $2",
+            self.id.get(),
+            step_key,
+        )
+        .fetch_one(self.state.db().rw())
         .await?;
-        Ok(())
+        Ok(Some(kept.unwrap_or(Value::Null)))
     }
 }
 
@@ -484,7 +507,6 @@ impl Job for WorkflowRunJob {
             kind: turn.kind,
             state: state.clone(),
             completed: turn.completed,
-            timed_out_step: turn.timed_out_step,
         };
         match (entry.handler)(turn.input, &mut ctx).await {
             Ok(output) => finish_completed(&state, self.workflow_id, output).await?,
@@ -506,7 +528,6 @@ struct PreparedTurn {
     kind: String,
     input: Value,
     completed: HashMap<String, Value>,
-    timed_out_step: Option<String>,
 }
 
 async fn prepare_turn(state: &AppState, id: Id) -> anyhow::Result<Option<PreparedTurn>> {
@@ -525,33 +546,34 @@ async fn prepare_turn(state: &AppState, id: Id) -> anyhow::Result<Option<Prepare
     if row.status.is_terminal() {
         return Ok(None);
     }
-    let mut timed_out_step = None;
     if row.status == WorkflowStatus::Waiting {
         let ready = row.wake_due || row.wake_at.is_some_and(|at| Utc::now() >= at);
         if !ready {
             // Still waiting on a future sleep, event, or approval: no-op (keeps redelivery idempotent).
             return Ok(None);
         }
-        if row.wait_kind.as_deref() == Some("sleep") {
-            if let Some(step_key) = &row.wait_step {
-                let output = json!({ "woke_at": row.wake_at });
-                sqlx::query!(
-                    "INSERT INTO workflow_steps (workflow_id, step_key, status, output, attempts, finished_at)
-                     VALUES ($1, $2, 'completed', $3, 1, now())
-                     ON CONFLICT (workflow_id, step_key) DO UPDATE SET
-                         status = 'completed',
-                         output = EXCLUDED.output,
-                         error = NULL,
-                         finished_at = now()",
-                    id.get(),
-                    step_key,
-                    output,
-                )
-                .execute(&mut *tx)
-                .await?;
-            }
-        } else if matches!(row.wait_kind.as_deref(), Some("event" | "approval")) {
-            timed_out_step = row.wait_step.clone();
+        if let Some(step_key) = &row.wait_step {
+            // How the wait ended is recorded with its end: a turn that is
+            // interrupted from here on doesn't wait again.
+            let output = if row.wait_kind.as_deref() == Some("sleep") {
+                json!({ "woke_at": row.wake_at })
+            } else {
+                json!({ "outcome": "timed_out" })
+            };
+            sqlx::query!(
+                "INSERT INTO workflow_steps (workflow_id, step_key, status, output, attempts, finished_at)
+                 VALUES ($1, $2, 'completed', $3, 1, now())
+                 ON CONFLICT (workflow_id, step_key) DO UPDATE SET
+                     status = 'completed',
+                     output = EXCLUDED.output,
+                     error = NULL,
+                     finished_at = now()",
+                id.get(),
+                step_key,
+                output,
+            )
+            .execute(&mut *tx)
+            .await?;
         }
         sqlx::query!(
             "UPDATE workflows
@@ -580,7 +602,6 @@ async fn prepare_turn(state: &AppState, id: Id) -> anyhow::Result<Option<Prepare
         kind: row.kind,
         input: row.input,
         completed,
-        timed_out_step,
     }))
 }
 
@@ -621,17 +642,25 @@ async fn finish_suspended(state: &AppState, id: Id, suspension: Suspension) -> a
             digest, payload, ..
         } => (None, Some(digest.as_str()), Some(payload.clone())),
     };
-    sqlx::query!(
+    let waits = sqlx::query!(
         "INSERT INTO workflow_steps (workflow_id, step_key, status, attempts)
          VALUES ($1, $2, 'waiting', 1)
          ON CONFLICT (workflow_id, step_key) DO UPDATE SET
              status = 'waiting',
-             error = NULL",
+             error = NULL
+         WHERE workflow_steps.status <> 'completed'",
         id.get(),
         step_key,
     )
     .execute(&mut *tx)
-    .await?;
+    .await?
+    .rows_affected();
+    if waits == 0 {
+        // What this turn came to wait for has arrived since it began. The
+        // job its arrival queued goes on from there, or this one if that is
+        // gone.
+        return Ok(());
+    }
     sqlx::query!(
         "UPDATE workflows
          SET status = 'waiting',
@@ -654,6 +683,9 @@ async fn finish_suspended(state: &AppState, id: Id, suspension: Suspension) -> a
     .execute(&mut *tx)
     .await?;
     if let Some(at) = wake_at {
+        // Queues nothing when the job of this very turn has the key: one of
+        // an older server that woke the workflow, was interrupted and has
+        // found it at the same wait. That job is queued again as it ends.
         enqueue_run(
             &mut tx,
             state,

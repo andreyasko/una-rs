@@ -18,6 +18,7 @@ full = [
     "discussions",
     "timeline",
     "invites",
+    "contact",
     "files",
     "albums",
     "events",
@@ -30,6 +31,7 @@ posts = ["dep:una-posts"]
 discussions = ["dep:una-discussions"]
 timeline = ["dep:una-timeline"]
 invites = ["dep:una-invites"]
+contact = ["dep:una-contact"]
 files = ["dep:una-files"]
 albums = ["dep:una-albums", "files"]
 events = ["dep:una-events"]
@@ -59,6 +61,7 @@ una-graph = { workspace = true }
 una-groups = { workspace = true, optional = true }
 una-identity = { workspace = true }
 una-invites = { workspace = true, optional = true }
+una-contact = { workspace = true, optional = true }
 una-kernel = { workspace = true }
 una-layout = { workspace = true }
 una-mail = { workspace = true }
@@ -78,11 +81,22 @@ anyhow = { workspace = true }
 axum = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
+# The listeners: axum::serve has no limits. HTTP/2 without TLS is for proxies
+# that speak it.
+hyper = { version = "1.12.0", features = ["http1", "http2", "server"] }
+hyper-util = { version = "0.1.21", features = ["http1", "http2", "server-auto", "service", "tokio"] }
+metrics = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
+tower = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+futures = { workspace = true }
+reqwest = { workspace = true, features = ["http2"] }
+tokio-tungstenite = "0.30.0"
 
 [lints]
 workspace = true

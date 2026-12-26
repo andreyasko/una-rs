@@ -33,6 +33,7 @@ use utoipa::OpenApi;
         (name = "discussions", description = "Forum threads: categories, replies, pinning, locking, resolving, subscriptions and unread tracking."),
         (name = "timeline", description = "Feed posts, reposts, and the home, public, hot, For You and profile feeds."),
         (name = "invites", description = "Invitations to join, invite-only sign-up and requests for an invitation."),
+        (name = "contact", description = "The contact form: messages to the site."),
         (name = "layout", description = "Server-driven pages and menus, form schemas, and their editing for Studio."),
         (name = "agents", description = "AI agents: providers, tools, runs and chat threads."),
         (name = "albums", description = "Albums of photos, videos and files."),

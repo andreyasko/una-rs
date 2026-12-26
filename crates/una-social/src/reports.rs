@@ -168,8 +168,24 @@ pub trait Reportable: Send + Sync + 'static {
         id: Id,
     ) -> BoxFuture<'a, Result<Option<Found>>>;
 
+    /// Locks the subject's own row, and before it whatever deleting the
+    /// subject locks before that, ahead of an action. The resolution then
+    /// takes the subject's reports, which deleting the subject for good
+    /// takes after it too (`reports_forget`), so the two wait for each other
+    /// in one order, and only then acts: an action may delete the subject
+    /// for good, with its reports. Does nothing for a subject that is gone,
+    /// nor by default, for a type with no actions.
+    fn hold<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _conn: &'a mut PgConnection,
+        _id: Id,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// Does `action`, one of [`Reportable::actions`], to `id`, in the
-    /// resolution's transaction.
+    /// resolution's transaction, after [`Reportable::hold`].
     fn act<'a>(
         &'a self,
         state: &'a AppState,
@@ -368,19 +384,18 @@ async fn file(
         ));
     }
     let note = request.note;
+    let report_id = state.new_id()?;
+    let subject_type = kind.subject_type();
+    let mut tx = state.db().rw().begin().await?;
     state
         .ext::<Acl>()
-        .consume(
-            state.db(),
+        .consume_in(
+            &mut tx,
             viewer.account_id,
             &viewer.roles,
             permissions::REPORT,
         )
         .await?;
-
-    let report_id = state.new_id()?;
-    let subject_type = kind.subject_type();
-    let mut tx = state.db().rw().begin().await?;
     let inserted = sqlx::query!(
         "INSERT INTO reports (id, subject_type, target_id, reporter_id, reason, note)
          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
@@ -653,7 +668,7 @@ async fn resolve(
     let mut tx = state.db().rw().begin().await?;
     let report = sqlx::query!(
         r#"SELECT subject_type, target_id AS "target: Id" FROM reports
-           WHERE id = $1 AND status = 'open' FOR UPDATE"#,
+           WHERE id = $1 AND status = 'open'"#,
         id.get()
     )
     .fetch_optional(&mut *tx)
@@ -661,24 +676,37 @@ async fn resolve(
     .ok_or(Error::not_found("report"))?;
     let target = report.target;
     let kind = reports.get(&report.subject_type);
+    if let (Some(kind), true) = (&kind, request.action != Resolution::Dismiss) {
+        kind.hold(&state, &mut tx, target).await?;
+    }
+    // After the subject, as deleting it for good takes them, and all of them
+    // in one order: another moderator may hold any of them.
+    let open = sqlx::query_scalar!(
+        "SELECT id FROM reports WHERE subject_type = $1 AND target_id = $2 AND status = 'open'
+         ORDER BY id FOR UPDATE",
+        report.subject_type,
+        target.get(),
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    if !open.contains(&id.get()) {
+        // Resolved since it was read, or gone with its subject.
+        return Err(Error::not_found("report").into());
+    }
     let found = match &kind {
         Some(kind) => kind.find(&mut tx, target).await?,
         None => None,
     };
-    let unavailable = || {
-        Error::invalid(
-            "action",
-            "not_available",
-            "This can't be done to what was reported.",
-        )
-    };
     if request.action != Resolution::Dismiss {
-        let (Some(kind), Some(_)) = (&kind, &found) else {
-            return Err(unavailable().into());
-        };
-        if !kind.actions().contains(&request.action) {
-            return Err(unavailable().into());
-        }
+        let kind = kind
+            .filter(|kind| found.is_some() && kind.actions().contains(&request.action))
+            .ok_or_else(|| {
+                Error::invalid(
+                    "action",
+                    "not_available",
+                    "This can't be done to what was reported.",
+                )
+            })?;
         kind.act(&state, &mut tx, target, request.action).await?;
     }
     let status = if request.action == Resolution::Dismiss {
@@ -687,10 +715,9 @@ async fn resolve(
         "actioned"
     };
     sqlx::query!(
-        "UPDATE reports SET status = $3::text::report_status, handled_by = $4, handled_at = now()
-         WHERE subject_type = $1 AND target_id = $2 AND status = 'open'",
-        report.subject_type,
-        target.get(),
+        "UPDATE reports SET status = $2::text::report_status, handled_by = $3, handled_at = now()
+         WHERE id = ANY($1)",
+        &open,
         status,
         viewer.account_id.get(),
     )
@@ -875,6 +902,8 @@ async fn decide(
 ) -> ApiResult<StatusCode> {
     acl.check(&viewer.roles, permissions::MODERATE)?;
     let mut tx = state.db().rw().begin().await?;
+    // Read under its lock: another moderator may be deciding about it too.
+    crate::reportables::hold(&state, &mut tx, id).await?;
     let item = una_content::load(&mut tx, id)
         .await?
         .filter(|item| item.state != ContentState::Deleted)

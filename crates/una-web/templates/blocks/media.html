@@ -7,4 +7,7 @@
 <a href="{{ d.media.download_url }}">{{ d.media.original_name }}</a>
 </p>{% endif %}
 {% endif %}
+{% if not d.media and d.embed_url and (d.embed_url is startingwith("https://") or d.embed_url is startingwith("http://")) %}<p class="file">
+<a href="{{ d.embed_url }}" target="_blank" rel="noopener noreferrer nofollow">{{ d.embed_url }}</a>
+</p>{% endif %}
 {% if d.text_html %}<div class="body prose">{{ d.text_html|safe }}</div>{% endif %}</article>{% endcall %}

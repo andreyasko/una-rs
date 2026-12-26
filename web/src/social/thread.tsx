@@ -29,7 +29,7 @@
  *
  * Bodies are plain text, as the API has them: shown as text, never as HTML.
  */
-import { createEffect, createSignal, For, Show, onCleanup } from 'solid-js';
+import { createEffect, createSignal, flush, For, Show, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Problem } from '../app/api';
 import { t } from '../app/i18n';
@@ -44,7 +44,7 @@ import { When } from '../member/parts';
 import * as api from './api';
 import { ItemBar } from './actions';
 import { tell } from './bus';
-import { appended, commentAt, emptyThread, merged, removed, replaced, sending, sent, shown, unsent, type Thread as Level } from './state';
+import { appended, commentAt, emptyThread, merged, placeholder, removed, replaced, sending, sent, shown, unsent, type Thread as Level } from './state';
 import { fieldWords, refusalWords } from './words';
 import './social.css';
 
@@ -455,8 +455,17 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
                             onEdit={() => setEditing(true)}
                             remove={() => api.deleteComment(c().id)}
                             onRemoved={() => {
-                                props.within.remove(c().id);
-                                props.onRemoved();
+                                // With replies it keeps its place, as una-rs keeps it: no words, nor who wrote them.
+                                if (c().replies > 0) {
+                                    props.within.replace(placeholder(c()));
+                                    // Drawn first: the menu that had focus is gone with it.
+                                    flush();
+                                    if (row) row.tabIndex = -1;
+                                    row?.focus();
+                                } else {
+                                    props.within.remove(c().id);
+                                    props.onRemoved();
+                                }
                             }}
                         >
                             <Show when={viewer().can_comment}>
@@ -478,7 +487,10 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
             </Show>
             <Show when={open()}>
                 <List level={below} target={props.target} nested refreshers={props.refreshers} openers={props.openers} onRemoved={() => {
-                    props.within.replace({ ...c(), replies: Math.max(0, c().replies - 1) });
+                    const left = Math.max(0, c().replies - 1);
+                    // A placeholder goes with its last reply.
+                    if (c().deleted && !left) return props.within.remove(c().id), props.onRemoved();
+                    props.within.replace({ ...c(), replies: left });
                     props.onRemoved();
                 }} />
             </Show>

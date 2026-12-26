@@ -38,8 +38,8 @@ cors_origins = []              # other origins whose pages may call the API with
 request_timeout_ms = 30000     # a request still unanswered by then gets 503 timeout
 # The most requests one process answers at once. One more is refused at once
 # with 503 overloaded and Retry-After, so a server that can't keep up answers
-# quickly instead of slowly. /healthz and /readyz are never refused, and an
-# open WebSocket or a download in progress doesn't count. 0 turns it off.
+# quickly instead of slowly. /healthz and /readyz aren't counted or refused
+# for it, nor is an open WebSocket or a download in progress. 0 turns it off.
 max_in_flight = 512
 # The most of those one client address may hold (an IPv6 /64 is one client),
 # so a single client that opens many requests and never finishes them can't
@@ -48,6 +48,19 @@ max_in_flight = 512
 # this. Many addresses together can still fill max_in_flight: limit
 # connections per address at the proxy as well. 0 turns it off.
 max_in_flight_per_client = 64
+# The most connections one process holds, idle ones too; one more is closed
+# unanswered, a probe's as well. They aren't shared out by address: limit
+# connections per address at the proxy. An open WebSocket isn't one of them (realtime.max_connections).
+# Each takes a file descriptor (ulimit -n). 0 turns it off.
+max_connections = 8192
+# How long a new connection has to send the headers of its first request, or
+# it is closed. 0 turns it off.
+header_timeout_ms = 30000
+# How long a connection is kept after an answer, until the headers of the next
+# request are in. A proxy in front has to give its idle connections up sooner,
+# or it now and then sends a request into one that is just being closed: raise
+# this for a proxy that keeps them longer than two minutes. 0 turns it off.
+idle_timeout_ms = 130000
 body_limit_bytes = 2097152     # JSON bodies; uploads have media.max_upload_mb
 # Days a write's Idempotency-Key and its answer are kept, per account: the
 # same write sent again within them, from any session of the account (one
@@ -91,7 +104,7 @@ trace_sample_ratio = 1.0       # the share of requests traced, 0 to 1, with the 
 concurrency = 16               # jobs one worker process runs at once
 heavy_concurrency = 2          # of those, video and image processing
 poll_interval_ms = 1000        # the fallback; new work normally wakes a worker at once
-lease_secs = 300               # a job whose worker died is retried after this long
+lease_secs = 300               # a job whose worker died, or can't renew its lease, is retried after this long; at least 3
 
 [cache]
 # How long servers answer from memory. Changes reach every server at once
@@ -295,7 +308,7 @@ enabled = true
 # neo_url, or told the page isn't here yet (docs/web-member.md, "The gate").
 # Guests' pages and the app's own (sign-in, Studio) are never gated. A type of
 # profile a module adds lists its page and sections here too.
-member_routes = ["/", "/home", "/feed", "/dashboard", "/updates", "/trends", "/people", "/people/{id}", "/people/{id}/about", "/people/{id}/content", "/people/{id}/followers", "/people/{id}/following", "/people/{id}/friends", "/people/{id}/tabs/{tab}", "/organizations/{id}", "/organizations/{id}/about", "/organizations/{id}/content", "/organizations/{id}/followers", "/organizations/{id}/following", "/organizations/{id}/friends", "/organizations/{id}/tabs/{tab}", "/groups", "/groups/new", "/groups/{id}", "/groups/{id}/about", "/groups/{id}/members", "/groups/{id}/content", "/groups/{id}/tabs/{tab}", "/groups/{id}/edit", "/groups/{id}/join", "/feed-posts/{id}", "/posts", "/posts/new", "/posts/{id}", "/posts/{id}/edit", "/discussions", "/discussions/new", "/discussions/{id}", "/discussions/{id}/edit", "/photos", "/photos/new", "/photos/{id}", "/photos/{id}/edit", "/videos", "/videos/new", "/videos/{id}", "/videos/{id}/edit", "/files", "/files/new", "/files/{id}", "/files/{id}/edit", "/albums", "/albums/new", "/albums/{id}", "/albums/{id}/edit", "/events", "/events/new", "/events/{id}", "/events/{id}/attendees", "/events/{id}/comments", "/events/{id}/edit", "/notifications", "/settings", "/settings/account", "/settings/security", "/settings/profiles", "/settings/profiles/new", "/settings/data", "/settings/privacy", "/settings/notifications", "/settings/blocked", "/settings/payments", "/payments/roles", "/payments/orders/{id}", "/confirm", "/messages", "/messages/new", "/messages/saved", "/messages/search", "/messages/{id}", "/messages/{id}/details", "/search"]
+member_routes = ["/", "/home", "/feed", "/dashboard", "/updates", "/trends", "/people", "/people/{id}", "/people/{id}/about", "/people/{id}/content", "/people/{id}/followers", "/people/{id}/following", "/people/{id}/friends", "/people/{id}/tabs/{tab}", "/organizations/{id}", "/organizations/{id}/about", "/organizations/{id}/content", "/organizations/{id}/followers", "/organizations/{id}/following", "/organizations/{id}/friends", "/organizations/{id}/tabs/{tab}", "/groups", "/groups/new", "/groups/{id}", "/groups/{id}/about", "/groups/{id}/members", "/groups/{id}/content", "/groups/{id}/tabs/{tab}", "/groups/{id}/edit", "/groups/{id}/join", "/feed-posts/{id}", "/posts", "/posts/new", "/posts/{id}", "/posts/{id}/edit", "/discussions", "/discussions/new", "/discussions/{id}", "/discussions/{id}/edit", "/photos", "/photos/new", "/photos/{id}", "/photos/{id}/edit", "/videos", "/videos/new", "/videos/{id}", "/videos/{id}/edit", "/files", "/files/new", "/files/{id}", "/files/{id}/edit", "/albums", "/albums/new", "/albums/{id}", "/albums/{id}/edit", "/events", "/events/new", "/events/{id}", "/events/{id}/attendees", "/events/{id}/comments", "/events/{id}/edit", "/notifications", "/settings", "/settings/account", "/settings/security", "/settings/profiles", "/settings/profiles/new", "/settings/data", "/settings/privacy", "/settings/notifications", "/settings/blocked", "/settings/payments", "/payments/roles", "/payments/orders/{id}", "/invite", "/request-invite", "/contact", "/unsubscribe", "/confirm", "/messages", "/messages/new", "/messages/saved", "/messages/search", "/messages/{id}", "/messages/{id}/details", "/search"]
 # The other web client (NEO web): a member on a page outside member_routes is
 # sent there, at the same path and query. An http(s) address with a path at
 # most; empty, the app says the page isn't here yet.

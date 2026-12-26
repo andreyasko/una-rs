@@ -70,6 +70,14 @@ fn last_admin(result: una_core::Result<()>) -> bool {
     )
 }
 
+/// Takes `admin` away from a profile alone, as Studio does.
+async fn take_from_profile(pool: &PgPool, profile: Id) -> una_core::Result<()> {
+    let mut tx = pool.begin().await?;
+    una_acl::take_role_in(&mut tx, una_acl::Grantee::Profile(profile), "admin").await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 const DAY: Option<Duration> = Some(Duration::from_hours(24));
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -264,13 +272,9 @@ async fn admins_on_profiles_count_for_their_account(pool: PgPool) {
     una_acl::assign_profile_role(&db, first, "admin", DAY, None)
         .await
         .unwrap();
-    una_acl::revoke_profile_role(&db, first, "admin")
-        .await
-        .unwrap();
+    take_from_profile(&pool, first).await.unwrap();
     // The last of them can't.
-    assert!(last_admin(
-        una_acl::revoke_profile_role(&db, second, "admin").await
-    ));
+    assert!(last_admin(take_from_profile(&pool, second).await));
     assert!(last_admin(
         una_acl::assign_profile_role(&db, second, "admin", DAY, None).await
     ));
@@ -278,9 +282,7 @@ async fn admins_on_profiles_count_for_their_account(pool: PgPool) {
     una_acl::assign_role(&db, ada, "admin", None, None)
         .await
         .unwrap();
-    una_acl::revoke_profile_role(&db, second, "admin")
-        .await
-        .unwrap();
+    take_from_profile(&pool, second).await.unwrap();
     assert!(last_admin(una_acl::revoke_role(&db, ada, "admin").await));
     // Bea's profile is a permanent admin too: Ada's may go.
     let bea_person = person(&pool, bea, 21).await;

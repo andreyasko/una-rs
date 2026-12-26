@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH held AS MATERIALIZED (\n             SELECT id FROM content WHERE id = ANY($1) ORDER BY id FOR UPDATE\n         )\n         DELETE FROM content WHERE id IN (SELECT id FROM held)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "58ce01eed0c77f35b19c9690f70b4beeba54b1ae6f668ddc8b87f2c688da0c85"
+}

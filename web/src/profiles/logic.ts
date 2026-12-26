@@ -189,32 +189,6 @@ export function current(hint: EditHint, values: Record<string, unknown> | null |
     return values?.[hint.field] ?? null;
 }
 
-/** Rich text as the text box shows it: the words, with paragraphs as blank lines. */
-export function richToText(html: string): string {
-    return html
-        .replace(/<\/(p|li|h[1-6]|blockquote|pre)>/gi, '\n\n')
-        .replace(/<br\s*\/?>/gi, '\n')
-        .replace(/<[^>]*>/g, '')
-        .replace(/&nbsp;/g, ' ')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&quot;/g, '"')
-        .replace(/&#39;/g, "'")
-        .replace(/&amp;/g, '&')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
-}
-
-const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-/** Plain text as rich text: each paragraph a `<p>`, escaped, so this never sends markup of its own. */
-export const textToRich = (s: string): string =>
-    s
-        .split(/\n{2,}/)
-        .map((p) => p.trim())
-        .filter(Boolean)
-        .map((p) => `<p>${escape(p).replace(/\n/g, '<br>')}</p>`)
-        .join('');
-
 /** The value of one entry from the form, tagged with its type; null when the form holds none. */
 export function entryValue(type: string, name: string, form: Values): Record<string, unknown> | null {
     if (type === 'multi_select' || type === 'checkboxes') {
@@ -234,7 +208,8 @@ export function entryValue(type: string, name: string, form: Values): Record<str
         const at = new Date(v);
         return Number.isNaN(at.getTime()) ? null : { type, value: at.toISOString() };
     }
-    if (type === 'rich_text') return { type, value_html: textToRich(v) };
+    // As the app's editor wrote it (compose/rich.ts): una-rs sanitizes it.
+    if (type === 'rich_text') return { type, value_html: v };
     return { type, value: v };
 }
 
@@ -254,7 +229,7 @@ export function heldValue(type: string, held: unknown): Record<string, unknown> 
         at.setSeconds(0, 0);
         return Number.isNaN(at.getTime()) ? null : { type, value: at.toISOString() };
     }
-    if (type === 'rich_text') return { type, value_html: textToRich(richToText(String(held))) };
+    if (type === 'rich_text') return { type, value_html: String(held).trim() };
     return { type, value: String(held) };
 }
 

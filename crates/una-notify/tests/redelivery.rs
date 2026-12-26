@@ -1,12 +1,16 @@
-//! An event delivered again (its job failed part of the way, or its worker
-//! stopped) passes over the recipients it reached already in one query, and
-//! still reaches the others.
+//! An event delivered to many costs what it costs to deliver to one, and
+//! delivered again (its job failed part of the way, or its worker stopped)
+//! passes over the recipients it reached already in one query, and still
+//! reaches the others.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
+use std::time::Duration;
 
+use axum::http::StatusCode;
 use futures::future::BoxFuture;
+use serde_json::json;
 use sqlx::PgPool;
 use una_content::{Audience, ContentState, Moderation, NewContent};
 use una_core::Id;
@@ -88,6 +92,10 @@ async fn app(pool: &PgPool) -> TestApp {
 
 /// A public item of `author`'s, which each notification is about.
 async fn item(app: &TestApp, author: &Member) -> Id {
+    item_for(app, author, Audience::Public).await
+}
+
+async fn item_for(app: &TestApp, author: &Member, audience: Audience) -> Id {
     let id = app.state().new_id().unwrap();
     let mut conn = app.state().db().rw().acquire().await.unwrap();
     let new = NewContent {
@@ -95,7 +103,7 @@ async fn item(app: &TestApp, author: &Member) -> Id {
         author_id: author.profile_id,
         anonymous: false,
         context_id: None,
-        audience: Audience::Public,
+        audience,
         state: ContentState::Published,
         moderation: Moderation::Approved,
         publish_at: None,
@@ -202,4 +210,270 @@ async fn a_standing_kind_isnt_passed_over(pool: PgPool) {
         assert_eq!(told(&pool, &ana, WAITING).await, Some(1));
         assert_eq!(told(&pool, &ana, MENTIONED).await, Some(1));
     }
+}
+
+/// What the recipients may see is read together, and what they're told is
+/// written together. (An email is still held for each by itself, so they
+/// take none here.)
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_fan_out_costs_the_same_however_many_it_reaches(pool: PgPool) {
+    let app = app(&pool).await;
+    let author = app.member("author").await;
+    let post = item(&app, &author).await;
+    let mut fans = Vec::new();
+    for name in ["ana", "bob", "cyd"] {
+        fans.push(app.member(name).await);
+    }
+    sqlx::query(
+        "INSERT INTO notification_prefs (profile_id, kind, channel, enabled)
+         SELECT id, $1, 'email', false FROM profiles",
+    )
+    .bind(MENTIONED)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut cost = Vec::new();
+    for reached in [1, 3] {
+        let event = app.state().new_id().unwrap();
+        let notes = fans[..reached]
+            .iter()
+            .map(|fan| mention(fan, &author, post))
+            .collect();
+        let (told, statements) = app
+            .statements(|| una_notify::deliver_all(app.state(), event, notes))
+            .await;
+        told.unwrap();
+        cost.push(statements);
+    }
+    let count = |i: usize| -> i64 { cost[i].iter().map(|(_, calls)| calls).sum() };
+    assert_eq!(count(0), count(1), "{cost:#?}");
+    // Both notifications of the first, and one of each of the others.
+    let actors: Vec<i32> =
+        sqlx::query_scalar("SELECT actors FROM notifications ORDER BY recipient_id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(actors, [2, 1, 1]);
+}
+
+/// Of several notes to one recipient the first it may have is the one it
+/// gets, and one that got none has no record that would hold back a later.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn of_several_notes_the_first_that_may_go_goes(pool: PgPool) {
+    let app = app(&pool).await;
+    let (author, other) = (app.member("author").await, app.member("other").await);
+    let hidden = item_for(&app, &author, Audience::Private).await;
+    let (first, second) = (item(&app, &author).await, item(&app, &author).await);
+    let ana = app.member("ana").await;
+    let blocker = app.member("blocker").await;
+    let gone = app.member("gone").await;
+    sqlx::query("INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)")
+        .bind(blocker.profile_id.get())
+        .bind(other.profile_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE profiles SET status = 'deleted' WHERE id = $1")
+        .bind(gone.profile_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let event = app.state().new_id().unwrap();
+    let ring = |to: &Member| Note::new(to.profile_id, WAITING, author.profile_id, "bell".into());
+    let site = |to: &Member| Note::from_site(to.profile_id, MENTIONED, "site".into());
+    let notes = vec![
+        ring(&ana),
+        mention(&ana, &author, hidden),
+        mention(&ana, &author, first),
+        mention(&ana, &author, second),
+        mention(&blocker, &other, first),
+        // Told of nothing else by the same event.
+        mention(&blocker, &author, first),
+        ring(&blocker),
+        site(&gone),
+        site(&gone),
+    ];
+    una_notify::deliver_all(app.state(), event, notes)
+        .await
+        .unwrap();
+    let told: Vec<(i64, String, Option<i64>, i32)> = sqlx::query_as(
+        "SELECT recipient_id, kind, object_id, actors FROM notifications ORDER BY recipient_id, kind",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        told,
+        [
+            (ana.profile_id.get(), WAITING.to_owned(), None, 1),
+            (
+                ana.profile_id.get(),
+                MENTIONED.to_owned(),
+                Some(first.get()),
+                1
+            ),
+            (blocker.profile_id.get(), WAITING.to_owned(), None, 1),
+        ]
+    );
+    let recorded: Vec<i64> = sqlx::query_scalar(
+        "SELECT recipient_id FROM notification_deliveries WHERE event_id = $1 ORDER BY 1",
+    )
+    .bind(event.get())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(recorded, [ana.profile_id.get(), blocker.profile_id.get()]);
+}
+
+/// A block that is being made is waited for, and then heeded.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_block_under_way_is_waited_for(pool: PgPool) {
+    let app = app(&pool).await;
+    let author = app.member("author").await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let post = item(&app, &author).await;
+    let mut blocking = pool.begin().await.unwrap();
+    una_graph::lock_pair(&mut blocking, bob.profile_id, author.profile_id)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)")
+        .bind(bob.profile_id.get())
+        .bind(author.profile_id.get())
+        .execute(&mut *blocking)
+        .await
+        .unwrap();
+    let event = app.state().new_id().unwrap();
+    let notes = vec![mention(&ana, &author, post), mention(&bob, &author, post)];
+    let mut telling = std::pin::pin!(una_notify::deliver_all(app.state(), event, notes));
+    let wait = Duration::from_secs(1);
+    assert!(
+        tokio::time::timeout(wait, &mut telling).await.is_err(),
+        "it didn't wait for the block"
+    );
+    blocking.commit().await.unwrap();
+    telling.await.unwrap();
+    let told: Vec<i64> = sqlx::query_scalar("SELECT recipient_id FROM notifications")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(told, [ana.profile_id.get()]);
+}
+
+/// An account deleted and erased while a fan-out waits for the notification
+/// of somebody else in it isn't left with one nothing would take.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_erasure_waits_for_a_fan_out_that_waits(pool: PgPool) {
+    let app = app(&pool).await;
+    let author = app.member("author").await;
+    let (ana, leaver) = (app.member("ana").await, app.member("leaver").await);
+    app.confirm(&leaver).await;
+    app.kernel.run_pending().await.unwrap();
+    let post = item(&app, &author).await;
+    let tell = |notes| {
+        let event = app.state().new_id().unwrap();
+        una_notify::deliver_all(app.state(), event, notes)
+    };
+    tell(vec![mention(&ana, &author, post)]).await.unwrap();
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM notifications WHERE recipient_id = $1 FOR UPDATE")
+        .bind(ana.profile_id.get())
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let both = vec![
+        mention(&ana, &author, post),
+        mention(&leaver, &author, post),
+    ];
+    let mut telling = std::pin::pin!(tell(both));
+    let wait = Duration::from_secs(1);
+    assert!(
+        tokio::time::timeout(wait, &mut telling).await.is_err(),
+        "it didn't wait for ana's"
+    );
+    let left = app.post("/api/v1/me/delete", &leaver.auth, json!({})).await;
+    assert_eq!(left.status, StatusCode::NO_CONTENT, "{}", left.body);
+    let mut erasing = std::pin::pin!(app.kernel.run_pending());
+    let early = tokio::time::timeout(wait, &mut erasing).await;
+    held.commit().await.unwrap();
+    telling.await.unwrap();
+    if early.is_err() {
+        erasing.await.unwrap();
+    }
+    let told: Vec<i64> = sqlx::query_scalar("SELECT recipient_id FROM notifications")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(told, [ana.profile_id.get()]);
+}
+
+/// Fan-outs to the same people at once, each in an order of its own, while
+/// one of them blocks the actor and another's account is deleted.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn overlapping_fan_outs_dont_stop_each_other(pool: PgPool) {
+    const FANS: i64 = 120;
+    let app = app(&pool).await;
+    let author = app.member("author").await;
+    let (blocker, leaver) = (app.member("blocker").await, app.member("leaver").await);
+    app.confirm(&leaver).await;
+    app.kernel.run_pending().await.unwrap();
+    for sql in [
+        "INSERT INTO accounts (id, email) SELECT i, i || '@example.com' FROM generate_series(1, $1) i",
+        "INSERT INTO profiles (id, account_id, kind, display_name)
+         SELECT i, i, 'person', 'Fan' FROM generate_series(1, $1) i",
+    ] {
+        sqlx::query(sql).bind(FANS).execute(&pool).await.unwrap();
+    }
+    let post = item(&app, &author).await;
+    let tell = |turn: usize| {
+        let mut to: Vec<Id> = (1..=FANS).map(Id::from_raw).collect();
+        to.extend([blocker.profile_id, leaver.profile_id]);
+        if turn % 2 == 1 {
+            to.reverse();
+        }
+        to.rotate_left(turn * 7);
+        let notes = to
+            .into_iter()
+            .map(|to| Note {
+                object_id: Some(post),
+                ..Note::new(
+                    to,
+                    MENTIONED,
+                    author.profile_id,
+                    format!("mentioned:{post}"),
+                )
+            })
+            .collect();
+        let event = app.state().new_id().unwrap();
+        una_notify::deliver_all(app.state(), event, notes)
+    };
+    let block = format!("/api/v1/profiles/{}/block", author.profile_id);
+    let (a, b, c, d, blocked, left) = tokio::join!(
+        tell(0),
+        tell(1),
+        tell(2),
+        tell(3),
+        app.post(&block, &blocker.auth, json!({})),
+        app.post("/api/v1/me/delete", &leaver.auth, json!({})),
+    );
+    for told in [a, b, c, d] {
+        told.unwrap();
+    }
+    assert_eq!(blocked.status, StatusCode::NO_CONTENT, "{}", blocked.body);
+    assert_eq!(left.status, StatusCode::NO_CONTENT, "{}", left.body);
+    app.kernel.run_pending().await.unwrap();
+    let (rows, least, most): (i64, i32, i32) = sqlx::query_as(
+        "SELECT count(*), min(actors), max(actors) FROM notifications WHERE recipient_id <= $1",
+    )
+    .bind(FANS)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((rows, least, most), (FANS, 4, 4));
+    let left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM notifications WHERE recipient_id = $1")
+            .bind(leaver.profile_id.get())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(left, 0);
 }

@@ -73,6 +73,7 @@ import { columnChecks } from './e2e-columns.mjs';
 import { sectionChecks } from './e2e-sections.mjs';
 import { hoverChecks } from './e2e-hover.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
+import { forgetSelectedChecks, oversightListChecks } from './e2e-studio-lists.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
 const API = BASE + '/api/v1';
@@ -842,7 +843,7 @@ if (group('catalog')) {
 }
 
 /** The member pages' forms (scripts/e2e-forms.mjs). They end in the session they started in. */
-const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, sleep, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer });
+const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, sleep, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer, words });
 /** Stage 4h's scenarios (scripts/e2e-messages.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const messageScenarios = (me) => messagesChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed });
 /** Stage 4j's scenarios (scripts/e2e-search.mjs), as whoever the browser's session is (`me`); they stay in it. */
@@ -860,7 +861,7 @@ const columnScenarios = () => columnChecks({ api, admin, confirmed, js, until, g
 /** The sections' one header and width (scripts/e2e-sections.mjs), in the owner's session; they stay in it. */
 const sectionScenarios = () => sectionChecks({ api, admin, js, until, go, check, send, sleep, viewport, words });
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
-const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot, pushPage, drawnAnew, member, other });
+const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot, pushPage, drawnAnew, member, other, admin, confirmed });
 /** Stage 5.1's scenarios (scripts/e2e-sync.mjs): the sync worker's one socket for a browser's tabs, as the member, signed in by them; they end signed out. */
 // Not as the other member: offline's and the outbox's sign-ins are most of the ten one email may have in fifteen minutes.
 const syncScenarios = () => syncChecks({ api, go, js, until, key, check, ui, send, sleep, signInAs, clearSession, me: member, counterpart: other, writer, tag, BASE, CDP_PORT });
@@ -881,7 +882,7 @@ const paymentScenarios = () => paymentChecks({ send, alone, api, as, go, js, unt
 const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, pick, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, BASE, member, pager, editor, people, tag, other, admin, confirmed });
 
 /** Sign-up, the address confirmed, a password reset (scripts/e2e-sign-up.mjs). They start from no session and end with none. */
-const signUpScenarios = () => signUpChecks({ go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, tag, siteName: originalName });
+const signUpScenarios = () => signUpChecks({ go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, admin, confirmed, api, tag, siteName: originalName });
 
 // ---------- Guest ----------
 async function guestScenarios() {
@@ -941,7 +942,7 @@ async function guestScenarios() {
         s,
         "a guest's page ends with the full footer: the footer menu's links, the copyright line and Powered by UNA, at the end of the page or the window's bottom, in the server's HTML too",
         footer &&
-            ['/about', '/terms', '/privacy'].every((h) => drawn.links.includes(h)) &&
+            ['/about', '/terms', '/privacy', '/contact'].every((h) => drawn.links.includes(h)) &&
             drawn.copyright.includes(String(new Date().getFullYear())) &&
             drawn.powered &&
             Math.abs(drawn.end - drawn.bottom) <= 1 &&
@@ -986,6 +987,9 @@ async function guestScenarios() {
     check(s, 'an unknown path shows the not-found page', nf, await js(`document.querySelector('h1')?.textContent`));
     const nfTitle = await js('document.title');
     check(s, 'and names it in the title', nfTitle === `${words['web.not_found.title']} · ${originalName}`, nfTitle);
+    const answered = `fetch(location.href).then((r) => r.status + ' ' + r.headers.get('x-robots-tag'))`;
+    check(s, 'una-rs answers it 404, for no search engine to keep', (await js(answered)) === '404 noindex', await js(answered));
+    check(s, 'with the frame around it, and a way home', await js(`!!document.querySelector('header.bar') && !!${ui('not-found')}.querySelector('a[href="/"]')`), await js(`${ui('not-found')}?.innerHTML`));
 
     // Wrong password: the problem is worded from the catalog by its code.
     await go('/sign-in');
@@ -1240,12 +1244,28 @@ if (group('public')) {
     // Loaded at its address, a page about someone keeps the server's title once taken over: a crawler that
     // runs the script indexes the same one.
     const at = await js('location.pathname');
-    const head = /<title>([^<]*)<\/title>/.exec(await (await fetch(BASE + at)).text())?.[1] ?? '';
-    const served_title = head.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-    await go(at);
-    await until(`!document.querySelector('[data-public]') && document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
-    const titled = await js('document.title');
-    check(s, "a profile's page keeps the server's title after the takeover", served_title !== '' && titled === served_title, { served: served_title, now: titled });
+    const titles = async (path) => {
+        const head = /<title>([^<]*)<\/title>/.exec(await (await fetch(BASE + path)).text())?.[1] ?? '';
+        const served = head.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+        await go(path);
+        await until(`!document.querySelector('[data-public]') && document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
+        return { served, now: await js('document.title') };
+    };
+    const own = await titles(at);
+    check(s, "a profile's page keeps the server's title after the takeover", own.served !== '' && own.now === own.served, own);
+
+    // So does one with a group an admin chose beside the person, first in the page, whether or not the group is there.
+    const club = await api('POST', '/groups', { display_name: 'Beside the person' }, admin.token);
+    await confirmed(admin);
+    for (const [how, id] of [['there', club.id], ['gone', '1']]) {
+        const uri = `/beside-${how}-${tag}/{id}`;
+        const blocks = [{ cell: 'side', kind: 'groups.view', params: { id } }, { cell: 'main', kind: 'identity.profile', params: {} }];
+        const page = await api('POST', '/admin/layout/pages', { uri, layout: 'sidebar_left', title: 'Beside', blocks }, admin.token);
+        const named = await titles(uri.replace('{id}', at.split('/').pop()));
+        check(s, `a person's page is named by the person, by the server and once taken over, with a group beside them that is ${how}`, named.served === own.served && named.now === named.served, named);
+        await api('DELETE', `/admin/layout/pages/${page.id}`, undefined, admin.token);
+    }
+    await api('DELETE', `/groups/${club.id}`, undefined, admin.token);
 
     // UNA's old links, which imported posts keep as they were, lead where una-rs redirects them when clicked
     // in the page, as on a full load: a .php address is left to the browser, and a friendly link the layout
@@ -2774,6 +2794,7 @@ if (group('studio-tools')) {
     await clickOn('[data-ui="studio-app"][href="/studio/jobs"]');
     const jobsReady = await until(`${ui('jobs-overview')} && ${ui('studio-crumb-app')}?.getAttribute('href') === '/studio/jobs'`, 8000);
     check(s, 'Studio Jobs screen loads its queue overview with breadcrumb', jobsReady, { url: await js('location.pathname') });
+    await forgetSelectedChecks({ js, until, clickOn, check, ui, send, alone });
     await clickOn('[role="tab"][data-value="workflows"]');
     const wfReady = await until(`${ui('workflows-overview')} && ${ui('workflows-list')}`, 8000);
     check(s, 'Studio Jobs Workflows tab loads durable workflows overview and list', wfReady, wfReady);
@@ -2837,6 +2858,7 @@ if (group('studio-tools')) {
     await clickOn('[data-ui="switcher-app"][href="/studio/agents"]');
     const oversightReady = await until(`${ui('agents-oversight')} && ${ui('oversight-summary')} && ${ui('emergency-stop')} && (document.querySelector('[data-ui="oversight-approvals-empty"]') || document.querySelector('[data-ui="agent-approval-row"]')) && (document.querySelector('[data-ui="oversight-rules-empty"]') || document.querySelector('[data-ui="agent-rule-row"]'))`, 8000);
     check(s, 'Studio Agents opens on Oversight Workbench with budgets and emergency stop', oversightReady, oversightReady);
+    await oversightListChecks({ js, until, clickOn, pick, check, send, sleep, alone });
     await until(`(() => { const b = document.querySelector('[data-ui="rule-new"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 5000);
     await clickOn('[data-ui="rule-new"]');
     await until(`${ui('rule-create-dialog')}`, 5000);
@@ -2967,7 +2989,7 @@ if (group('navigation')) {
     await until(`document.querySelector('header.bar [data-ui="sections"] a')`, 5000);
     const visitor = await visibleLabels('header.bar [data-ui="sections"] a');
     const guestNav = await navMenu();
-    check(s, "a guest's navigation is the visitors' menu (Home, About) in the top bar, no sidebar, and no phone bar by default", guestNav.rail.name === 'visitor' && visitor.join() === [words['menu.home'], words['menu.about']].join() && !(await js(`!!${ui('rail')}`)) && guestNav.arrangement.phone_bar === false, { visitor, arrangement: guestNav.arrangement });
+    check(s, "a guest's navigation is the visitors' menu (Home, About, Contact) in the top bar, no sidebar, and no phone bar by default", guestNav.rail.name === 'visitor' && visitor.join() === [words['menu.home'], words['menu.about'], words['menu.contact']].join() && !(await js(`!!${ui('rail')}`)) && guestNav.arrangement.phone_bar === false, { visitor, arrangement: guestNav.arrangement });
     await confirmed(admin);
     await api('PUT', '/admin/settings/navigation', { member_home: '/feed', guest_menu: 'main', guest: VERTICAL }, admin.token);
     await go('/');
@@ -3480,7 +3502,7 @@ if (group('new-build')) {
     await viewport(1280, 800);
     await go('/');
     // About, a link both menus have, as the guest below follows it: a member's sidebar, a guest's top bar (by default
-    // guests have the visitors' menu, Home and About).
+    // guests have the visitors' menu: Home, About and Contact).
     const href = '/about';
     const LINK = `:is([data-ui="rail"], header.bar [data-ui="sections"]) a[href="${href}"]`;
     await until(`document.querySelector(${JSON.stringify(LINK)})`, 5000);

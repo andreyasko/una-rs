@@ -68,7 +68,7 @@ export async function frameChecks({ api, admin, confirmed, js, until, go, check,
                 (b.line === null || b.line === flush);
             return ok ? [] : [{ frame: nameOf(f), ...b }];
         });
-    const ready = (n) => until(`document.documentElement.dataset.ready !== undefined && document.querySelectorAll('.block[data-kind="discussions.list"] li').length >= ${n}`, 10000);
+    const ready = (n) => until(`document.documentElement.dataset.ready !== undefined && [...document.querySelectorAll('.block[data-kind="discussions.list"]')].filter((b) => b.querySelector('li')).length >= ${n}`, 10000);
     try {
         const rows = await page(`/discussions/frames-${tag}`, 'single', FRAMES.map((f) => list('main', 'Discussions', f)));
         const others = await page(

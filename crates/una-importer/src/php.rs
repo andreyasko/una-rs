@@ -3,8 +3,6 @@
 //! a tree and never instantiates anything: objects come back as their
 //! class name and properties.
 
-use std::collections::BTreeMap;
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Null,
@@ -59,27 +57,6 @@ impl Value {
             Self::Str(bytes) => std::str::from_utf8(bytes).ok()?.trim().parse().ok(),
             Self::Bool(b) => Some(i64::from(*b)),
             _ => None,
-        }
-    }
-
-    /// Entries of an array as a map with string keys.
-    pub fn to_map(&self) -> BTreeMap<String, Value> {
-        match self {
-            Self::Array(entries)
-            | Self::Object {
-                properties: entries,
-                ..
-            } => entries
-                .iter()
-                .map(|(k, v)| {
-                    let key = match k {
-                        Key::Int(n) => n.to_string(),
-                        Key::Str(s) => s.clone(),
-                    };
-                    (key, v.clone())
-                })
-                .collect(),
-            _ => BTreeMap::new(),
         }
     }
 }

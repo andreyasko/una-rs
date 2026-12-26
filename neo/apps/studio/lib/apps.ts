@@ -65,6 +65,7 @@ const MODULE_PARTS: Record<string, string> = {
     albums: STUDIO.content,
     timeline: STUDIO.extensions,
     invites: STUDIO.extensions,
+    contact: STUDIO.extensions,
 };
 
 /**
@@ -78,6 +79,7 @@ const MODULES: Record<string, ModuleLook> = {
     timeline: { title: 'Timeline', description: 'Feeds, reposts and the hot list.', icon: 'timeline' },
     search: { title: 'Search', description: 'Full-text search of content and profiles.', icon: 'search' },
     invites: { title: 'Invitations', description: 'Invite-only joining and requests for an invitation.', icon: 'module', extras: ['requests'] },
+    contact: { title: 'Contact', description: 'The contact form, and who receives what people write through it.', icon: 'module' },
     photos: { title: 'Photos', description: 'Pictures, one for each upload.', icon: 'module' },
     videos: { title: 'Videos', description: 'Uploaded videos, transcoded to play anywhere, and video links.', icon: 'module' },
     files: { title: 'Files', description: 'Documents and other files to download.', icon: 'module' },

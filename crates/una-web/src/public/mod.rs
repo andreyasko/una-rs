@@ -192,22 +192,32 @@ fn answered(answer: Option<(StatusCode, Value)>) -> Value {
 /// Whether what a page is about isn't there for the viewer: the block of
 /// it answered `404`, for one that never was, one deleted and one that
 /// isn't theirs to see alike. The app draws its not-found page then
-/// (`refused` in `web/src/pages/resolved.tsx`).
+/// (`refused` in `web/src/blocks/refused.ts`, by the same rule).
 fn no_subject(resolved: &Value) -> bool {
     let named = resolved["params"]
         .as_object()
         .is_some_and(|p| !p.is_empty());
-    let mut blocks = resolved["cells"]
+    let blocks: Vec<&Value> = resolved["cells"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|cell| cell["blocks"].as_array())
-        .flatten();
-    let subject = blocks.find(|block| {
-        renderer(block["kind"].as_str().unwrap_or_default())
-            .is_some_and(|renderer| SUBJECTS.contains(&renderer))
-    });
-    named && subject.is_some_and(|block| block["error"]["status"] == 404)
+        .flatten()
+        .collect();
+    let drawn = |block: &Value| renderer(block["kind"].as_str().unwrap_or_default());
+    let about = blocks
+        .iter()
+        .find(|block| drawn(block).is_some_and(|renderer| SUBJECTS.contains(&renderer)));
+    // A page of one block, of a kind nothing here draws (an agent's chat),
+    // is about what that block shows.
+    let alone = match blocks.as_slice() {
+        [block] if drawn(block).is_none() => Some(block),
+        _ => None,
+    };
+    named
+        && about
+            .or(alone)
+            .is_some_and(|block| block["error"]["status"] == 404)
 }
 
 /// `404` with the app's shell, which draws its frame and says so. Nothing

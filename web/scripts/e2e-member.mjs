@@ -115,6 +115,16 @@ export async function memberApp(ctx) {
             const status = await js(`fetch(location.href).then((r) => r.status)`);
             check(G, `and una-rs answers ${path} 404`, status === 404, status);
         }
+        // A page the layout has, about somebody or something that isn't there: a page this app answers, and one it doesn't.
+        const nobodys = ['/people/999', '/people/999/followers', '/people/999/tabs/3', '/organizations/999', '/groups/999', '/groups/999/members'];
+        const said = [];
+        for (const path of nobodys) {
+            await go(path);
+            await until(`document.querySelector('main [data-ui="not-found"], main [data-ui="member-page"], main [data-ui="not-here-yet"]')`);
+            said.push([path, await text('main h1'), (await js(`document.title`)).split(' · ')[0], await js(`fetch(location.href).then((r) => r.status)`)]);
+        }
+        check(G, 'a member at the page of somebody or something that isn’t there is told so, as una-rs answers it: 404', said.every(([, h, title, status]) => h === words['web.not_found.title'] && title === h && status === 404), said);
+
         await go('/');
         await until(`${ui('feed')}`);
         await js(`window.__kept = true`);

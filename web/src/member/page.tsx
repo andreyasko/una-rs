@@ -47,6 +47,7 @@ import { loadDiscussionControls } from '../blocks/discussion_list';
 import { forgetLists } from '../lists/kept';
 import { loadRowMenu } from '../lists/row-menu';
 import { Form, forEveryone } from '../blocks/form';
+import { nobodyThere } from '../blocks/refused';
 import { BLOCKS } from '../blocks/registry';
 import type { BlockProps } from '../blocks/parts';
 import { showsSomething } from '../blocks/shows';
@@ -66,6 +67,7 @@ import { MemberHome } from '../pages/member-home';
 import { Dashboard } from './dashboard';
 import { NotFound } from '../pages/not-found';
 import { Elsewhere } from './elsewhere';
+import { Failure, whyNot } from './failure';
 import { LiveFeed } from './feed';
 import { eventSubject, ItemView, itemTitle } from './item';
 import { fromActivity, fromBlock, ITEM_BLOCKS, itemAt, type Activity, type Shown } from './model';
@@ -185,8 +187,6 @@ const STORE_READ_MS = 100;
 /** How long the store is asked alone before the network is asked too: the first to answer is drawn. */
 const STORE_ALONE_MS = 15;
 const OFFLINE_READ_MS = 4000;
-/** A page asked for with no network that the store doesn't keep: it says it needs a connection. */
-const UNSAVED = Symbol('unsaved');
 
 /** A profile's connections (its counts, the viewer's relation) asked for with its header's chunk, until the header takes them. */
 const primed = new Map<string, Schemas['Connections']>();
@@ -573,9 +573,8 @@ function Answered(props: { me: Me }): JSX.Element {
         rememberPage(shown.path, now.data);
         anew(shown, now.data, turn);
     };
-    /** With no network, a page the store doesn't keep says plainly that it needs one. */
     const refused = (path: string, error: unknown) => {
-        setState({ path, error: offline() && (!(error instanceof Problem) || error.status === 0) ? UNSAVED : error });
+        setState({ path, error: whyNot(error) });
         landed();
     };
     /** Asks for the page at `path` again, where it is the page shown: another profile's, a retry, a write that changed it. */
@@ -775,34 +774,6 @@ function Pending(props: { path: string }): JSX.Element {
     );
 }
 
-function Failure(props: { error: unknown; retry: () => void }): JSX.Element {
-    if (props.error === UNSAVED)
-        return (
-            <NotFound mark="…" ui="page-unsaved" title={t('web.offline.unsaved.title')} text={t('web.offline.unsaved.text')}>
-                <button type="button" class="button primary" onClick={props.retry}>
-                    {t('web.retry')}
-                </button>
-            </NotFound>
-        );
-    const unknown = () => props.error instanceof Problem && (props.error.status === 404 || props.error.code === 'not_resolvable');
-    // Reached in the page, it may be an address the server answers itself (a redirect, a file).
-    if (unknown() && fromServer()) return <Wait class="page narrow" />;
-    return (
-        <Show when={!unknown()} fallback={<NotFound />}>
-            <div class="page narrow" data-ui="member-failed">
-                <p class="form-error" role="alert">
-                    {problemText(props.error)}
-                </p>
-                <div class="actions start">
-                    <button type="button" class="button primary" onClick={props.retry}>
-                        {t('web.retry')}
-                    </button>
-                </div>
-            </div>
-        </Show>
-    );
-}
-
 const blocksOf = (page: ResolvedPage, side: boolean): Block[] =>
     page.cells.filter((c) => /^(side|left|right)/.test(c.name) === side).flatMap((c) => c.blocks as ResolvedBlock[] as Block[]);
 
@@ -873,7 +844,9 @@ function View(props: { page: ResolvedPage; at: () => Where; busy: boolean; lates
     });
     // A page that is a form alone (`/photos/{id}/edit`) is about what the form edits: una-rs refused it, so that isn't there.
     const noForm = !about && !blocksOf(props.page, false).some(showsSomething) && blocksOf(props.page, false).some((b) => b.kind === 'layout.form' && b.error?.status === 404);
-    const missing = () => noForm || (!!about && (!shown() || itemGone(id))) || (!!held && !about && itemGone(held));
+    // Nor is a person, an organization or a group whose block answered `404`: an item is `about`, and says so below.
+    const nobody = !about && nobodyThere(props.page);
+    const missing = () => noForm || nobody || (!!about && (!shown() || itemGone(id))) || (!!held && !about && itemGone(held));
     const currentPage = () => props.latest() ?? props.page;
     const named = () => {
         const p = currentPage();

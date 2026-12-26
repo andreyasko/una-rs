@@ -61,7 +61,7 @@ For a `GET` or `HEAD` outside the API, after the build's files
   that names nothing. When the block answered `404` the shell does too
   ("Addresses with no page"). The app then draws the not-found page when that block
   answered `404`, else what una-rs said (`refused` in
-  `web/src/pages/resolved.tsx`). A page about something with no subject block
+  `web/src/blocks/refused.ts`, which a member's pages go by too). A page about something with no subject block
   is the shell too. Other blocks that failed are left out.
 - A page with nothing to render is the shell.
 
@@ -77,7 +77,8 @@ the guest or as the member, so it costs no request more:
 - The block the page is about answered `404`: an item that never was, one
   deleted, or one that isn't theirs to see, which the API doesn't tell apart
   either. One that answered anything else (a profile closed to the public)
-  is `200`, as the app says what it is.
+  is `200`, as the app says what it is. A page of one block, of a kind
+  una-web draws nothing of (an agent's chat), is about what that block shows.
 
 An address the app draws itself is never one, though the layout has no page
 there (the messenger, settings, a group's invite link): those are the app's

@@ -26,6 +26,7 @@ import { Intro } from '../blocks/intro';
 import { Media } from '../blocks/media';
 import { Post } from '../blocks/post';
 import { Profile } from '../blocks/profile';
+import { refused } from '../blocks/refused';
 import { BLOCKS, SPLASH } from '../blocks/registry';
 import { showsSomething } from '../blocks/shows';
 import { eventAt, mainBlocks as ofSubject, plainSubject, subjectBlock, tabAt } from '../blocks/subject';
@@ -185,19 +186,6 @@ function heading(page: ResolvedPage): string {
         }
     }
     return '';
-}
-
-/** The components of what a page with a `{segment}` is about, as the server's SUBJECTS (render.rs). */
-const SUBJECTS = new Set<unknown>([Post, Discussion, Profile, Group, Activity, Media, Album, Event]);
-
-/**
- * Why a page has nothing to be about: what its first subject block answered, when it wasn't the item. The server sends
- * the shell for such a page (`public_blocks`), and an item a guest may not see answers as one that never was.
- */
-function refused(page: ResolvedPage): Problem | null {
-    if (!Object.keys(page.params).length) return null;
-    const block = page.cells.flatMap((c) => c.blocks).find((b) => SUBJECTS.has(BLOCKS[b.kind]));
-    return block && (block.error || block.data == null) ? new Problem(block.error?.status ?? 404, block.error?.code ?? 'not_found') : null;
 }
 
 /** Components that draw the page's own <h1>, as the server's OWN_HEADING (render.rs). */

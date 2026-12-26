@@ -567,6 +567,8 @@ async fn an_address_with_no_page_answers_404_with_the_shell(pool: PgPool) {
         format!("/posts/{deleted}"),
         // The API answers it as one that never was, and so does its page.
         format!("/posts/{friends}"),
+        // About what una-web draws no block of: its page's one block.
+        "/agents/1".to_owned(),
     ];
     let tag = guest(&app, "/notifications").await;
     let tag = tag.header("etag").unwrap();

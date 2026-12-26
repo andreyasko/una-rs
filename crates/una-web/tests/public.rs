@@ -1906,6 +1906,9 @@ async fn unas_addresses_redirect_to_their_pages(pool: PgPool) {
         ),
         ("/posts-home", "/posts".to_owned()),
         ("/page.php?i=persons-home", "/people".to_owned()),
+        ("/page/contact", "/contact".to_owned()),
+        ("/page.php?i=about", "/about".to_owned()),
+        ("/create-account", "/sign-up".to_owned()),
         ("/index.php", "/".to_owned()),
     ] {
         let answer = guest(&app, old).await;

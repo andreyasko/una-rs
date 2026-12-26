@@ -414,6 +414,7 @@ UNA's addresses answer `301` to the page that took their place
 | `view-persons-profile`, `view-organization-profile`, `view-group-profile` | the page of the profile's type, `/people/…`, `/organizations/…` or `/groups/…`, by `import_ids` `profile_url:bx_persons` (and `bx_organizations`, `bx_groups`): UNA names a profile's page by its row in the module's table, which the importer now keeps beside the profile |
 | `/view-persons-profile/<name>` (and the other two), UNA's friendly link | the profile whose handle it is: the importer brought the link over as the handle |
 | `index.php`, `home`, `posts-home`, `discussions-home`, `photos-home`, `videos-home`, `files-home`, `albums-home`, `events-home`, `groups-home`, `persons-home` | `/`, `/posts`, … `/people` |
+| `page.php?i=<page>` and `/page/<page>` of `about`, `contact`, `terms` and `privacy`; `login`, `create-account` | the page of the same name; `/sign-in`, `/sign-up` |
 
 One lookup a request, kept in memory (`web.redirects`, 10,000 entries) until an
 import or a profile's handle changes (`ext:web.redirects`, from triggers on

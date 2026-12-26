@@ -10793,6 +10793,25 @@ async fn pages_and_menus_of_an_older_una(pool: PgPool) {
     assert!(!report.entities.contains_key("menu_item"), "{report}");
 }
 
+/// A link the site made to UNA's contact form leads to una-rs's own.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_link_to_the_contact_form_leads_to_it_here(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "contact_link", None).await;
+    source
+        .run("UPDATE sys_menu_items SET link = 'page.php?i=contact' WHERE id = 314")
+        .await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let main = menu_items(&app, "main", &Auth::None).await;
+    assert!(
+        main.iter().any(|(_, target)| target["path"] == "/contact"),
+        "{main:?}"
+    );
+}
+
 /// Blocks and items of an older UNA, without columns UNA added since,
 /// come as far as they go: a block without levels is everyone's.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

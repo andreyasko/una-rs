@@ -1894,6 +1894,14 @@ async fn check_budgets(app: &TestApp, pool: &PgPool, warm: bool) {
     budgets_hold(app, &world, BUDGETS, warm).await;
 }
 
+/// The caches at the longest lives a server may give them. A slow run
+/// outlasts the default ones, and what expired between asking for a page
+/// and counting it would be counted as the page's own query.
+fn keep_caches_warm(config: &mut una_kernel::Config) {
+    config.cache.sessions_seconds = 300;
+    config.cache.items_seconds = 3_600;
+}
+
 /// Closes ana's profile to all but her friends.
 async fn close_ana(app: &TestApp, world: &World) {
     ok(
@@ -1963,7 +1971,7 @@ async fn test_apps_write_no_node_claim(pool: PgPool) {
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn list_routes_cost_a_fixed_number_of_queries_with_caches(pool: PgPool) {
-    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let app = TestApp::with_modules(&pool, modules::all(), keep_caches_warm).await;
     check_budgets(&app, &pool, true).await;
 }
 
@@ -1979,7 +1987,7 @@ async fn list_routes_cost_a_fixed_number_of_queries_without_caches(pool: PgPool)
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_closed_profile_costs_its_viewer_one_query_more_with_caches(pool: PgPool) {
-    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let app = TestApp::with_modules(&pool, modules::all(), keep_caches_warm).await;
     check_closed_budgets(&app, &pool, true).await;
 }
 
@@ -2084,7 +2092,7 @@ async fn item_budgets_hold(app: &TestApp, world: &World, budgets: &[ItemBudget],
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn item_routes_cost_their_budget_with_caches(pool: PgPool) {
-    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let app = TestApp::with_modules(&pool, modules::all(), keep_caches_warm).await;
     check_item_budgets(&app, &pool, true).await;
 }
 

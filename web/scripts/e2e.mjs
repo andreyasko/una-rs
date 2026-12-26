@@ -866,7 +866,7 @@ const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText
 // Not as the other member: offline's and the outbox's sign-ins are most of the ten one email may have in fifteen minutes.
 const syncScenarios = () => syncChecks({ api, go, js, until, key, check, ui, send, sleep, signInAs, clearSession, me: member, counterpart: other, writer, tag, BASE, CDP_PORT });
 /** Stage 5.2's scenarios (scripts/e2e-offline.mjs): opening offline from the store, and its wipe. They end signed out. */
-const offlineScenarios = () => offlineChecks({ api, check, send, signInAs, clearSession, words, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
+const offlineScenarios = () => offlineChecks({ api, check, send, signInAs, clearSession, words, admin, confirmed, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
 /** Stage 5.3's scenarios (scripts/e2e-outbox.mjs): writes made offline, kept and sent once. They end signed out. */
 const outboxScenarios = () => outboxChecks({ api, check, send, signInAs, clearSession, words, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
 /** Stage 5.4's scenarios (scripts/e2e-store.mjs): pages drawn from the store, Back with no request, offline with writes in place. They end signed out. */
@@ -2844,15 +2844,21 @@ if (group('studio-tools')) {
     check(s, 'Staging a configuration draft renders its typed before/after diff', revDiff, revDiff);
     // Another admin saves settings of their own meanwhile: the draft being read stays open, its differences read again.
     await js(`document.querySelector('[data-ui="revision-diff"]').closest('[data-ui="revision-row"]').__kept = true`);
-    const readAgain = () => sent.filter((r) => r.method === 'GET' && /\/api\/v1\/admin\/revisions\/\d+$/.test(r.url)).length;
-    const readBefore = readAgain();
     await confirmed(admin);
-    const siteNow = (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'site').value;
-    await api('PUT', '/admin/settings/site', siteNow, admin.token);
-    for (let i = 0; i < 40 && readAgain() === readBefore; i++) await sleep(100);
-    await sleep(300);
-    const draftRead = readAgain() > readBefore;
-    check(s, 'settings saved elsewhere leave the open draft open, in its place, and read its differences again', draftRead && (await js(`document.querySelector('[data-ui="revision-diff"]')?.closest('[data-ui="revision-row"]').__kept === true`)), { draftRead });
+    // The draft holds every switch as it was: one turned off now is one more it would change.
+    const switches = (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'feature_switches').value;
+    const differs = `${ui('revision-diff')}?.textContent.includes('reports_enabled')`;
+    const differed = await js(differs);
+    let draftRead = false;
+    let andBack = false;
+    try {
+        await api('PUT', '/admin/settings/feature_switches', { ...switches, reports_enabled: false }, admin.token);
+        draftRead = await until(differs, 8000);
+    } finally {
+        await api('PUT', '/admin/settings/feature_switches', switches, admin.token);
+        andBack = await until(`${ui('revision-diff')} && !(${differs})`, 8000);
+    }
+    check(s, 'settings saved elsewhere leave the open draft open, in its place, and show its differences as they are now', !differed && draftRead && andBack && (await js(`document.querySelector('[data-ui="revision-diff"]')?.closest('[data-ui="revision-row"]').__kept === true`)), { differed, draftRead, andBack });
     await clickOn('[data-ui="revision-publish"]');
     await until(`${ui('revision-confirm-dialog-submit')}`, 5000);
     await clickOn('[data-ui="revision-confirm-dialog-submit"]');

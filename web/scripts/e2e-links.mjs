@@ -256,6 +256,8 @@ export async function linksChecks(t) {
     await confirmed(admin);
     const were = (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'feature_switches').value;
     const switched = (now) => api('PUT', SWITCHES, { ...were, ...now }, admin.token);
+    // A hint reaches who is connected when it is sent: the page's stream has to be open before a switch is saved.
+    const streaming = () => until(`performance.getEntriesByName('una-realtime-live').length > 0`, 15000);
     const paste = (text) =>
         js(`(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'pasted.png', { type: 'image/png' })); if (${JSON.stringify(text)}) d.setData('text/plain', ${JSON.stringify(text)}); ${ui('editor-text')}.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: d })); })()`);
     try {
@@ -263,6 +265,7 @@ export async function linksChecks(t) {
         await until(ui('compose-open'), 8000);
         await clickOn('[data-ui="compose-open"]');
         const offered = await until(ui('compose-attach'), 8000);
+        await streaming();
         await switched({ uploads_enabled: false });
         const followed = await until(`${ui('editor-text')} && !${ui('compose-attach')}`, 8000);
         check(s, 'uploads switched off in Studio: the open composer stops offering Attach, with no reload', offered && followed, { offered, followed });
@@ -286,6 +289,7 @@ export async function linksChecks(t) {
         const box = '[data-ui="thread"] [data-ui="comment-box"]';
         await go(`/feed-posts/${reacted}`);
         await until(`${q(opener)} && ${q(react)} && ${q(box)}`, 10000);
+        await streaming();
         await js(`(window.__page = 'the same', ${q(react)}.focus())`);
         await key('ArrowDown');
         const chose = await until(`${q(choice)} && document.activeElement?.dataset.kind`, 8000);
@@ -328,10 +332,32 @@ export async function linksChecks(t) {
         await js(`(() => { const a = ${q(`${box} textarea`)}; a.value = ''; a.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         check(s, 'and emptied, the box goes', await until(`!${q(box)}`, 4000));
 
+        // That reaction was taken back while they were off, so the stream answered the item anew, for one who may not.
+        await switched({});
+        const again = await until(`${q(react)} && ${q(box)}`, 10000);
+        check(s, 'on again, an item the stream answered while they were off has React and its comment box back too', again && (await js(`window.__page === 'the same'`)), { again });
+
+        // A reply half written as comments go: refused, its words are there still, with why.
+        const said = await api('POST', `/content/${reacted}/comments`, { body: 'Something to answer' }, other.token);
+        const row = `#comment-${said.id}`;
+        await go(`/feed-posts/${reacted}`);
+        await until(q(`${row} [data-ui="reply"]`), 10000);
+        await streaming();
+        await clickOn(`${row} [data-ui="reply"]`);
+        await until(q(`${row} [data-ui="reply-box"] textarea`), 4000);
+        await js(`(() => { const a = ${q(`${row} [data-ui="reply-box"] textarea`)}; a.value = 'Half an answer'; a.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        await switched({ comments_enabled: false });
+        const noReply = await until(`!${q(`${row} [data-ui="reply"]`)}`, 8000);
+        await clickOn(`${row} [data-ui="reply-box-submit"]`);
+        const why = await until(`${q(`${row} [data-ui="reply-box"]`)}?.textContent.includes(${JSON.stringify(words['problem.feature_off'])})`, 8000);
+        const answer = await js(`({ words: ${q(`${row} [data-ui="reply-box"] textarea`)}?.value, focus: document.activeElement === ${q(`${row} [data-ui="reply-box"] textarea`)}, rows: document.querySelectorAll('${row} [data-ui="comment"]').length })`);
+        check(s, 'a reply half written as comments are switched off keeps its box; sent, it is refused with its words and focus still there, and why', noReply && why && answer.words === 'Half an answer' && answer.focus && answer.rows === 0, { noReply, why, ...answer });
+
         // What a settings section has done so far outlives `/me` being asked again.
         await go('/settings/blocked');
         await until(`${ui('settings-blocked')} && ${ui('people-list')}`, 10000);
         await js(`${ui('settings-blocked')}.__kept = true`);
+        await streaming();
         const meBefore = sent.filter((r) => r.method === 'GET' && r.url.endsWith('/api/v1/me')).length;
         await switched({});
         let asked = false;

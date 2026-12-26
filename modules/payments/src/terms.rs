@@ -253,7 +253,12 @@ async fn shorten(
     term: &Running,
     end: DateTime<Utc>,
 ) -> Result<()> {
-    let from = term.starts_at.max(Utc::now());
+    let from = sqlx::query_scalar!(
+        r#"SELECT GREATEST(now(), $1::timestamptz) AS "from!""#,
+        term.starts_at,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
     if end <= from {
         return Ok(());
     }

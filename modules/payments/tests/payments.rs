@@ -5,13 +5,14 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
 use chrono::{DateTime, Months, Utc};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::sync::Notify;
-use una_core::Id;
+use una_core::{Clock, Id};
 use una_kernel::Enqueue;
 use una_testkit::{Answer, Asked, Auth, FakeHttp, Member, TestApp, fake_http};
 
@@ -2091,6 +2092,35 @@ async fn a_full_refund_takes_back_whats_left_of_the_term(pool: PgPool) {
     assert_eq!(audited, 1);
 }
 
+/// Days already had aren't taken back.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_refund_within_a_term_takes_only_what_is_left_of_it(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let ana = app.member("ana").await;
+    let until = async || {
+        app.sync().await;
+        let held = held(&app, ana.profile_id, "premium").await;
+        held.unwrap().unwrap()
+    };
+    let first = buy(&app, &fake, &ana, premium, "evt_1").await;
+    let first_ends = until().await;
+    buy(&app, &fake, &ana, premium, "evt_2").await;
+    let both_end = until().await;
+
+    app.travel(Duration::from_hours(24 * 10)).await;
+    app.confirm(&boss).await;
+    let left = first_ends - app.clock.database_now();
+    refund(&app, &boss, first, json!({})).await.assert_ok();
+    let taken = both_end - until().await;
+    assert!(
+        (taken - left).abs() < chrono::Duration::minutes(1),
+        "{taken} of the {left} left"
+    );
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_partial_refund_is_money_only(pool: PgPool) {
     let (fake, base) = stripe().await;
@@ -2145,6 +2175,18 @@ async fn a_refund_stripe_didnt_answer_is_sent_again_with_its_key(pool: PgPool) {
     assert_eq!(sent.body["order"]["refunded_amount"], 300);
     assert_eq!(sent.body["refunds"].as_array().unwrap().len(), 1);
     assert_eq!(fake.lock().unwrap().refunds.len(), 1);
+    // By its key Stripe knows the second for the first, should it have made
+    // that one and not list it yet.
+    let key = format!(
+        "una-refund-{}",
+        sent.body["refunds"][0]["id"].as_str().unwrap()
+    );
+    for asked in fake
+        .http
+        .assert_called_times(Method::POST, "/v1/refunds", 2)
+    {
+        assert_eq!(asked.header("idempotency-key"), Some(key.as_str()));
+    }
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

@@ -504,6 +504,8 @@ export async function settingsChecks(t) {
         await typeInto('[role=dialog] input[name=code]', await nextCode(editor));
         await key('Enter');
         const landed = await until(`location.pathname === '/settings/security' && document.querySelector('[data-ui="settings-provider"][data-provider="${PROVIDER}"]')?.dataset.state === 'linked'`, 20000);
+        // The page and its section each ask for the links: the first answer draws the row, the second brings the focus.
+        await until(`document.activeElement?.closest('[data-provider]')?.dataset.provider === '${PROVIDER}'`, 4000);
         const after = await js(`({ said: ${ui('settings-ways-said')}?.textContent, focus: document.activeElement?.dataset.provider ?? document.activeElement?.closest('[data-provider]')?.dataset.provider ?? null, vouch: !!document.querySelector('[data-ui="settings-provider"][data-provider="${PROVIDER}"] [data-ui="settings-vouch"]'), email: document.querySelector('[data-ui="settings-provider"][data-provider="${PROVIDER}"] [data-ui="settings-provider-email"]')?.textContent })`);
         const linkedApi = (await api('GET', '/me/external-identities', undefined, editor.token)).find((l) => l.provider === PROVIDER);
         check(s, "Link: the confirmation first, then the provider, and the callback's `linked` lands back on Security, said, with focus on the new row", landed && after.said === fill('web.settings.providers.linked', { name: linkedApi?.name ?? '' }) && after.focus === PROVIDER && linkedApi?.vouches === true && !after.vouch, { landed, after, linkedApi });

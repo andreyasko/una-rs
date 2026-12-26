@@ -258,7 +258,11 @@ function changed(changes: Change[]) {
  */
 const RECONFIGURE_MS = 2000;
 let reconfiguring = 0;
-const reconfigureSoon = () => void (reconfiguring ||= window.setTimeout(reconfigure, Math.random() * RECONFIGURE_MS));
+/** Not at once: the hint can come before the server has read again what was saved. */
+const RECONFIGURE_AFTER_MS = 250;
+const reconfigureSoon = () => void (reconfiguring ||= window.setTimeout(reconfigure, RECONFIGURE_AFTER_MS + Math.random() * RECONFIGURE_MS));
+/** A `config.changed` came since the last reload, not only a stream that opened again, whose `hello` asks for what is held. */
+let hinted = false;
 /** The page's socket has said hello before. */
 let opened = false;
 
@@ -270,13 +274,15 @@ function keepMe() {
 /** Reloads branding and navigation live, and what the account may do, which a feature switch changes. */
 function reconfigure() {
     reconfiguring = 0;
+    const ask = hinted;
+    hinted = false;
     if (me())
         void patiently((signal) => loadMe(signal))
             .then(() => {
                 keepMe();
                 // What the page holds may have been answered while less was allowed, whether or not `/me` was: asked
                 // again, for what they may do now.
-                current?.now();
+                if (ask) current?.now();
             })
             .catch(() => {});
     void loadBranding()
@@ -322,7 +328,10 @@ function deliver(text: string): Frame | null {
     }
     // Hot Mode: a site configuration revision published or rolled back, or settings, a module or a role's grants saved
     // outside one.
-    if (frame.type === 'config.changed') reconfigureSoon();
+    if (frame.type === 'config.changed') {
+        hinted = true;
+        reconfigureSoon();
+    }
     each(listeners, frame);
     return frame;
 }
@@ -352,6 +361,7 @@ export function startRealtime(options: Options): (signedOut?: boolean) => void {
     const { who } = options;
     const before = [...early.values()];
     early.clear();
+    opened = false;
     each(whoListeners, `${who.account}/${who.profile}`);
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${PREFIX}/realtime`;
     let stopped = false;

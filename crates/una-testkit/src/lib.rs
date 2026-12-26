@@ -22,6 +22,7 @@ mod letters;
 mod recorded;
 mod replica;
 mod reply;
+mod travel;
 
 pub use letters::mailboxes;
 pub use recorded::Notified;

@@ -246,6 +246,24 @@ async fn members_greet(pool: PgPool) {
 list. Cover the denied paths: a guest, a member without the permission, the
 wrong owner.
 
+What waits, expires or resets is tested by letting time pass, not by
+back-dating rows:
+
+```rust
+app.travel(Duration::from_hours(2)).await;
+app.kernel.run_pending().await?;
+```
+
+`TestApp::travel` moves the app's clock and the database's `now()` together,
+so delayed jobs come due, quotas reset, and terms and sessions end; it queues
+each cron entry that came due, once. Two travels add up, and there is no way
+back. End transactions before the first one. Take a time to wait for from
+`app.clock.database_now()`, since `app.clock.now()` stands weeks away from
+the database's time until the first travel. For a module's own code to
+follow, it says `now()` in SQL, not `CURRENT_DATE`, `CURRENT_TIMESTAMP` or
+`localtimestamp`, and in Rust compares what the database stamped with
+`state.clock().database_now()`, not `Utc::now()`.
+
 ## The guardrails
 
 `una_testkit::guardrails` holds the checks this repository runs over its

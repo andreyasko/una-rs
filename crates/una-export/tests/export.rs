@@ -6,6 +6,7 @@
 use std::io::{Cursor, Read};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -406,20 +407,13 @@ async fn expired_exports_are_pruned_with_their_files(pool: PgPool) {
     .join("exports")
     .join(export["id"].as_str().unwrap());
     assert!(dir.join("data.zip").exists());
-    // A build that never finished is marked failed after a day.
-    sqlx::query("INSERT INTO exports (id, account_id, requested_at) VALUES (5, $1, now() - interval '2 days')")
+    // A build that never finishes is marked failed after a day.
+    sqlx::query("INSERT INTO exports (id, account_id) VALUES (5, $1)")
         .bind(ana.account_id.get())
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("UPDATE exports SET expires_at = now() - interval '1 minute' WHERE id <> 5")
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'export.prune', 'null')")
-        .execute(&pool)
-        .await
-        .unwrap();
+    app.travel(Duration::from_hours(24 * 7)).await;
     app.kernel.run_pending().await.unwrap();
     let left: Vec<(i64, String)> =
         sqlx::query_as("SELECT id, state::text FROM exports ORDER BY id")

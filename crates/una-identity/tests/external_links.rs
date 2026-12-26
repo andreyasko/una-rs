@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -69,16 +70,10 @@ async fn links(pool: &PgPool, account: una_core::Id) -> Vec<(String, String)> {
     .unwrap()
 }
 
-/// Makes the session's confirmation older than its ten minutes.
-async fn confirmation_lapses(app: &TestApp, pool: &PgPool, member: &Member) {
-    sqlx::query(
-        "UPDATE sessions SET confirmed_at = now() - interval '11 minutes' WHERE account_id = $1",
-    )
-    .bind(member.account_id.get())
-    .execute(pool)
-    .await
-    .unwrap();
-    app.sync().await;
+/// Lets the ten minutes a confirmation lasts go by, for the provider too.
+async fn confirmation_lapses(app: &TestApp, idp: &Idp) {
+    app.travel(Duration::from_mins(10)).await;
+    idp.at(app);
 }
 
 /// Two providers served by one stand-in each: `idp`, whose word on an
@@ -116,7 +111,7 @@ async fn an_account_links_a_provider_from_a_confirmed_session(pool: PgPool) {
     let unconfirmed = start_as(&app, "idp", &ana.auth, json!({ "purpose": "link" })).await;
     refused(&unconfirmed, StatusCode::FORBIDDEN, "confirmation_required");
     app.confirm(&ana).await;
-    confirmation_lapses(&app, &pool, &ana).await;
+    confirmation_lapses(&app, &idp).await;
     let stale = start_as(&app, "idp", &ana.auth, json!({ "purpose": "link" })).await;
     refused(&stale, StatusCode::FORBIDDEN, "confirmation_required");
     assert_eq!(count(&pool, "SELECT count(*) FROM external_flows").await, 0);
@@ -348,7 +343,7 @@ async fn a_link_is_removed_from_a_confirmed_session_and_the_address_told(pool: P
     // A session that didn't confirm, or did too long ago.
     let reply = app.delete(&path, &elsewhere).await;
     refused(&reply, StatusCode::FORBIDDEN, "confirmation_required");
-    confirmation_lapses(&app, &pool, &ana).await;
+    confirmation_lapses(&app, &idp).await;
     let reply = app.delete(&path, &ana.auth).await;
     refused(&reply, StatusCode::FORBIDDEN, "confirmation_required");
     app.confirm(&ana).await;

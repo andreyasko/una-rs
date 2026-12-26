@@ -2,6 +2,7 @@
 
 use std::io::Cursor;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -190,7 +191,7 @@ async fn drafts_schedules_and_publishing(pool: PgPool) {
         (StatusCode::CONFLICT, Some("already_published"))
     );
 
-    let at = (app.clock.now() + chrono::Duration::hours(1)).to_rfc3339();
+    let at = (app.clock.database_now() + chrono::Duration::hours(1)).to_rfc3339();
     let past = app.post("/api/v1/posts", &ana.auth, json!({ "title": "Late", "body_html": "<p>x</p>", "status": "scheduled", "publish_at": "2000-01-01T00:00:00Z" })).await;
     assert_eq!(
         (past.status, &past.body["errors"][0]["code"]),
@@ -208,7 +209,7 @@ async fn drafts_schedules_and_publishing(pool: PgPool) {
     );
     // A new time alone moves it, checked as on creation.
     let scheduled_uri = format!("/api/v1/posts/{}", scheduled["id"].as_str().unwrap());
-    let later = app.clock.now() + chrono::Duration::hours(5);
+    let later = app.clock.database_now() + chrono::Duration::hours(5);
     let moved = app
         .patch(&scheduled_uri, &ana.auth, json!({ "publish_at": later }))
         .await;
@@ -240,23 +241,46 @@ async fn drafts_schedules_and_publishing(pool: PgPool) {
     assert_eq!(time(&kept.body).timestamp(), later.timestamp());
 
     // The minute cron publishes what's due.
-    sqlx::query(
-        "UPDATE content SET publish_at = now() - interval '1 minute' WHERE state = 'scheduled'",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'posts.publish_due', 'null')")
-        .execute(&pool)
-        .await
-        .unwrap();
+    app.travel(Duration::from_hours(5)).await;
     app.kernel.run_pending().await.unwrap();
     assert_eq!(
         titles(&app.get("/api/v1/posts", &bob.auth).await.body),
-        ["Draft", "Later"],
+        ["Later", "Draft"],
         "ordered by publish time"
     );
     assert_eq!(app.published::<una_content::ItemPublished>().await.len(), 2);
+}
+
+/// Time a test lets pass is the time its lists sort and page by, and costs
+/// them nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_list_reads_what_was_posted_after_travel(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    post(&app, &ana, simple("Before")).await;
+    let list = || app.get("/api/v1/posts?limit=1", &ana.auth);
+    list().await.assert_page_len(1);
+    post(&app, &ana, simple("Between")).await;
+    list().await.assert_page_len(1);
+    let (_, before) = app.count_queries(list).await;
+
+    app.travel(Duration::from_hours(24 * 10)).await;
+    let created = post(&app, &ana, simple("After")).await;
+    let published: chrono::DateTime<chrono::Utc> =
+        serde_json::from_value(created["published_at"].clone()).unwrap();
+    let since = app.clock.database_now() - published;
+    assert!(since < chrono::Duration::minutes(1), "{since}");
+
+    // Seen once, the session is marked and the caches are full again.
+    list().await.assert_page_len(1);
+    let (first, after) = app.count_queries(list).await;
+    assert_eq!(titles(&first.body), ["After"]);
+    assert_eq!(after, before);
+    let cursor = first.body["next_cursor"].as_str().unwrap();
+    let rest = app
+        .get(&format!("/api/v1/posts?cursor={cursor}"), &ana.auth)
+        .await;
+    assert_eq!(titles(&rest.body), ["Between", "Before"]);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

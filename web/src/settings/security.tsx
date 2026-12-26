@@ -37,15 +37,15 @@ import { Wait } from '../ui/wait';
 const Setup = lazy(patient(() => import('./two-factor').then((m) => ({ default: m.Setup }))));
 const Codes = lazy(patient(() => import('./two-factor').then((m) => ({ default: m.Codes }))));
 
-/** Focus on what an address's fragment names, once it is drawn (`#two-factor`, `#provider-e2e`). */
-function focusHash(hash: string) {
+/** Focus on what an address's fragment names, once it is drawn (`#two-factor`, `#provider-e2e`): what took it, or null. */
+function focusHash(hash: string): HTMLElement | null {
     const id = hash.slice(1);
-    if (!id) return;
-    const el = document.getElementById(id);
-    if (!el) return;
+    const el = id ? document.getElementById(id) : null;
+    if (!el) return null;
     if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
     el.scrollIntoView({ block: 'start' });
     el.focus({ preventScroll: true });
+    return el;
 }
 
 export function SecuritySection(props: { me: Me }): JSX.Element {
@@ -61,14 +61,24 @@ export function SecuritySection(props: { me: Me }): JSX.Element {
         setFailure(null);
         return Promise.all([ways().then(setHow), loadLinks(props.me.account.id, true)]).catch(setFailure);
     };
-    queueMicrotask(() =>
-        void load().then(() =>
-            queueMicrotask(() => {
-                if (linked && !linked.code) focusHash(`#provider-${linked.provider}`);
-                else focusHash(location.hash);
-            }),
-        ),
+    // Focus goes to the row of the link just made, or to what the address names, once: as soon as the ways in are
+    // drawn. They may be drawn from the links the screen asked for (settings.tsx) while this section asks again, and
+    // focus that waited for that answer would be taken from whatever the reader had gone on to. What isn't there
+    // until the answer comes gets it then, and so does a row the answer drew anew (unlinked elsewhere meanwhile),
+    // when the focus went with the old one.
+    const aim = () => (linked && !linked.code ? `#provider-${linked.provider}` : location.hash);
+    let landed: HTMLElement | null = null;
+    const land = () =>
+        queueMicrotask(() => {
+            if (!landed || (!landed.isConnected && document.activeElement === document.body)) landed = focusHash(aim());
+        });
+    createEffect(
+        () => !!(how() && links()),
+        (drawn) => {
+            if (drawn) land();
+        },
     );
+    queueMicrotask(() => void load().then(land));
     // Sessions end with a new password or a link removed: the list is asked again.
     const [ended, setEnded] = createSignal(0);
     const left = () => minutesLeft(props.me.confirmed_until, now());

@@ -30,7 +30,7 @@
 import { readFileSync } from 'node:fs';
 
 export async function settingsChecks(t) {
-    const { API, api, go, js, until, key, typeText, clickOn, pick, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER, BASE, member, pager, editor, people, tag, other, admin, confirmed } = t;
+    const { API, api, go, js, until, key, typeText, clickOn, pick, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER, alone, BASE, member, pager, editor, people, tag, other, admin, confirmed } = t;
     const s = 'settings';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const textOf = (selector) => js(`${q(selector)}?.textContent.trim() ?? null`);
@@ -504,6 +504,8 @@ export async function settingsChecks(t) {
         await typeInto('[role=dialog] input[name=code]', await nextCode(editor));
         await key('Enter');
         const landed = await until(`location.pathname === '/settings/security' && document.querySelector('[data-ui="settings-provider"][data-provider="${PROVIDER}"]')?.dataset.state === 'linked'`, 20000);
+        // Focus follows the row a moment after it is drawn.
+        await until(`document.activeElement?.closest('[data-provider]')?.dataset.provider === ${JSON.stringify(PROVIDER)}`, 4000);
         const after = await js(`({ said: ${ui('settings-ways-said')}?.textContent, focus: document.activeElement?.dataset.provider ?? document.activeElement?.closest('[data-provider]')?.dataset.provider ?? null, vouch: !!document.querySelector('[data-ui="settings-provider"][data-provider="${PROVIDER}"] [data-ui="settings-vouch"]'), email: document.querySelector('[data-ui="settings-provider"][data-provider="${PROVIDER}"] [data-ui="settings-provider-email"]')?.textContent })`);
         const linkedApi = (await api('GET', '/me/external-identities', undefined, editor.token)).find((l) => l.provider === PROVIDER);
         check(s, "Link: the confirmation first, then the provider, and the callback's `linked` lands back on Security, said, with focus on the new row", landed && after.said === fill('web.settings.providers.linked', { name: linkedApi?.name ?? '' }) && after.focus === PROVIDER && linkedApi?.vouches === true && !after.vouch, { landed, after, linkedApi });
@@ -526,6 +528,43 @@ export async function settingsChecks(t) {
         await until(ui('checkup'), 8000);
         const counted = await js(`({ kinds: [...document.querySelectorAll('[data-ui="checkup-item"]')].map((i) => i.dataset.kind), mark: !!document.querySelector('[data-ui="settings-section"][data-section="security"] [data-ui="settings-mark"]') })`);
         check(s, 'with two-factor on the checkup counts it, and Security carries the mark', counted.kinds.includes('vouch') && counted.mark, counted);
+        // The checkup's link names the row, which the links the screen has draw at once: focus doesn't wait for them to
+        // be asked again, and their answer doesn't take it from where the reader has gone since. The answer is held
+        // here, by the only handler: an earlier scenario's would let it go.
+        let held = null;
+        const restore = alone('Fetch.requestPaused', (p) => void (held = p.requestId));
+        await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/me/external-identities' }] });
+        const heldNow = async () => {
+            for (let n = 0; n < 80 && !held; n++) await sleep(50);
+            return held;
+        };
+        const onRow = (state) => `location.pathname === '/settings/security' && document.activeElement?.id === 'provider-${PROVIDER}' && document.activeElement.dataset.state === '${state}'`;
+        const heard = () => js(`performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/me/external-identities')).length`);
+        const answers = await heard();
+        await clickOn('[data-ui="checkup-vouch"]');
+        const asking = !!(await heldNow());
+        const early = await until(onRow('linked'), 4000);
+        await js(`document.querySelector('[data-ui="settings-section"][data-section="account"]').focus()`);
+        const unanswered = (await heard()) === answers;
+        await send('Fetch.continueRequest', { requestId: held });
+        held = null;
+        const came = await until(`performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/me/external-identities')).length > ${answers}`, 8000);
+        await sleep(300);
+        const stayed = await js(`document.activeElement?.dataset.section ?? null`);
+        check(s, "the checkup's link to a provider's row gives it focus as it is drawn, while the links are asked again, and their answer doesn't take focus back", asking && early && unanswered && came && stayed === 'account', { asking, early, unanswered, came, stayed });
+        // The link removed in another tab meanwhile, as the answer says: the row is drawn anew, and keeps the focus.
+        await clickOn('[data-ui="settings-section"][data-section="account"]');
+        await until(`location.pathname === '/settings/account'`, 8000);
+        await js(`history.go(-2)`);
+        await until(`location.pathname === '/settings' && document.querySelector('[data-ui="checkup-vouch"]')`, 8000);
+        await clickOn('[data-ui="checkup-vouch"]');
+        const askedAgain = !!(await heldNow());
+        const onOld = await until(onRow('linked'), 4000);
+        await send('Fetch.fulfillRequest', { requestId: held, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from('[]').toString('base64') });
+        const onNew = await until(onRow('available'), 4000);
+        check(s, 'a link removed elsewhere meanwhile: the row is drawn anew as one to link, with the focus', askedAgain && onOld && onNew, { askedAgain, onOld, onNew, focus: await focused() });
+        await send('Fetch.disable');
+        restore();
         await clearSession();
     }
 

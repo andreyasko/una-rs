@@ -39,7 +39,7 @@ import { Wait } from '../ui/wait';
  */
 export const WIDE = '(min-width: 1360px)';
 
-type Block = { kind: string; title: string; data: unknown; error?: unknown };
+type Block = { kind: string; from_path?: boolean; title: string; data: unknown; error?: unknown };
 type Loaded = { path: string; shown: Shown | null; comments: Block | null; error?: unknown };
 
 /**
@@ -90,7 +90,8 @@ async function load(path: string): Promise<Loaded> {
         for (const cell of page.cells) {
             for (const b of cell.blocks as Block[]) {
                 if (b.error || b.data == null) continue;
-                if (b.kind in member!.ITEM_BLOCKS && !shown) shown = member!.fromBlock(b.kind, b.data);
+                // The item its address names, not one an admin put beside it.
+                if (b.kind in member!.ITEM_BLOCKS && b.from_path !== false && !shown) shown = member!.fromBlock(b.kind, b.data);
                 else if (b.kind === 'social.comments' && !comments) comments = b;
             }
         }

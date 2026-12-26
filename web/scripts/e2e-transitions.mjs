@@ -662,6 +662,23 @@ export async function transitionChecks(ctx) {
             check(S, 'an event in the pane has its chat for its organizer', !!chat, !!chat);
             await api('DELETE', `/events/${gathering.id}`, undefined, me.token);
 
+            // An item an admin put beside every article (`from_path`), first in its page, isn't the one its address names.
+            await ready(`/people/${profile}`, cardOf(article.id));
+            await js(`window.__fetch = window.fetch; window.fetch = async (what, how) => {
+                const answer = await window.__fetch(what, how);
+                if (!String(what?.url ?? what).includes('/layout/resolve')) return answer;
+                const page = await answer.json();
+                const like = page.cells.flatMap((c) => c.blocks).find((b) => b.from_path);
+                page.cells.unshift({ name: 'side', blocks: [{ ...like, from_path: false, data: { ...like.data, id: '1', title: 'Beside it' } }] });
+                window.__beside = true;
+                return new Response(JSON.stringify(page), { status: 200, headers: { 'content-type': 'application/json' } });
+            }`);
+            await clickOn(`${cardOf(article.id)} .card-title a`);
+            await until(`window.__beside && ${ui('detail-pane')}?.querySelector('[data-ui="item-view"]')`, 8000);
+            await sleep(450);
+            const named = await js(`({ beside: !!window.__beside, id: ${ui('detail-pane')}?.querySelector('[data-ui="item-view"]')?.dataset.id ?? null })`);
+            check(S, 'the pane shows the item its address names, not one an admin put beside it', named.beside && named.id === article.id, named);
+
             // Reduced motion: the pane opens and closes with no transition.
             await viewport(1440, 900);
             await media({ reduce: true });

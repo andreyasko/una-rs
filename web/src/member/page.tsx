@@ -112,8 +112,8 @@ const outside = (at: string): boolean => {
     const g = gate();
     return !!g && !answers(g.member_routes, at.split('?')[0]!);
 };
-/** What a page una-rs rendered for guests at such an address says to a member: that there is one. */
-const THERE = { uri: '', params: {}, cells: [] } as unknown as ResolvedPage;
+/** What a page una-rs rendered for guests at such an address says to a member: that there is one. No path is its pattern. */
+const THERE = { uri: '{}', params: {}, cells: [] } as unknown as ResolvedPage;
 
 /**
  * The layout page an address is shown by: a profile's section (`/people/12/about`) and a group's

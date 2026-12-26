@@ -42,7 +42,7 @@ type DetailState = { loading: true } | { detail: JobDetail } | { error: unknown 
 
 type ConfirmTarget =
     | { scope: 'one'; job: Job }
-    | { scope: 'selected'; ids: readonly string[] }
+    | { scope: 'selected'; ids: readonly string[]; workflows: boolean }
     | { scope: 'dead'; kind: string };
 
 function isStatus(value: string): value is JobStatus {
@@ -93,10 +93,20 @@ function forgetTitle(target: ConfirmTarget | null): string {
     return t('web.studio.jobs.forget_dead_title');
 }
 
+/** Whether a workflow may go on with this job, and is then cancelled when it is forgotten. A dead one's has failed already. */
+const drivesWorkflow = (job: Job): boolean => job.kind === 'kernel.workflow_run' && job.status === 'queued';
+
 function forgetSure(target: ConfirmTarget | null): string | undefined {
     if (!target) return undefined;
-    if (target.scope === 'one') return t('web.studio.jobs.forget_one_sure', { id: target.job.id, kind: target.job.kind });
-    if (target.scope === 'selected') return t('web.studio.jobs.forget_selected_sure', { count: target.ids.length });
+    if (target.scope === 'one') {
+        const sure = t('web.studio.jobs.forget_one_sure', { id: target.job.id, kind: target.job.kind });
+        return drivesWorkflow(target.job) ? `${sure} ${t('web.studio.jobs.forget_one_workflow')}` : sure;
+    }
+    if (target.scope === 'selected') {
+        const sure = t('web.studio.jobs.forget_selected_sure', { count: target.ids.length });
+        if (!target.workflows) return sure;
+        return `${sure} ${t(target.ids.length === 1 ? 'web.studio.jobs.forget_one_workflow' : 'web.studio.jobs.forget_selected_workflows')}`;
+    }
     return target.kind ? t('web.studio.jobs.forget_dead_kind_sure', { kind: target.kind }) : t('web.studio.jobs.forget_dead_all_sure');
 }
 
@@ -338,7 +348,7 @@ function JobQueue(): JSX.Element {
         const ids = [...selected()];
         if (ids.length === 0 || acting()) return;
         setConfirmError(null);
-        setConfirming({ scope: 'selected', ids });
+        setConfirming({ scope: 'selected', ids, workflows: items().some((job) => ids.includes(job.id) && drivesWorkflow(job)) });
     };
 
     const narrowed = () => !!(filters().status || filters().kind);

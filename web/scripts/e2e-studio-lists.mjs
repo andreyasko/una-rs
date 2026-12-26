@@ -88,6 +88,34 @@ export async function forgetSelectedChecks(t) {
         await clickOn('[data-ui="jobs-forget-confirm-submit"]');
         const told = await until(`${closed} && ${ui('jobs-action-error')} && document.querySelectorAll('[data-ui="job-row"]').length === 1`, 8000);
         check(s, 'When one of them fails the question closes, the failure is said and the rows are those left', told, { left: await rows(), error: await js(`${ui('jobs-action-error')}?.textContent ?? null`) });
+
+        // A queued job of a workflow takes the workflow with it; a dead one's has failed already.
+        refused = null;
+        const workflow = { kind: 'kernel.workflow_run' };
+        jobs = [job(1), { ...job(2), ...workflow, status: 'queued' }, { ...job(3), ...workflow }];
+        const row = (n) => `[data-ui="job-row"][data-kind="${jobs[n - 1].kind}"][data-status="${jobs[n - 1].status}"]`;
+        const question = async (open) => {
+            await open();
+            await until(ui('jobs-forget-confirm'), 5000);
+            const text = await js(`document.querySelector('[data-ui="prompt"]')?.textContent ?? ''`);
+            await clickOn('[data-ui="jobs-forget-confirm"] .actions button[type="button"]');
+            await until(closed, 5000);
+            return text;
+        };
+        await until(settled, 5000);
+        await clickOn('[data-ui="jobs-refresh"]');
+        await until(`document.querySelectorAll('[data-ui="job-row"][data-kind="kernel.workflow_run"]').length === 2`, 8000);
+        const one = [];
+        for (const n of [1, 2, 3]) one.push(await question(() => clickOn(`${row(n)} [data-ui="job-forget"]`)));
+        const says = (text) => /\bworkflows? .*cancelled too/i.test(text);
+        check(s, "Forgetting a queued workflow job says its workflow is cancelled, and a dead one's or another kind's doesn't", !says(one[0]) && says(one[1]) && !says(one[2]), one);
+        const picked = [];
+        for (const pick of [[1, 3], [1, 2, 3]]) {
+            for (const n of pick) await clickOn(`${row(n)} .manage-check`);
+            picked.push(await question(() => clickOn('[data-ui="jobs-bulk-forget"]')));
+            for (const n of pick) await clickOn(`${row(n)} .manage-check`);
+        }
+        check(s, 'and so does forgetting a selection that has one', !says(picked[0]) && says(picked[1]), picked);
     } finally {
         await stop();
     }

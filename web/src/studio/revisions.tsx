@@ -14,7 +14,7 @@ import { catalog, t } from '../app/i18n';
 import { reloadNavigation } from '../app/navigation';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
-import { onFrame } from '../app/realtime';
+import { onFrame, publishes } from '../app/realtime';
 import { send } from '../app/send';
 import { me } from '../app/session';
 import { loadBranding } from '../app/site';
@@ -127,24 +127,24 @@ export function Revisions(props: {
     );
 
     const stopRealtime = onFrame((frame) => {
-        if (frame.type === 'config.changed') {
-            void refreshAll();
-            props.onApplied?.();
+        if (frame.type !== 'config.changed') return;
+        if (publishes(frame)) void refreshAll();
+        else {
+            // Settings saved on their own change no revision, only what one would change: the list stays as it was
+            // read, and so does the one that is open, with its differences read again.
+            const id = open();
+            const detail = id === null ? undefined : details()[id];
+            setDetails(id !== null && detail ? { [id]: detail } : {});
+            if (id !== null) readDetail(id);
+            void overview.reload();
         }
+        props.onApplied?.();
     });
     onCleanup(stopRealtime);
 
-    const toggleDetail = (id: string) => {
-        if (open() === id) {
-            setOpen(null);
-            return;
-        }
-        setOpen(id);
-        const existing = details()[id];
-        if (existing && ('detail' in existing || 'loading' in existing)) return;
+    const readDetail = (id: string) => {
         const seq = (detailSeqs.get(id) ?? 0) + 1;
         detailSeqs.set(id, seq);
-        setDetails((prev) => ({ ...prev, [id]: { loading: true } }));
         void get<RevisionDetail>(`/admin/revisions/${encodeURIComponent(id)}`).then(
             (detail) => {
                 if (detailSeqs.get(id) === seq) {
@@ -157,6 +157,18 @@ export function Revisions(props: {
                 }
             },
         );
+    };
+
+    const toggleDetail = (id: string) => {
+        if (open() === id) {
+            setOpen(null);
+            return;
+        }
+        setOpen(id);
+        const existing = details()[id];
+        if (existing && ('detail' in existing || 'loading' in existing)) return;
+        setDetails((prev) => ({ ...prev, [id]: { loading: true } }));
+        readDetail(id);
     };
 
     const openNewDraft = async () => {

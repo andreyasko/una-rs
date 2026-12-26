@@ -251,6 +251,34 @@ function changed(changes: Change[]) {
     }
 }
 
+/**
+ * Every open page hears `config.changed` at once, and each asks three things for it: they ask at a moment of their
+ * own within this time, once for all that was changed before it.
+ */
+const RECONFIGURE_MS = 2000;
+let reconfiguring = 0;
+
+/** Reloads branding and navigation live, and what the account may do, which a feature switch changes. */
+function reconfigure() {
+    reconfiguring = 0;
+    if (me()) void loadMe().catch(() => {});
+    void loadBranding()
+        .then(() => {
+            const b = branding();
+            if (b) current?.shared()?.keep({ doc: 'branding', json: JSON.stringify(b) });
+        })
+        .catch(() => {});
+    void reloadNavigation()
+        .then(() => {
+            const n = navigation();
+            if (n) current?.shared()?.keep({ doc: 'navigation', json: JSON.stringify(n) });
+        })
+        .catch(() => {});
+}
+
+/** Whether `frame` says something was published (a revision, a type, an app pack), not only that a setting was saved. */
+export const publishes = (frame: Frame): boolean => frame.type === 'config.changed' && Object.keys(frame.data ?? {}).length > 0;
+
 /** A frame as the socket sent it, the page's own or the worker's: badges, held entities' changes, then the listeners. */
 function deliver(text: string): Frame | null {
     let frame: Frame;
@@ -273,23 +301,8 @@ function deliver(text: string): Frame | null {
         const m = me();
         if (m) current?.shared()?.keep({ doc: 'me', json: JSON.stringify({ ...m, csrf_token: undefined }) });
     }
-    // Hot Mode: a site configuration revision published or rolled back, or settings or a module saved outside one; reload
-    // branding and navigation live, and what the account may do, which a feature switch changes.
-    if (frame.type === 'config.changed') {
-        if (me()) void loadMe().catch(() => {});
-        void loadBranding()
-            .then(() => {
-                const b = branding();
-                if (b) current?.shared()?.keep({ doc: 'branding', json: JSON.stringify(b) });
-            })
-            .catch(() => {});
-        void reloadNavigation()
-            .then(() => {
-                const n = navigation();
-                if (n) current?.shared()?.keep({ doc: 'navigation', json: JSON.stringify(n) });
-            })
-            .catch(() => {});
-    }
+    // Hot Mode: a site configuration revision published or rolled back, or settings or a module saved outside one.
+    if (frame.type === 'config.changed') reconfiguring ||= window.setTimeout(reconfigure, Math.random() * RECONFIGURE_MS);
     each(listeners, frame);
     return frame;
 }

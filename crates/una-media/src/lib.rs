@@ -471,6 +471,9 @@ pub async fn load_stored_for_content(
     state: &AppState,
     content_ids: &[Id],
 ) -> Result<HashMap<Id, Vec<StoredMedia>>> {
+    if content_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
     let ids: Vec<i64> = content_ids.iter().map(|id| id.get()).collect();
     let mut grouped: HashMap<Id, Vec<StoredMedia>> = HashMap::new();
     for row in api::load_rows_for_content(state, &ids).await? {

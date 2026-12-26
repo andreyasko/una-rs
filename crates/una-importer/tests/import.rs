@@ -6584,6 +6584,11 @@ async fn bans_and_mutes_hold(pool: PgPool) {
     let (walkers, bakers) = (group(WALKERS), group(BAKERS));
     let dana = profile(DANA, DANA_ADDED);
 
+    // Dana's request is a ban here, not a membership.
+    let members = counts(&report, "group_member");
+    assert_eq!(members.skipped.get("banned"), Some(&1), "{members:?}");
+    let accounted = members.imported_total + members.skipped.values().sum::<u64>() as i64;
+    assert_eq!(accounted, members.source_total, "{members:?}");
     let bans = counts(&report, "group_ban");
     assert_eq!((bans.read, bans.imported), (12, 4), "{bans:?}");
     assert_eq!(
@@ -12119,9 +12124,16 @@ async fn an_account_deleted_here_stays_deleted(pool: PgPool) {
             .await;
         assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
     }
-    // UNA changes both.
+    app.kernel.run_pending().await.unwrap();
+    // UNA changes both, and makes Brook an operator with the editors' role.
     source
         .run("UPDATE sys_accounts SET changed = changed + 1000 WHERE id IN (1, 2)")
+        .await;
+    source
+        .run("UPDATE sys_accounts SET role = role | 2 WHERE id = 2")
+        .await;
+    source
+        .run("INSERT INTO sys_std_roles_members (account_id, role) VALUES (2, 4)")
         .await;
     let state = || async {
         sqlx::query_as::<_, (String, String)>(
@@ -12142,6 +12154,19 @@ async fn an_account_deleted_here_stays_deleted(pool: PgPool) {
             "full: {full}: {report}"
         );
         assert_eq!(state().await, before, "full: {full}");
+        let held = studio_held(&pool).await;
+        assert!(
+            !held.iter().any(|(who, _)| *who == ADA || *who == BROOK),
+            "full: {full}: {held:?}"
+        );
+        // Ada's two, and Brook's.
+        assert_eq!(
+            counts(&report, "account_studio_role")
+                .skipped
+                .get("deleted_in_una_rs"),
+            Some(&3),
+            "full: {full}: {report}"
+        );
         let hidden: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT status::text FROM profiles WHERE account_id = ANY($1) AND kind <> 'group'",
         )
@@ -13005,6 +13030,27 @@ async fn a_loss_of_any_kind_shows(pool: PgPool) {
     }
     held(&import(&app, &source.url(), true).await, "full");
     held(&import(&app, &source.url(), true).await, "full again");
+
+    // A block an admin took off a page here is left out, not here.
+    let blocks: i64 = sqlx::query_scalar(
+        "WITH gone AS (DELETE FROM page_blocks WHERE id = (
+             SELECT b.id FROM page_blocks b JOIN import_ids i ON i.entity = 'page' AND i.id = b.page_id
+             ORDER BY b.id LIMIT 1) RETURNING 1)
+         SELECT count(*) FROM gone",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(blocks, 1);
+    let changed = import(&app, &source.url(), true).await;
+    held(&changed, "a block gone");
+    assert_eq!(
+        counts(&changed, "page_block")
+            .skipped
+            .get("changed_in_una_rs"),
+        Some(&1),
+        "{changed}"
+    );
 
     // A vote and a link that go missing here come up short on the next run,
     // which doesn't read them again.

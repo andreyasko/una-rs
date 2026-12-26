@@ -881,6 +881,15 @@ async fn prefs_window(
     let (mut chosen, matched) = read_choices(import, c, window, first).await?;
     let ids: Vec<i64> = window.iter().map(|p| p.1).collect();
     let mut tx = import.state.db().rw().begin().await?;
+    // Held before their status is read, as `una_notify` holds recipients:
+    // what forgets a deleted one's choices waits for these, or these see it
+    // deleted.
+    sqlx::query!(
+        "SELECT 1 AS one FROM profiles WHERE id = ANY($1) ORDER BY id FOR KEY SHARE",
+        &ids,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
     // Someone deleted here has no choices: UNA's are left out, and what is
     // remembered of those brought before goes, below.
     for profile in crate::people::gone(&mut *tx, &ids).await? {

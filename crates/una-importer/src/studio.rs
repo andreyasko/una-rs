@@ -118,7 +118,8 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
     // takes them; what the step decides about owners reads these.
     let owners = una_acl::lock_guarded(&mut tx).await?.owners;
     let (keys, remember) = write_roles(import, &mut tx, &una, &titles, &written).await?;
-    let given = operator_roles(import, &una, &keys).await?;
+    let mut given = operator_roles(import, &una, &keys).await?;
+    leave_out_deleted(import, &mut tx, &mut given).await?;
     let granted = read_granted(&mut tx).await?;
     let mut owners = Owners {
         holders: owners,
@@ -150,6 +151,33 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
     count_held(import, &mut tx, &una, &keys, &given).await?;
     tx.commit().await?;
     acl.reload(import.state.db()).await?;
+    Ok(())
+}
+
+/// Takes the accounts deleted here out of `given`: their roles went with
+/// them, and UNA gives them none here (`deleted_in_una_rs`).
+async fn leave_out_deleted(
+    import: &mut Import<'_>,
+    tx: &mut Tx<'_>,
+    given: &mut BTreeMap<i64, BTreeSet<String>>,
+) -> anyhow::Result<()> {
+    let holders: HashMap<i64, i64> = given
+        .keys()
+        .filter_map(|legacy| Some((import.id(Entity::Account, *legacy)?.get(), *legacy)))
+        .collect();
+    let ids: Vec<i64> = holders.keys().copied().collect();
+    let deleted = sqlx::query_scalar!(
+        "SELECT id FROM accounts WHERE id = ANY($1) AND status = 'deleted'",
+        &ids,
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    for account in deleted {
+        for _ in given.remove(&holders[&account]).unwrap_or_default() {
+            import.report.counts(GRANTS).read += 1;
+            import.report.skip(GRANTS, "deleted_in_una_rs");
+        }
+    }
     Ok(())
 }
 

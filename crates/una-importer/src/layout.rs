@@ -1032,20 +1032,36 @@ fn labels_of(title: &Label, planned: &[PlannedBlock]) -> Vec<(String, String, St
     labels
 }
 
-/// Counts what became of a page's blocks: brought with the page when
-/// `written`, else left out with it (`page_not_brought`), and those that
-/// weren't for a reason of their own.
-fn tally(report: &mut Report, tally: Vec<Result<Vec<&'static str>, Left>>, written: bool) {
+/// How many of a page's planned blocks are here: all of them on a page as
+/// it was written, and as many as it has on one an admin changed.
+#[derive(Clone, Copy)]
+enum Here {
+    All,
+    Upto(usize),
+    /// The page wasn't brought.
+    None,
+}
+
+/// Counts what became of a page's blocks: brought with the page, taken off
+/// it here since (`changed_in_una_rs`), left out with it
+/// (`page_not_brought`), or left out for a reason of their own.
+fn tally(report: &mut Report, tally: Vec<Result<Vec<&'static str>, Left>>, here: Here) {
+    let (mut left, gone) = match here {
+        Here::All => (usize::MAX, "changed_in_una_rs"),
+        Here::Upto(n) => (n, "changed_in_una_rs"),
+        Here::None => (0, "page_not_brought"),
+    };
     for outcome in tally {
         report.counts(BLOCK).read += 1;
         match outcome {
-            Ok(notes) if written => {
+            Ok(notes) if left > 0 => {
+                left -= 1;
                 report.counts(BLOCK).imported += 1;
                 for note in notes {
                     report.note(BLOCK, note);
                 }
             }
-            Ok(_) => report.skip(BLOCK, "page_not_brought"),
+            Ok(_) => report.skip(BLOCK, gone),
             Err(Left::Reason(reason)) => report.skip(BLOCK, reason),
             Err(Left::Service(call)) => {
                 report.skip(BLOCK, "no_block_kind");
@@ -1360,7 +1376,7 @@ async fn write_page(
         // Deleted here: it stays deleted.
         (Some(_), None) => {
             import.report.skip(entity, "deleted_in_una_rs");
-            tally(&mut import.report, plan.tally, false);
+            tally(&mut import.report, plan.tally, Here::None);
             return Ok(());
         }
         (Some((_, written)), Some(page)) => {
@@ -1373,13 +1389,14 @@ async fn write_page(
                 // An admin's now: it stands, as they left it.
                 import.report.counts(entity).imported += 1;
                 import.report.note(entity, "changed_in_una_rs");
-                tally(&mut import.report, plan.tally, true);
+                let here = Here::Upto(page.blocks.len());
+                tally(&mut import.report, plan.tally, here);
                 return Ok(());
             }
             if written.as_ref().is_some_and(|w| w.source == plan.source) {
                 // As written, and as UNA has it.
                 import.report.counts(entity).imported += 1;
-                tally(&mut import.report, plan.tally, true);
+                tally(&mut import.report, plan.tally, Here::All);
                 return Ok(());
             }
             false
@@ -1388,14 +1405,14 @@ async fn write_page(
         // didn't write.
         (None, Some(_)) => {
             import.report.skip(entity, "id_taken");
-            tally(&mut import.report, plan.tally, false);
+            tally(&mut import.report, plan.tally, Here::None);
             return Ok(());
         }
         (None, None) => true,
     };
     if let Some(reason) = save_planned(import, &mut tx, uris, id, &plan, create).await? {
         import.report.skip(entity, reason);
-        tally(&mut import.report, plan.tally, false);
+        tally(&mut import.report, plan.tally, Here::None);
         return Ok(());
     }
     let before = recorded
@@ -1417,7 +1434,7 @@ async fn write_page(
     uris.insert(page.uri.clone(), id);
     import.page_paths.insert(una_uri, page.uri);
     import.report.counts(entity).imported += 1;
-    tally(&mut import.report, plan.tally, true);
+    tally(&mut import.report, plan.tally, Here::All);
     Ok(())
 }
 

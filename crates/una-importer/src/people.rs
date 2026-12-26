@@ -73,6 +73,9 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
 /// `deleted` is always someone's doing; a group outlives the account that
 /// made it. Asked of the database a batch at a time, as a profile may go
 /// while a run is on.
+///
+/// One deleted alone that UNA still has isn't among them after the profiles'
+/// step, which gives it UNA's status again.
 pub(crate) async fn gone(
     conn: impl sqlx::PgExecutor<'_>,
     profiles: &[i64],
@@ -2234,18 +2237,27 @@ async fn count_members(import: &mut Import<'_>, brought: &[(Id, Id)]) -> anyhow:
          WHERE p.type = 'bx_groups' OR f.mutual = 0",
     )
     .await?;
-    let mut here = 0;
+    let (mut here, mut banned) = (0, 0);
     for chunk in brought.chunks(5_000) {
         let groups: Vec<i64> = chunk.iter().map(|b| b.0.get()).collect();
         let members: Vec<i64> = chunk.iter().map(|b| b.1.get()).collect();
-        here += sqlx::query_scalar!(
-            r#"SELECT count(*) AS "n!" FROM UNNEST($1::bigint[], $2::bigint[]) AS u (g, m)
+        // A ban is a row of the same table, and no membership.
+        let held = sqlx::query!(
+            r#"SELECT count(*) FILTER (WHERE x.status <> 'banned') AS "here!",
+                      count(*) FILTER (WHERE x.status = 'banned') AS "banned!"
+               FROM UNNEST($1::bigint[], $2::bigint[]) AS u (g, m)
                JOIN group_members x ON x.group_id = u.g AND x.profile_id = u.m"#,
             &groups,
             &members,
         )
         .fetch_one(import.state.db().rw())
         .await?;
+        here += held.here;
+        banned += held.banned;
+    }
+    if banned > 0 {
+        let skipped = &mut import.report.counts(MEMBER).skipped;
+        *skipped.entry("banned").or_default() += banned as u64;
     }
     import.report.hold(MEMBER, source, here);
     Ok(())

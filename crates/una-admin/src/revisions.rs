@@ -442,7 +442,7 @@ async fn publish_revision(
         (status = 201, body = ConfigRevisionDetail),
         (status = 403, description = crate::NEEDS_ADMIN, body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`revision_not_published`, `core_module`, `required_by`, or `missing_dependency`.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`revision_not_published`, `revision_conflict` (another revision was published meanwhile: try again), `core_module`, `required_by`, or `missing_dependency`.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn rollback_revision(
@@ -476,6 +476,8 @@ async fn discard_revision(
 ) -> ApiResult<Json<ConfigRevisionSummary>> {
     let account = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
     let mut tx = state.db().rw().begin().await?;
+    // A draft being published is waited for, and then is none.
+    lock_revisions(&mut tx).await?;
     let row = fetch_row(&mut *tx, id)
         .await?
         .ok_or(Error::not_found("config revision"))?;
@@ -700,15 +702,22 @@ pub async fn rollback(
     target_id: Id,
 ) -> Result<ConfigRevisionDetail> {
     // Checked with no connection held, as `publish` does. A published
-    // revision's snapshots never change, so what is read again is the same.
-    let (_, _, ops) = restorable(&mut *state.db().rw().acquire().await?, target_id).await?;
+    // revision's snapshots never change, but the checks depend on how the
+    // site is set up, which another revision may change meanwhile.
+    let mut conn = state.db().rw().acquire().await?;
+    let checked_at = current_revision_in(&mut *conn).await?;
+    let (_, _, ops) = restorable(&mut conn, target_id).await?;
+    drop(conn);
     check_op_permissions(state, viewer, &ops).await?;
     check_settings(state, account, &ops).await?;
     let mut tx = state.db().rw().begin().await?;
     lock_revisions(&mut tx).await?;
     let (target, target_rev, _) = restorable(&mut tx, target_id).await?;
-    let normalized = normalize_operations(state, &ops)?;
     let current_rev = current_revision_in(&mut *tx).await?;
+    if current_rev != checked_at {
+        return Err(Error::conflict("revision_conflict"));
+    }
+    let normalized = normalize_operations(state, &ops)?;
     let next_rev = current_rev + 1;
     let applied = apply_operations(&mut tx, state, account, ip, &normalized).await?;
     let id = state.new_id()?;

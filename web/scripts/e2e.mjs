@@ -987,6 +987,9 @@ async function guestScenarios() {
     check(s, 'an unknown path shows the not-found page', nf, await js(`document.querySelector('h1')?.textContent`));
     const nfTitle = await js('document.title');
     check(s, 'and names it in the title', nfTitle === `${words['web.not_found.title']} · ${originalName}`, nfTitle);
+    const answered = `fetch(location.href).then((r) => r.status + ' ' + r.headers.get('x-robots-tag'))`;
+    check(s, 'una-rs answers it 404, for no search engine to keep', (await js(answered)) === '404 noindex', await js(answered));
+    check(s, 'with the frame around it, and a way home', await js(`!!document.querySelector('header.bar') && !!${ui('not-found')}.querySelector('a[href="/"]')`), await js(`${ui('not-found')}?.innerHTML`));
 
     // Wrong password: the problem is worded from the catalog by its code.
     await go('/sign-in');

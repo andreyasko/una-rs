@@ -53,8 +53,11 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
 - **The app.** A member's pages are `web/src/member/page.tsx`. On a path
   outside the list it shows `elsewhere.tsx`: with `neo_url`,
   `location.replace` to the same address there (path, query and fragment);
-  without, a page that says "Not here yet". This is for addresses reached
-  inside the app; a first load is the server's redirect.
+  without, a page that says "Not here yet", when the site has a page there,
+  and "Page not found" when it has none (the shell came with the page, or the
+  layout is asked). This is for addresses reached inside the app; a first
+  load is the server's redirect, or its `404`
+  ([web-public.md](web-public.md), "Addresses with no page").
 - **No open redirect.** `neo_url` is the operator's: it must be an `http` or
   `https` address with a host and at most a path (no sign-in, query or
   fragment), or no process starts. The redirect is that address with the
@@ -85,7 +88,7 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
   `/request-invite`, `/contact` and `/unsubscribe`
   ([web-member-forms.md](web-member-forms.md), "Forms with an outcome").
   `neo_url`: empty. So
-  out of the box a member on a page the app hasn't built sees "Not here yet";
+  out of the box a member on a page the site has and the app hasn't built sees "Not here yet";
   a site that runs NEO web sets `neo_url`. A slice adds its routes to
   `MEMBER_ROUTES` in `crates/una-web/src/lib.rs` and to `una.example.toml`.
 - **Pages with a route of their own.** Most of a member's pages are the

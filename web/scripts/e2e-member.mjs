@@ -108,6 +108,13 @@ export async function memberApp(ctx) {
         check(G, 'a member on a path outside the list is told it isn’t here yet', (await text(`[data-ui="not-here-yet"] h1`)) === words['web.not_here.title'], await text(`[data-ui="not-here-yet"] h1`));
         check(G, 'and nothing is asked of the layout for it by the app', asked(/\/api\/v1\/layout\/resolve/, mark).length === 0, asked(/\/api\/v1\/layout\/resolve/, mark).map((r) => r.url));
         check(G, 'the tab names it', (await js(`document.title`)).startsWith(words['web.not_here.title']), await js(`document.title`));
+        for (const path of ['/no-such-page', '/no/such/page']) {
+            await go(path);
+            await until(ui('not-found'));
+            check(G, `a member at ${path} is told there is no such page, not that it isn't here yet`, (await text('main h1')) === words['web.not_found.title'] && (await js(`!${ui('not-here-yet')}`)), await text('main h1'));
+            const status = await js(`fetch(location.href).then((r) => r.status)`);
+            check(G, `and una-rs answers ${path} 404`, status === 404, status);
+        }
         await go('/');
         await until(`${ui('feed')}`);
         await js(`window.__kept = true`);

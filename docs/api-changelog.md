@@ -77,8 +77,9 @@ before, and by reading the commits between them.
   else changes many of the same items, wait for it; either could be `500`.
 - Fixed: `deleteComment`, and `resolveReport` and `decidePendingContent` for a
   comment, at the moment another comment in its thread is deleted, its item or
-  group is for good, or somebody who reacted to the thread is erased, wait for
-  it and answer as after it; any could be `500`.
+  group is for good, its group is made closed or secret, or somebody who
+  reacted to the thread is erased, wait for it and answer as after it; any
+  could be `500`.
 - Fixed: `editComment` at the moment the comment's group is made closed or
   secret waits for it, on a site with a CDN; either could be `500`.
 - Fixed: `react`, `vote` and `favorite` on a comment that goes for good at

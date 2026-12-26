@@ -81,6 +81,10 @@ before, and by reading the commits between them.
   it and answer as after it; any could be `500`.
 - Fixed: `editComment` at the moment the comment's group is made closed or
   secret waits for it, on a site with a CDN; either could be `500`.
+- Fixed: `react`, `vote` and `favorite` on a comment that goes for good at
+  that moment, with the last answer to a deleted one, are `404`, and
+  `resolveDiscussion` with one as its answer is `422` `unknown_answer`, as
+  after it; they could be `500`.
 - Fixed: `updateDiscussion` that takes a discussion out of its category at the
   moment that is limited to some roles leaves it without a limit. It
   kept the category's, and stayed hidden from everybody else.

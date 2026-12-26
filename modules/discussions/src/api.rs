@@ -599,6 +599,14 @@ async fn may_resolve(
     }
 }
 
+fn unknown_answer() -> Error {
+    Error::invalid(
+        "answer_id",
+        "unknown_answer",
+        "Choose a reply to this discussion.",
+    )
+}
+
 /// Marks a question resolved, optionally by one of its replies. Its author
 /// or a moderator.
 #[utoipa::path(
@@ -633,12 +641,7 @@ async fn resolve(
         .fetch_one(state.db().rw())
         .await?;
         if !ok {
-            return Err(Error::invalid(
-                "answer_id",
-                "unknown_answer",
-                "Choose a reply to this discussion.",
-            )
-            .into());
+            return Err(unknown_answer().into());
         }
     }
     let mut tx = state.db().rw().begin().await?;
@@ -650,7 +653,12 @@ async fn resolve(
         request.answer_id.map(Id::get),
     )
     .execute(&mut *tx)
-    .await?;
+    .await
+    .map_err(|e| match e.as_database_error() {
+        // The reply went for good since it was read.
+        Some(db) if db.constraint() == Some("discussions_answer_id_fkey") => unknown_answer(),
+        _ => e.into(),
+    })?;
     if updated.rows_affected() == 0 {
         return Err(Error::conflict("not_resolvable").into());
     }

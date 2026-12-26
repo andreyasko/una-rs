@@ -724,6 +724,55 @@ async fn a_reply_deleted_as_it_is_made_the_answer_is_none(pool: PgPool) {
     assert_eq!(left, None);
 }
 
+/// A reply goes for good, with the deleted comment above it, as it is made
+/// the answer: refused, as one that is gone already.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reply_gone_as_it_is_made_the_answer_is_refused(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let id = start(
+        &app,
+        &ana,
+        json!({ "title": "How?", "body_html": "<p>How do I?</p>", "resolvable": true }),
+    )
+    .await;
+    let top = replied(&app, &bob, &id, "Ask").await;
+    let under = app
+        .post(
+            &format!("/api/v1/content/{id}/comments"),
+            &bob.auth,
+            json!({ "body": "Like this", "parent_id": top }),
+        )
+        .await;
+    let last = under.body["id"].as_str().unwrap();
+    app.delete(&format!("/api/v1/comments/{top}"), &bob.auth)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+
+    // The delete has taken the reply's rows and waits for its counters.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content_stats WHERE content_id = $1 FOR UPDATE")
+        .bind(last.parse::<i64>().unwrap())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let answer = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        let path = format!("/api/v1/discussions/{id}/resolution");
+        let resolve = app.post(&path, &ana.auth, json!({ "answer_id": last }));
+        futures::join!(resolve, release).0
+    };
+    let path = format!("/api/v1/comments/{last}");
+    let (deleted, answered) = futures::join!(app.delete(&path, &bob.auth), answer);
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    answered.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "invalid_input");
+    assert_eq!(answered.body["errors"][0]["code"], "unknown_answer");
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn unread_replies_are_tracked(pool: PgPool) {
     let app = app(&pool).await;

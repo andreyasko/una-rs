@@ -1238,3 +1238,47 @@ async fn a_thread_erased_while_marks_on_it_are_erased(pool: PgPool) {
         .unwrap();
     assert_eq!(left, 0);
 }
+
+/// The last reply under a placeholder goes for good, its shared row too,
+/// while `mark` is made on it: answered as one made after.
+async fn marked_as_it_goes(pool: PgPool, mark: &str, body: Value) {
+    let app = app(&pool).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let (post, top, top_path) = commented(&app, &ana, &ana).await;
+    let last = comment(&app, &cyd, post, Some(&top)).await;
+    app.delete(&top_path, &ana.auth)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    let path = format!("/api/v1/content/{last}/{mark}");
+    let of_last = format!("/api/v1/comments/{last}");
+    let (deleted, marked) = overlap(
+        &pool,
+        STATS,
+        last.parse().unwrap(),
+        app.delete(&of_last, &cyd.auth),
+        app.put(&path, &bob.auth, body.clone()),
+    )
+    .await;
+    deleted.assert_status(StatusCode::NO_CONTENT);
+    let after = app.put(&path, &bob.auth, body).await;
+    marked.assert_problem(StatusCode::NOT_FOUND, after.code().unwrap());
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reaction_to_a_comment_deleted_meanwhile_is_refused(pool: PgPool) {
+    marked_as_it_goes(pool, "reaction", json!({ "kind": "like" })).await;
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_vote_on_a_comment_deleted_meanwhile_is_refused(pool: PgPool) {
+    marked_as_it_goes(pool, "vote", json!({ "value": 1 })).await;
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_comment_deleted_meanwhile_is_no_favorite(pool: PgPool) {
+    marked_as_it_goes(pool, "favorite", json!({})).await;
+}

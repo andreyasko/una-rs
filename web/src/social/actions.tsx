@@ -32,7 +32,7 @@ import * as outbox from '../app/outbox';
 import { problemText } from '../app/problems';
 import { needsNetwork } from '../app/online';
 import { queue, send } from '../app/send';
-import { can } from '../app/session';
+import { can, denied } from '../app/session';
 import { CardGlyph } from '../cards/glyphs';
 import { Icon } from '../frame/icon';
 import { OnIntent } from '../frame/intent';
@@ -145,7 +145,7 @@ export function ScoreCapsule(props: {
         },
         { defer: true },
     );
-    const why = (value: 1 | -1) => noVote(props.canReact !== false, shown().vote === value);
+    const why = (value: 1 | -1) => noVote(props.canReact !== false && !denied('social.react'), shown().vote === value);
     const cast = (value: 1 | -1) => {
         const words = why(value);
         if (words) return notify({ title: words });
@@ -284,7 +284,9 @@ export function ItemBar(props: BarProps): JSX.Element {
                 }
             },
         );
-    const whyNoVote = (value: 1 | -1) => noVote(props.viewer.can_react, social().vote === value);
+    /** As the item said, and still: reactions switched off for the site leave an open page too. */
+    const mayReact = () => props.viewer.can_react && !denied('social.react');
+    const whyNoVote = (value: 1 | -1) => noVote(mayReact(), social().vote === value);
     const setVote = (value: 1 | -1) => {
         const words = whyNoVote(value);
         if (words) return notify({ title: words });
@@ -369,11 +371,11 @@ export function ItemBar(props: BarProps): JSX.Element {
         <div class="social-bar" role="group" aria-label={t('web.social.actions')} data-ui="item-bar" data-id={props.id} ref={(el: HTMLDivElement) => (bar = el)}>
             {/* One's own reaction is taken back also where no new one may be given: the button stays for it, with no others to choose.
                 Others' stay counted there, and who gave them is still said. */}
-            <Show when={props.viewer.can_react || social().reaction !== null || social().reactions > 0}>
+            <Show when={mayReact() || social().reaction !== null || social().reactions > 0}>
                 <ReactButton
                     size={size()}
-                    closed={!props.viewer.can_react}
-                    kinds={props.viewer.can_react ? kinds() : []}
+                    closed={!mayReact()}
+                    kinds={mayReact() ? kinds() : []}
                     ask={askKinds}
                     given={social().reaction}
                     count={social().reactions}

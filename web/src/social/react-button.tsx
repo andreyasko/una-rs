@@ -17,10 +17,11 @@
  *
  * Where the choice can't open (its code or the site's kinds didn't come), a
  * finger and the keyboard are told why; the mouse, which asked for nothing,
- * isn't. The button is one element throughout, so a press always lands. The count
- * is the group's other button, which opens who reacted.
+ * isn't. The button is one element while a reaction may be given, so a press
+ * always lands. The count is the group's other button, which opens who reacted,
+ * and is all there is where none may be given.
  */
-import { createSignal, onCleanup, Show } from 'solid-js';
+import { createEffect, createSignal, flush, onCleanup, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { failed, pressed as onPress } from '../app/chunks';
 import { has, t } from '../app/i18n';
@@ -61,8 +62,10 @@ export function ReactButton(props: {
     const [mod, setMod] = createSignal<Awaited<ReturnType<typeof picker.get>> | null>(null);
     const first = () => props.kinds?.[0] ?? 'like';
     /** There are others to choose from, or may be: the kinds aren't known yet. */
-    const choice = () => (props.kinds ? props.kinds.length > 1 : !!props.ask);
+    const choice = () => !props.closed && (props.kinds ? props.kinds.length > 1 : !!props.ask);
     let button: HTMLButtonElement | undefined;
+    /** The button as it is drawn now: it goes while none may be given, and is another when it's back. */
+    const at = () => button!;
     let timer = 0;
     let held: { x: number; y: number } | null = null;
     /** The finger that opened the choice is still down, or its click still to come. A lift that brings no click ends it too (`LIFT_MS`). */
@@ -99,6 +102,10 @@ export function ReactButton(props: {
         clearTimeout(timer);
         setOpen(null);
     };
+    // Reactions switched off while the others are shown: there is nothing to choose, now or when they are on again.
+    createEffect(choice, (any) => {
+        if (!any) close();
+    });
     const hovers = (e: PointerEvent) => e.pointerType !== 'touch';
     const drop = () => {
         if (held) clearTimeout(timer);
@@ -159,7 +166,12 @@ export function ReactButton(props: {
                         onClick={() => {
                             if (lifting) return landed();
                             close();
+                            const bar = button?.closest('.social-bar');
                             props.onReact(props.given === null ? first() : null);
+                            if (!props.closed) return;
+                            // One's own taken back where none may be given takes the button with it: focus stays in the bar.
+                            flush();
+                            if (!button?.isConnected) (bar?.querySelector<HTMLElement>('[data-ui="reactors-open"]') ?? bar?.querySelector<HTMLElement>('button, a'))?.focus();
                         }}
                     >
                         <Show when={props.given} fallback={<Icon name={first() === 'like' ? 'thumbs-up' : 'face-slightly-smiling-plus'} />}>
@@ -197,12 +209,12 @@ export function ReactButton(props: {
                     </button>
                 </span>
             </Show>
-            <Show when={mod()}>
+            <Show when={choice() && mod()}>
                 {(m) => {
                     const Picker = m().ReactionPicker;
                     return (
                         <Picker
-                            anchor={button!}
+                            anchor={at()}
                             label={t('web.social.react.choose')}
                             open={open() !== null}
                             keyed={open() === 'keyboard'}

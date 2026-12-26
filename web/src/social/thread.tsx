@@ -38,7 +38,7 @@ import { problemText } from '../app/problems';
 import { hold, onChange } from '../app/realtime';
 import { queue } from '../app/send';
 import { useLocation } from '../app/router';
-import { activeProfile, can, me } from '../app/session';
+import { activeProfile, can, denied, me } from '../app/session';
 import { Byline } from '../blocks/parts';
 import { When } from '../member/parts';
 import * as api from './api';
@@ -218,6 +218,8 @@ function Box(props: {
     autofocus?: boolean;
     onSubmit: (body: string) => Promise<unknown>;
     onCancel?: () => void;
+    /** Whether something is written in it. */
+    onWritten?: (written: boolean) => void;
 }): JSX.Element {
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
@@ -237,6 +239,7 @@ function Box(props: {
         area.value = '';
         try {
             await props.onSubmit(body);
+            props.onWritten?.(!!area.value);
         } catch (e) {
             if (area) {
                 area.value = kept;
@@ -274,6 +277,7 @@ function Box(props: {
                 placeholder={props.label}
                 aria-invalid={fieldError() ? 'true' : undefined}
                 aria-describedby={fieldError() ? `${id}-error` : undefined}
+                onInput={(e) => props.onWritten?.(!!e.currentTarget.value)}
                 onKeyDown={(e) => {
                     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                         e.preventDefault();
@@ -468,7 +472,7 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
                                 }
                             }}
                         >
-                            <Show when={viewer().can_comment}>
+                            <Show when={viewer().can_comment && !denied('social.comment')}>
                                 <button type="button" class="button bordered pill mini" data-ui="reply" aria-expanded={replying() ? 'true' : 'false'} onClick={() => setReplying(!replying())}>
                                     {t('web.thread.reply')}
                                 </button>
@@ -535,6 +539,7 @@ export function Thread(props: {
     if (!props.first) void top.more();
     const refreshers = new Set<() => void>();
     const openers: Openers = new Map();
+    const [written, setWritten] = createSignal(false);
     let section: HTMLElement | undefined;
     let end: HTMLDivElement | undefined;
 
@@ -636,8 +641,9 @@ export function Thread(props: {
                     </button>
                 </Show>
             </div>
-            <Show when={props.canComment ?? can('social.comment')}>
-                <Box label={t('web.thread.write')} submit={t('web.thread.send')} ui="comment-box" onSubmit={(body) => top.add(body, activeProfile())} />
+            {/* Comments switched off for the site take an open page's box too, unless there are words in it to keep. */}
+            <Show when={((props.canComment ?? can('social.comment')) && !denied('social.comment')) || written()}>
+                <Box label={t('web.thread.write')} submit={t('web.thread.send')} ui="comment-box" onWritten={setWritten} onSubmit={(body) => top.add(body, activeProfile())} />
             </Show>
         </div>
     );

@@ -161,6 +161,12 @@ The bar under an item, in a feed and on its page, and under a comment
   a reaction" beside it. What a finger or the keyboard opened, a mouse passing
   over doesn't close; what a mouse opened never takes focus or gives it. These
   are NEO's timings; UNA waits 800 ms and closes after 1000.
+- **Where no reaction may be given** (reactions are off for the site, or the
+  viewer's role has none), one's own can still be taken back, by its button;
+  with none of one's own, the count stands alone with React's icon and opens
+  who reacted. A count of none draws nothing. An open page follows the site's
+  switch: what an item said of its viewer holds only while `/me` agrees
+  (`denied`, `web/src/app/session.ts`), for reactions, votes and comments.
 - **On** (a reaction or a vote given): the segment takes the soft fill and the
   pill's own edge the accent, all round (the danger colour for a vote down); a
   segment inside a group has no edge of its own.

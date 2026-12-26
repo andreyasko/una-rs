@@ -10,12 +10,12 @@ import { Specimen, type SpecimenMeta } from '../specimen';
 
 const KINDS = ['like', 'love', 'laugh', 'wow', 'sad', 'angry'];
 
-function Bar(props: { size: 'small' | 'mini' }): JSX.Element {
-    const [given, setGiven] = createSignal<string | null>(null);
+function Bar(props: { size: 'small' | 'mini'; closed?: boolean; given?: string }): JSX.Element {
+    const [given, setGiven] = createSignal<string | null>(props.given ?? null);
     const [vote, setVote] = createSignal<1 | -1 | null>(null);
     return (
-        <div class="social-bar" data-ui="reactions-bar" data-size={props.size}>
-            <ReactButton size={props.size} kinds={KINDS} given={given()} count={3 + (given() ? 1 : 0)} onReact={setGiven} onList={() => {}} />
+        <div class="social-bar" data-ui="reactions-bar" data-size={props.size} data-closed={props.closed ? '' : undefined}>
+            <ReactButton size={props.size} closed={props.closed} kinds={KINDS} given={given()} count={3 + (given() ? 1 : 0)} onReact={setGiven} onList={() => {}} />
             <ScoreView size={props.size === 'mini' ? 'compact' : 'regular'} score={12 + (vote() ?? 0)} vote={vote()} onVote={(v) => setVote(vote() === v ? null : v)} />
         </div>
     );
@@ -26,7 +26,7 @@ function ReactionsSpecimen(): JSX.Element {
         <Specimen
             id="overlays-reactions"
             title="React: a press gives the first, resting on it offers the others"
-            description="The item bar's own button. Rest a mouse on it, hold a finger on it, or press ArrowDown; the bar under it never moves. Small on an item, mini on a comment."
+            description="The item bar's own button. Rest a mouse on it, hold a finger on it, or press ArrowDown; the bar under it never moves. Small on an item, mini on a comment. The last two are where no reaction may be given: one’s own can be taken back, and the count still opens who reacted."
             source="social/react-button.tsx + ui/reaction-picker.tsx"
             tags={['reactions', 'popover', 'hover', 'density']}
         >
@@ -37,6 +37,8 @@ function ReactionsSpecimen(): JSX.Element {
                             <span class={density === 'compact' ? 'chip accent' : 'chip'}>{density === 'compact' ? 'Compact · pointer: fine' : 'Standard · touch-safe'}</span>
                             <Bar size="small" />
                             <Bar size="mini" />
+                            <Bar size="small" closed given="like" />
+                            <Bar size="mini" closed />
                         </div>
                     )}
                 </For>

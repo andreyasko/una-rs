@@ -527,6 +527,14 @@ async fn a_change_saved_outside_a_revision_is_told_to_open_clients(pool: PgPool)
     done(&app, Method::PUT, module, &boss, toggle).await;
     assert_eq!(told(&mut listener, &pool).await, [json!({})]);
 
+    // What a role may do is in `/me` too.
+    let grant = "/api/v1/admin/roles/member/permissions/social.react";
+    let without = Some(json!({ "allowed": false }));
+    done(&app, Method::PUT, grant, &boss, without).await;
+    assert_eq!(told(&mut listener, &pool).await, [json!({})]);
+    done(&app, Method::DELETE, grant, &boss, None).await;
+    assert_eq!(told(&mut listener, &pool).await, [json!({})]);
+
     // Nothing for what is refused.
     let wrong = json!({ "reactions_enabled": "no" });
     let refused = app.call(Method::PUT, uri, &boss.auth, Some(wrong)).await;

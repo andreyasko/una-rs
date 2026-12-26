@@ -962,6 +962,7 @@ async fn set_grant(
     if sensitive && request.allowed {
         una_acl::tell_owners_sensitive_in(&mut tx, state.ids(), &role, &permission).await?;
     }
+    revisions::announce_change(&mut tx).await?;
     tx.commit().await?;
     acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(StatusCode::NO_CONTENT)
@@ -994,6 +995,7 @@ async fn reset_grant(
         json!({ "role": role }),
     )
     .await?;
+    revisions::announce_change(&mut tx).await?;
     tx.commit().await?;
     acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(StatusCode::NO_CONTENT)

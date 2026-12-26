@@ -94,12 +94,17 @@ impl TestApp {
         .fetch_one(&mut conn)
         .await
         .unwrap();
-        let ahead = chrono::Duration::microseconds(ahead) + by;
+        // The database's clock may run a little behind this machine's, or
+        // ahead of it, and either stamps what the other finds due: both go
+        // on from the later of the two.
+        let machine = Utc::now();
+        let to = from.max(self.clock.database_now()) + by;
+        let ahead = chrono::Duration::microseconds(ahead) + (to - from);
         let first = !shadowed(&mut conn).await;
         move_database(&mut conn, ahead, first).await;
         conn.close().await.unwrap();
         // What came due while the test ran since the last travel counts too.
-        let before = self.travelled.lock().unwrap().replace(from + by);
+        let before = self.travelled.lock().unwrap().replace(to);
         // Not only when the database moves first: another app on it may have
         // moved it, and knows nothing of this one's pools.
         if before.is_none() {
@@ -107,11 +112,11 @@ impl TestApp {
                 reopen(pool).await;
             }
         }
-        self.clock.set(self.clock.now().max(from) + by);
-        self.clock.set_database_ahead(ahead);
+        self.clock.set((self.clock.now() + by).max(to));
+        self.clock.set_database_ahead(to - machine);
         self.sync().await;
         let since = before.unwrap_or(from);
-        self.kernel.time_passed(since, from + by).await.unwrap();
+        self.kernel.time_passed(since, to).await.unwrap();
     }
 }
 

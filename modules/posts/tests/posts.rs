@@ -631,6 +631,54 @@ async fn covers_attachments_categories_and_sorts(pool: PgPool) {
     );
 }
 
+/// An edit answers with what it saved, also before the change listener has
+/// told the caches: here it is never told.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edits_answer_doesnt_wait_for_the_caches(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let created = app
+        .post_by(&ana)
+        .text("<p>Read https://example.org/tides</p>")
+        .with_cover()
+        .with_pictures(2)
+        .create()
+        .await;
+    app.kernel.run_pending().await.unwrap();
+    sqlx::query("UPDATE link_previews SET state = 'ready', title = 'Tides'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let uri = format!("/api/v1/posts/{created}");
+    let shown = |post: &Value| {
+        (
+            post["cover"].is_object(),
+            post["media"].as_array().unwrap().len(),
+            post["links"].as_array().unwrap().len(),
+        )
+    };
+    let before = app.get(&uri, &ana.auth).await;
+    assert_eq!(shown(&before.body), (true, 2, 1), "{}", before.body);
+
+    sqlx::raw_sql(
+        "ALTER TABLE media DISABLE TRIGGER USER;
+         ALTER TABLE content_links DISABLE TRIGGER USER;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let edited = app
+        .patch(
+            &uri,
+            &ana.auth,
+            json!({ "media_ids": [], "cover_media_id": null, "body_html": "<p>None</p>" }),
+        )
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+    assert_eq!(shown(&edited.body), (false, 0, 0), "{}", edited.body);
+}
+
 /// The cover an edit replaces or takes off leaves the post, but for one the
 /// same edit names as an attachment. A cover is an image.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

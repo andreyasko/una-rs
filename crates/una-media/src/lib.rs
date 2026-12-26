@@ -432,10 +432,15 @@ pub async fn for_content(state: &AppState, content_ids: &[Id]) -> Result<HashMap
 pub struct StoredMedia(api::MediaRow);
 
 /// The media of each of `content_ids` that has any, in order, unsigned.
+/// A write answers with what it saved, which the in-memory copies learn of
+/// only a moment later, so it reads past them.
 pub async fn stored_for_content(
     state: &AppState,
     content_ids: &[Id],
 ) -> Result<HashMap<Id, Vec<StoredMedia>>> {
+    if state.reads_primary() {
+        return load_stored_for_content(state, content_ids).await;
+    }
     let rows = state
         .ext::<ContentMedia>()
         .0

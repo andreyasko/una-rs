@@ -216,6 +216,7 @@ function Box(props: {
     value?: string;
     ui: string;
     autofocus?: boolean;
+    hidden?: boolean;
     onSubmit: (body: string) => Promise<unknown>;
     onCancel?: () => void;
     /** Whether something is written in it. */
@@ -256,6 +257,7 @@ function Box(props: {
         <form
             class="thread-box"
             data-ui={props.ui}
+            hidden={props.hidden}
             onSubmit={(e) => {
                 e.preventDefault();
                 void submit();
@@ -399,17 +401,27 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
         setOpen(next);
         if (next && !below.loaded()) void below.more();
     };
+    /** The reply's box has words in it; they are on their way. */
+    const [written, setWritten] = createSignal(false);
+    const [sending, setSending] = createSignal(false);
+    const closeReply = () => {
+        setReplying(false);
+        setWritten(false);
+    };
     const reply = async (body: string) => {
         setOpen(true);
-        setReplying(false);
+        // Out of sight as it is sent, not gone: a refusal brings it back with its words and why.
+        setSending(true);
         // What is there is read first, so the new reply lands after it.
-        if (!below.loaded() && c().replies > 0) await below.more();
         try {
+            if (!below.loaded() && c().replies > 0) await below.more();
             await below.add(body, activeProfile());
             props.within.replace({ ...c(), replies: c().replies + 1 });
-        } catch (e) {
-            setReplying(true);
-            throw e;
+            closeReply();
+        } finally {
+            setSending(false);
+            // Drawn first: words and focus go back into it.
+            flush();
         }
     };
     let row: HTMLLIElement | undefined;
@@ -473,15 +485,16 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
                             }}
                         >
                             <Show when={viewer().can_comment && !denied('social.comment')}>
-                                <button type="button" class="button bordered pill mini" data-ui="reply" aria-expanded={replying() ? 'true' : 'false'} onClick={() => setReplying(!replying())}>
+                                <button type="button" class="button bordered pill mini" data-ui="reply" aria-expanded={replying() ? 'true' : 'false'} onClick={() => (replying() ? closeReply() : setReplying(true))}>
                                     {t('web.thread.reply')}
                                 </button>
                             </Show>
                         </ItemBar>
                     )}
                 </Show>
-                <Show when={replying()}>
-                    <Box label={t('web.thread.reply_to', { name: c().author?.display_name ?? '' })} submit={t('web.thread.reply')} ui="reply-box" autofocus onSubmit={reply} onCancel={() => setReplying(false)} />
+                {/* As the thread's own box: comments switched off for the site take it, unless there are words in it to keep. */}
+                <Show when={replying() && (!denied('social.comment') || written())}>
+                    <Box label={t('web.thread.reply_to', { name: c().author?.display_name ?? '' })} submit={t('web.thread.reply')} ui="reply-box" autofocus hidden={sending()} onWritten={setWritten} onSubmit={reply} onCancel={closeReply} />
                 </Show>
             </div>
             <Show when={c().replies > 0 || below.level().entries.length > 0}>

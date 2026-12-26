@@ -89,7 +89,8 @@ export function ReactButton(props: {
         if (!choice()) return;
         void Promise.all([picker.get(), kinds()]).then(
             ([m, all]) => {
-                if (all.length < 2) return;
+                // Reactions may have been switched off while the code came.
+                if (all.length < 2 || !choice()) return;
                 // A pointer that left while the code came opens nothing, nor does it take over what is open.
                 if (by === 'pointer' && (open() || !button?.matches(':hover'))) return;
                 setMod(() => m);
@@ -102,10 +103,6 @@ export function ReactButton(props: {
         clearTimeout(timer);
         setOpen(null);
     };
-    // Reactions switched off while the others are shown: there is nothing to choose, now or when they are on again.
-    createEffect(choice, (any) => {
-        if (!any) close();
-    });
     const hovers = (e: PointerEvent) => e.pointerType !== 'touch';
     const drop = () => {
         if (held) clearTimeout(timer);
@@ -115,6 +112,14 @@ export function ReactButton(props: {
         clearTimeout(lift);
         lifting = false;
     };
+    // Reactions switched off while the others are shown, or a finger holds the button: there is nothing to choose, now or
+    // when they are on again, and the finger's lift won't come from a button that is gone.
+    createEffect(choice, (any) => {
+        if (any) return;
+        drop();
+        landed();
+        close();
+    });
 
     return (
         <>

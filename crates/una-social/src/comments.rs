@@ -980,7 +980,8 @@ impl Job for SweepCommentRows {
     async fn run(self, state: AppState) -> anyhow::Result<()> {
         // A batch locks the note, so two runs at once take turns, and moves
         // it on with what it deleted. A comment and its shared row are
-        // written together: one without the other is one left behind.
+        // written together: one without the other is one left behind. Those
+        // are taken in the order of their ids, as a group being closed does.
         una_kernel::jobs::in_batches(SWEEP_BATCH as u64, crate::PRUNE_BUDGET, || async {
             let read = sqlx::query_scalar!(
                 r#"WITH note AS (
@@ -988,10 +989,13 @@ impl Job for SweepCommentRows {
                    ), batch AS (
                        SELECT c.id, c.kind FROM note JOIN content c ON c.id > note.after AND c.id <= note.until
                        ORDER BY c.id LIMIT $1
-                   ), swept AS (
-                       DELETE FROM content WHERE id IN (
+                   ), held AS MATERIALIZED (
+                       SELECT id FROM content WHERE id IN (
                            SELECT b.id FROM batch b
                            WHERE b.kind = 'comment' AND NOT EXISTS (SELECT 1 FROM comments cm WHERE cm.id = b.id))
+                       ORDER BY id FOR UPDATE
+                   ), swept AS (
+                       DELETE FROM content WHERE id IN (SELECT id FROM held)
                    ), moved AS (
                        UPDATE comment_rows_sweep SET after = (SELECT max(id) FROM batch)
                        WHERE EXISTS (SELECT 1 FROM batch)

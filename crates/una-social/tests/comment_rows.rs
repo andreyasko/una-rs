@@ -281,3 +281,46 @@ async fn rows_left_behind_before_are_swept(pool: PgPool) {
     );
     assert_eq!(count(&pool, &bobs).await, 0);
 }
+
+/// The sweep takes a batch's rows in the order of their ids, as every change
+/// to many does (a group being closed), wherever the table has them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn rows_left_behind_are_swept_in_order(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let post = item(&app, &ana).await;
+    rows(&pool, &ana, post, 1, 2).await;
+    for sql in [
+        "ALTER TABLE comments DISABLE TRIGGER comments_content_deleted",
+        "DELETE FROM comments",
+        "ALTER TABLE comments ENABLE TRIGGER comments_content_deleted",
+        // Written again, so the table has it last.
+        "UPDATE content SET updated_at = now() WHERE id = 1",
+        "INSERT INTO comment_rows_sweep (until) SELECT max(id) FROM content",
+        "ANALYZE content, comments, comment_rows_sweep",
+        "INSERT INTO jobs (id, kind, payload) VALUES (1, 'social.sweep_comment_rows', 'null')",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    let mut gate = pool.begin().await.unwrap();
+    una_content::hold_all(&mut gate, &[1]).await.unwrap();
+    let many = async {
+        let mut tx = pool.begin().await.unwrap();
+        let held = una_content::hold_all(&mut tx, &[1, 2]).await;
+        tx.commit().await.unwrap();
+        held
+    };
+    let swept = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        futures::join!(app.kernel.run_pending(), release).0
+    };
+    let (held, ran) = futures::join!(many, swept);
+    held.unwrap();
+    ran.unwrap();
+    assert_eq!(count(&pool, "jobs WHERE last_error IS NOT NULL").await, 0);
+    assert_eq!(count(&pool, ORPHANS).await, 0);
+}

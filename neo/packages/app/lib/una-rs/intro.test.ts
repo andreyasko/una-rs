@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { holdsIntro, introWords } from './intro.ts';
+import { holdsIntro, introAction, introWords } from './intro.ts';
 
 const intro = {
     title: 'Connect. Share. Create.',
@@ -32,4 +32,12 @@ test('a page with an intro is a landing, which draws no cover', () => {
     assert.equal(holdsIntro([{ blocks: [{ kind: 'layout.intro' }] }, { blocks: [{ kind: 'layout.form' }] }]), true);
     assert.equal(holdsIntro([{ blocks: [{ kind: 'identity.dashboard' }] }]), false);
     assert.equal(holdsIntro([]), false);
+});
+
+test("the button's label is in the viewer's language, else the default's", () => {
+    const action = { label: 'Get in touch', href: '/contact' };
+    const translations = { de: { title: 'T', slogan: '', action: 'Kontakt' }, ru: { title: 'Т', slogan: '' } };
+    assert.deepEqual(introAction({ action, translations }, 'de-AT'), { label: 'Kontakt', href: '/contact' });
+    assert.deepEqual(introAction({ action, translations }, 'ru'), action);
+    assert.equal(introAction({ action: null, translations }, 'de'), null);
 });

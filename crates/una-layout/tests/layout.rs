@@ -1691,12 +1691,41 @@ async fn intro_blocks_check_their_words(pool: PgPool) {
     let title = intro["title"].as_str().unwrap();
     assert!(title.starts_with("Hi ") && !title.contains('{'), "{title}");
     assert_eq!(intro["illustration"], false);
+    // What a block saved without them says of its picture and its button.
+    assert_eq!(intro["picture"], "shapes");
+    assert_eq!(intro["action"], Value::Null);
+
+    // A phone, and a button to a page of the site or to another site.
+    for href in ["/contact", "https://example.com/hello"] {
+        page["blocks"][0]["params"] = json!({
+            "title": "x",
+            "picture": "phone",
+            "action": { "label": "Get in touch", "href": href },
+            "translations": { "de": { "title": "y", "slogan": "", "action": "Kontakt" } },
+        });
+        let saved = app.put(&path, &boss.auth, page.clone()).await;
+        assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+        let resolved = resolve(&app, &Auth::None, "/home").await.body;
+        let intro = &block(&resolved, "layout.intro")["data"];
+        assert_eq!(intro["picture"], "phone");
+        assert_eq!(
+            intro["action"],
+            json!({ "label": "Get in touch", "href": href })
+        );
+        assert_eq!(intro["translations"]["de"]["action"], "Kontakt");
+    }
     for params in [
         json!({ "title": " " }),
         json!({ "title": "x".repeat(121) }),
         json!({ "title": "x", "slogan": "x".repeat(301) }),
         json!({ "title": "x", "translations": { "not a locale": { "title": "x" } } }),
         json!({ "title": "x", "html": "<b>x</b>" }),
+        json!({ "title": "x", "picture": "cat" }),
+        json!({ "title": "x", "action": { "label": " ", "href": "/contact" } }),
+        json!({ "title": "x", "action": { "label": "x".repeat(41), "href": "/contact" } }),
+        json!({ "title": "x", "action": { "label": "x", "href": "javascript:alert(1)" } }),
+        json!({ "title": "x", "action": { "label": "x", "href": "//example.com" } }),
+        json!({ "title": "x", "translations": { "de": { "title": "y", "action": "" } } }),
     ] {
         page["blocks"][0]["params"] = params.clone();
         let bad = app.put(&path, &boss.auth, page.clone()).await;

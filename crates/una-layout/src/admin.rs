@@ -454,6 +454,8 @@ fn text_params(
 /// Most characters of an intro's title and slogan, as the splash's.
 const MAX_INTRO_TITLE: usize = 120;
 const MAX_INTRO_SLOGAN: usize = 300;
+/// Most characters of an intro's button.
+const MAX_INTRO_ACTION: usize = 40;
 
 fn intro_params(
     block: &BlockInput,
@@ -492,6 +494,7 @@ fn intro_params(
     for (locale, text) in &intro.translations {
         words(format!("translations.{locale}."), &text.title, &text.slogan);
     }
+    intro_action(&intro, at, errors);
     if intro.translations.len() > crate::MAX_TRANSLATIONS {
         errors.push(FieldError::new(
             at("params.translations"),
@@ -510,6 +513,39 @@ fn intro_params(
         return Value::Null;
     }
     serde_json::to_value(intro).unwrap_or(Value::Null)
+}
+
+/// The button: a label in each language, and somewhere to go.
+fn intro_action(intro: &IntroParams, at: &impl Fn(&str) -> String, errors: &mut Vec<FieldError>) {
+    let mut label = |field: String, text: &str| {
+        if !(1..=MAX_INTRO_ACTION).contains(&text.trim().chars().count()) {
+            errors.push(FieldError::new(
+                at(&format!("params.{field}")),
+                "invalid_length",
+                format!("1 to {MAX_INTRO_ACTION} characters."),
+            ));
+        }
+    };
+    for (locale, text) in &intro.translations {
+        if let Some(text) = &text.action {
+            label(format!("translations.{locale}.action"), text);
+        }
+    }
+    let Some(action) = &intro.action else { return };
+    label("action.label".to_owned(), &action.label);
+    let href = action.href.clone();
+    let target = if href.starts_with('/') {
+        Target::Route { path: href }
+    } else {
+        Target::Url { href }
+    };
+    if let Err(message) = target.check() {
+        errors.push(FieldError::new(
+            at("params.action.href"),
+            "invalid_target",
+            message,
+        ));
+    }
 }
 
 fn menu_params(

@@ -201,12 +201,12 @@ const headingBlock = (page: ResolvedPage) => {
 /** The page una-rs resolved: inside the boundary, so its title is known when it names itself. */
 function Page(props: { page: ResolvedPage }): JSX.Element {
     // The site's front page (its splash, or a landing's intro at `/`) welcomes to the site, as UNA's home page and the
-    // server's <title> do (meta.rs); a page about something, by it.
+    // server's <title> do (meta.rs), unless its title was set for this site; a page about something, by it.
     const location = useLocation();
     /** The tab added to the page that the address names, which names the browser's tab too. */
     const tab = () => props.page.profile_tabs?.items.find((i) => i.id === props.page.profile_tabs?.shown);
     const about = () => (tab() ? t('web.groups.title', { section: tab()!.name, name: heading(props.page) }) : heading(props.page));
-    const front = () => !!props.page.splash || (location.pathname === '/' && props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'layout.intro')));
+    const front = () => !!props.page.splash || (location.pathname === '/' && !(props.page.title && !props.page.title_key) && props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'layout.intro')));
     const name = () => nameOf(props.page.title, props.page.title_key);
     useTitle(() => (front() ? welcome() : about() || withCategory(props.page.cells.flatMap((c) => c.blocks), name())));
     const Splash = BLOCKS[SPLASH];

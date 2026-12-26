@@ -15,6 +15,11 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: a landing's intro (`IntroBlockData`) says which `picture` it has,
+  `shapes` or `phone` (a phone with a sample feed, beside the words), and may
+  have an `action`: a button with a `label` and an `href`, a path on the site
+  or an http or https address. A translation may word the button too. An
+  intro saved without them is answered with `shapes` and no button.
 - New: `ResolvedBlock.from_path`: whether a segment of the page's path is
   among the block's parameters, so that it is about what the address names. A
   person's, a group's or an item's own block that says so is what the page is

@@ -39,6 +39,7 @@ const i18n = 'data:text/javascript,' + encodeURIComponent(
 const chunks = 'data:text/javascript,' + encodeURIComponent(
     `export const pressed = (load) => ({ get: load });
      export const failed = () => {};
+     export const patient = (load) => load;
      export const newBuild = () => Promise.resolve(false);`,
 );
 

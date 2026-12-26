@@ -138,6 +138,39 @@ async fn what_was_asked_is_kept_whole() {
 }
 
 #[tokio::test]
+async fn a_form_of_any_size_is_read() {
+    let http = fake_http().await;
+    http.stub(Method::POST, "/files", Answer::json(1));
+    let file = "a&".repeat(1_500_000);
+    let form = [("file", file.as_str()), ("name", "long")];
+    outbound::post_form::<Value>(&url(&http, "/files"), true, &form, HeaderMap::new(), LIMIT)
+        .await
+        .unwrap();
+    let asked = http.assert_called(Method::POST, "/files").form();
+    assert!(asked["file"] == file);
+    assert_eq!(asked["name"], "long");
+}
+
+/// It would never match, and so say that nothing was asked.
+#[tokio::test]
+async fn a_path_with_a_query_isnt_taken_for_one_nobody_asked_for() {
+    let http = fake_http().await;
+    http.stub(Method::GET, "/search", Answer::json(1));
+    get(&http, "/search?q=1").await.unwrap();
+    for path in ["/search?q=1", "search"] {
+        let counted = panic_of(|| {
+            http.count(Method::GET, path);
+        });
+        let never = panic_of(|| {
+            http.assert_called_times(Method::GET, path, 0);
+        });
+        for said in [counted, never] {
+            assert!(said.contains("has no query"), "{said}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_late_or_dropped_answer_fails_the_call() {
     let http = fake_http().await;
     let late = Answer::json("late").delay(Duration::from_mins(1));

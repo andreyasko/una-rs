@@ -270,7 +270,7 @@ back-dating rows:
 
 ```rust
 app.travel(Duration::from_hours(2)).await;
-app.kernel.run_pending().await?;
+app.kernel.run_pending().await.unwrap();
 ```
 
 `TestApp::travel` moves the app's clock and the database's `now()` together,
@@ -280,8 +280,11 @@ back. End transactions before the first one. Take a time to wait for from
 `app.clock.database_now()`, since `app.clock.now()` stands weeks away from
 the database's time until the first travel. For a module's own code to
 follow, it says `now()` in SQL, not `CURRENT_DATE`, `CURRENT_TIMESTAMP` or
-`localtimestamp`, and in Rust compares what the database stamped with
-`state.clock().database_now()`, not `Utc::now()`.
+`LOCALTIMESTAMP`, and in Rust compares what the database stamped with
+`state.clock().database_now()`, not `Utc::now()`. Column defaults follow
+however they say it. A view, a `CHECK` constraint, a row policy, a trigger's
+`WHEN` and a function whose body isn't in quotes keep the real time: Postgres
+bound their `now()` when the migration made them.
 
 What a module calls out to is stood in for by a server on this machine:
 

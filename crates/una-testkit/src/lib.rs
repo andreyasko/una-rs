@@ -35,13 +35,13 @@ pub use letters::mailboxes;
 pub use recorded::Notified;
 pub use replica::Replica;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use chrono::{TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -162,6 +162,8 @@ pub struct TestApp {
     pub kernel: Kernel,
     pub clock: Arc<ManualClock>,
     next_sync: AtomicU64,
+    /// Up to when time has passed for this app: `None` before it travels.
+    travelled: Mutex<Option<DateTime<Utc>>>,
     shutdown: tokio_util::sync::CancellationToken,
     _tasks: tokio::task::JoinSet<()>,
 }
@@ -365,6 +367,7 @@ impl TestApp {
             kernel,
             clock,
             next_sync: AtomicU64::new(0),
+            travelled: Mutex::new(None),
             shutdown,
             _tasks: tasks,
         };

@@ -11,14 +11,20 @@
 //! A test that never travels has none of this.
 //!
 //! What stays behind:
-//! - `CURRENT_DATE` and `CURRENT_TIMESTAMP` in a statement, which are
-//!   syntax and not a name a schema can shadow: write `now()::date`.
+//! - `CURRENT_DATE`, `CURRENT_TIMESTAMP` and `LOCALTIMESTAMP` in a
+//!   statement, which are syntax and not a name a schema can shadow: write
+//!   `now()::date`.
+//! - What else is bound to Postgres's `now()` when it is made: views,
+//!   `CHECK` constraints, row policies, a trigger's `WHEN`, and functions
+//!   whose body is SQL and not a string (`RETURN now()`). Put the `now()`
+//!   in the statement or in a function with a body in quotes.
 //! - Rust that reads the machine's clock itself, as signed file links and
 //!   what is said to Stripe do.
 //! - A pool or connection the app doesn't have, open since before the
-//!   first travel; the app's own `LISTEN` connection, which only hears of
-//!   changes; and a second app on the same database: its clock and
-//!   caches, though not its database.
+//!   first travel, and the app's own `LISTEN` connection, which only hears
+//!   of changes.
+//! - A second app on the same database, until it travels too, by nothing
+//!   if need be: its clock, its caches and the pools it doesn't share.
 
 use std::time::Duration;
 
@@ -32,19 +38,31 @@ use crate::TestApp;
 /// How long travelling waits for connections and locks a test holds.
 const PATIENCE: Duration = Duration::from_secs(5);
 
+/// Postgres's code for a wait ended by `lock_timeout`.
+const LOCK_NOT_AVAILABLE: &str = "55P03";
+
 /// The statements that bind to the shadow what is bound to Postgres's own
 /// functions: run under a search path that finds the shadow first.
 const REBIND: &str = r#"
 SELECT format('ALTER TABLE %s ALTER COLUMN %I SET DEFAULT %s', d.adrelid::regclass, a.attname,
-              replace(replace(e.text, 'CURRENT_DATE', 'now()::date'), 'CURRENT_TIMESTAMP', 'now()'))
+              regexp_replace(regexp_replace(regexp_replace(e.text,
+                  '\mCURRENT_DATE\M', 'now()::date', 'g'),
+                  '\mCURRENT_TIMESTAMP\M(\(\d\))?', 'now()::timestamptz\1', 'g'),
+                  '\mLOCALTIMESTAMP\M(\(\d\))?', 'now()::timestamp\1', 'g'))
 FROM pg_attrdef d
 JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum AND a.attgenerated = ''
 CROSS JOIN LATERAL (SELECT pg_get_expr(d.adbin, d.adrelid) AS text) e
-WHERE e.text ~ '\m(now|clock_timestamp)\(\)|\mCURRENT_(DATE|TIMESTAMP)\M'
+WHERE e.text ~ '\m(now|clock_timestamp)\(\)|\m(CURRENT_DATE|CURRENT_TIMESTAMP|LOCALTIMESTAMP)\M'
 UNION ALL
-SELECT format('ALTER ROUTINE %s SET search_path TO una_clock, %s', p.oid::regprocedure,
-              substr(c.setting, length('search_path=') + 1))
-FROM pg_proc p CROSS JOIN LATERAL unnest(p.proconfig) AS c (setting)
+-- Postgres looks in `pg_catalog` before a path that doesn't name it, so it is
+-- named here: the shadow has to come before it. An empty path is kept as `""`.
+SELECT format('ALTER ROUTINE %s SET search_path TO %s', p.oid::regprocedure,
+              concat_ws(', ', 'una_clock',
+                        CASE WHEN s.path !~ '\mpg_catalog\M' THEN 'pg_catalog' END,
+                        nullif(s.path, '""')))
+FROM pg_proc p
+CROSS JOIN LATERAL unnest(p.proconfig) AS c (setting)
+CROSS JOIN LATERAL (SELECT substr(c.setting, length('search_path=') + 1) AS path) s
 WHERE c.setting LIKE 'search\_path=%'
 "#;
 
@@ -80,7 +98,11 @@ impl TestApp {
         let first = !shadowed(&mut conn).await;
         move_database(&mut conn, ahead, first).await;
         conn.close().await.unwrap();
-        if first {
+        // What came due while the test ran since the last travel counts too.
+        let before = self.travelled.lock().unwrap().replace(from + by);
+        // Not only when the database moves first: another app on it may have
+        // moved it, and knows nothing of this one's pools.
+        if before.is_none() {
             for pool in [db.rw(), db.ro(), db.direct(), db.aside()] {
                 reopen(pool).await;
             }
@@ -88,7 +110,8 @@ impl TestApp {
         self.clock.set(self.clock.now().max(from) + by);
         self.clock.set_database_ahead(ahead);
         self.sync().await;
-        self.kernel.time_passed(from, from + by).await.unwrap();
+        let since = before.unwrap_or(from);
+        self.kernel.time_passed(since, from + by).await.unwrap();
     }
 }
 
@@ -140,10 +163,14 @@ async fn move_database(conn: &mut PgConnection, ahead: chrono::Duration, first: 
         sql.push_str(&shadow);
     }
     let mut tx = conn.begin().await.unwrap();
-    sqlx::raw_sql(AssertSqlSafe(sql))
-        .execute(&mut *tx)
-        .await
-        .expect("moving the database's time: is a transaction still open?");
+    if let Err(e) = sqlx::raw_sql(AssertSqlSafe(sql)).execute(&mut *tx).await {
+        let code = e.as_database_error().and_then(|e| e.code());
+        let hint = match code.as_deref() {
+            Some(LOCK_NOT_AVAILABLE) => " (is a transaction still open?)",
+            _ => "",
+        };
+        panic!("moving the database's time{hint}: {e}");
+    }
     tx.commit().await.unwrap();
 }
 

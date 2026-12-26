@@ -23,6 +23,7 @@
 //! [`travel`](TestApp::travel).
 
 use std::fmt;
+use std::panic::Location;
 use std::time::Duration;
 
 use axum::http::StatusCode;
@@ -32,11 +33,12 @@ use una_core::Clock;
 
 use crate::{Member, Reply, TestApp};
 
-/// A PNG of one pixel, which every route that takes an image takes.
+/// A PNG of one pixel, whole: background work decodes it, and an upload it
+/// can't decode is lost to whatever it was for.
 const PICTURE: &[u8] = &[
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
     0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
-    0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
     0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
     0x42, 0x60, 0x82,
 ];
@@ -59,12 +61,15 @@ impl fmt::Display for Made {
 }
 
 /// What a kind calls the fields that builders name alike, `None` for one it
-/// doesn't have.
+/// doesn't have. Its route would ignore a field it doesn't know, and make
+/// something else than the test reads as making.
 #[derive(Debug, Clone, Copy)]
 struct Kind {
     title: Option<&'static str>,
     text: Option<&'static str>,
     parent: Option<&'static str>,
+    /// Which it has of the fields that every kind calls the same.
+    has: &'static [&'static str],
     /// Where its answer has the item's id.
     id: &'static str,
     /// How many pictures it can't be made without, when nothing is attached.
@@ -75,9 +80,22 @@ const ANY: Kind = Kind {
     title: None,
     text: None,
     parent: None,
+    has: &[],
     id: "/id",
     pictures: 0,
 };
+
+const GROUP: &str = "context_id";
+const CATEGORY: &str = "category_id";
+const AUDIENCE: &str = "audience";
+const COVER: &str = "cover_media_id";
+const MEDIA: &str = "media_ids";
+const POLL: &str = "poll";
+const PUBLISH_AT: &str = "publish_at";
+
+/// The line of the test a call is on, which a panic in here says: the dev
+/// profile has no debug info for a backtrace to say it.
+type Line = &'static Location<'static>;
 
 /// Something about to be made, as its author. Nothing is sent before
 /// [`create`](Self::create) or [`attempt`](Self::attempt).
@@ -120,6 +138,18 @@ impl<'a> Builder<'a> {
         name.unwrap_or_else(|| panic!("{route} has no {what} a builder knows: use `set`"))
     }
 
+    #[track_caller]
+    fn set_known(self, field: &'static str, what: &str, value: impl Serialize) -> Self {
+        self.assert_has(field, what);
+        self.set(field, value)
+    }
+
+    #[track_caller]
+    fn assert_has(&self, field: &'static str, what: &str) {
+        let has = self.kind.has.contains(&field);
+        self.known(has.then_some(field), what);
+    }
+
     /// Its title; a group's or an organization's name.
     #[track_caller]
     pub fn title(self, title: impl Into<String>) -> Self {
@@ -142,65 +172,76 @@ impl<'a> Builder<'a> {
         self.set(name, parent.to_string())
     }
 
+    #[track_caller]
     pub fn in_group(self, group: impl fmt::Display) -> Self {
-        self.set("context_id", group.to_string())
+        self.set_known(GROUP, "group", group.to_string())
     }
 
+    #[track_caller]
     pub fn in_category(self, category: impl fmt::Display) -> Self {
-        self.set("category_id", category.to_string())
+        self.set_known(CATEGORY, "category", category.to_string())
     }
 
     /// Who may see it: `public`, `members`, `followers`, `friends`,
     /// `private`.
+    #[track_caller]
     pub fn audience(self, audience: &str) -> Self {
-        self.set("audience", audience)
+        self.set_known(AUDIENCE, "audience", audience)
     }
 
     /// Shown only to these friends of the author.
+    #[track_caller]
     pub fn selected(self, friends: &[&Member]) -> Self {
         let ids: Vec<_> = friends.iter().map(|m| m.profile_id).collect();
         self.audience("selected").set("selected_profiles", ids)
     }
 
     /// A cover, uploaded when the item is made.
+    #[track_caller]
     pub fn with_cover(mut self) -> Self {
+        self.assert_has(COVER, "cover");
         self.cover = true;
         self
     }
 
     /// `n` pictures, uploaded when the item is made.
+    #[track_caller]
     pub fn with_pictures(mut self, n: usize) -> Self {
+        self.assert_has(MEDIA, "uploads");
         self.pictures = Some(n);
         self
     }
 
     /// An upload there is already. An upload is used once.
+    #[track_caller]
     pub fn attach(mut self, media: impl fmt::Display) -> Self {
+        self.assert_has(MEDIA, "uploads");
         self.attached().push(json!(media.to_string()));
         self
     }
 
     fn attached(&mut self) -> &mut Vec<Value> {
         self.fields
-            .entry("media_ids")
+            .entry(MEDIA)
             .or_insert_with(|| json!([]))
             .as_array_mut()
             .expect("`media_ids` is a list")
     }
 
     /// A poll with two answers.
+    #[track_caller]
     pub fn with_poll(self) -> Self {
-        self.set(
-            "poll",
-            json!({ "question": "Tea or coffee?", "options": ["Tea", "Coffee"] }),
-        )
+        let poll = json!({ "question": "Tea or coffee?", "options": ["Tea", "Coffee"] });
+        self.set_known(POLL, "poll", poll)
     }
 
     /// Published `after` this long, by the database's time, which decides
     /// when: [`travel`](TestApp::travel) that far and run what is pending.
+    #[track_caller]
     pub fn scheduled(self, after: Duration) -> Self {
         let at = self.app.clock.database_now() + after;
-        self.set("status", "scheduled").set("publish_at", at)
+        self.set_known(PUBLISH_AT, "time to be published", at)
+            .set("status", "scheduled")
     }
 
     /// Asks for it and gives whatever was answered, for a test of who is
@@ -208,17 +249,22 @@ impl<'a> Builder<'a> {
     ///
     /// # Panics
     /// When a picture asked for isn't taken.
-    pub async fn attempt(mut self) -> Reply {
+    #[track_caller]
+    pub fn attempt(self) -> impl Future<Output = Reply> {
+        self.send(Location::caller())
+    }
+
+    async fn send(mut self, line: Line) -> Reply {
         if self.cover {
-            let cover = self.app.media(self.who).await;
-            self.fields.insert("cover_media_id".into(), json!(cover.id));
+            let cover = self.app.picture(self.who, line).await;
+            self.fields.insert(COVER.into(), json!(cover.id));
         }
-        let needed = match self.fields.get("media_ids") {
+        let needed = match self.fields.get(MEDIA) {
             Some(_) => 0,
             None => self.kind.pictures,
         };
         for _ in 0..self.pictures.unwrap_or(needed) {
-            let picture = self.app.media(self.who).await;
+            let picture = self.app.picture(self.who, line).await;
             self.attached().push(json!(picture.id));
         }
         self.app
@@ -230,10 +276,15 @@ impl<'a> Builder<'a> {
     ///
     /// # Panics
     /// When the answer isn't `201 Created` with an id, naming the route, the
-    /// status and the body.
-    pub async fn create(self) -> Made {
+    /// test's line, the status and the body.
+    #[track_caller]
+    pub fn create(self) -> impl Future<Output = Made> {
+        self.make(Location::caller())
+    }
+
+    async fn make(self, line: Line) -> Made {
         let (route, id) = (self.route.clone(), self.kind.id);
-        made(&route, id, self.attempt().await)
+        made(line, &route, id, self.send(line).await)
     }
 
     /// Makes `n`, one after the other, oldest first. Those with a title have
@@ -241,7 +292,12 @@ impl<'a> Builder<'a> {
     ///
     /// # Panics
     /// As [`create`](Self::create) does.
-    pub async fn create_many(self, n: usize) -> Vec<Made> {
+    #[track_caller]
+    pub fn create_many(self, n: usize) -> impl Future<Output = Vec<Made>> {
+        self.make_many(n, Location::caller())
+    }
+
+    async fn make_many(self, n: usize, line: Line) -> Vec<Made> {
         let title = self.kind.title.and_then(|name| {
             let title = self.fields.get(name)?.as_str()?;
             Some((name, title.to_owned()))
@@ -252,16 +308,23 @@ impl<'a> Builder<'a> {
             if let Some((name, title)) = &title {
                 one = one.set(name, format!("{title} {nth}"));
             }
-            all.push(one.create().await);
+            all.push(one.make(line).await);
         }
         all
     }
 }
 
-fn made(route: &str, id: &str, reply: Reply) -> Made {
-    expect(route, &reply, StatusCode::CREATED);
+/// What a route calls a tie between two members, and how it answers.
+type Tie = (&'static str, StatusCode);
+
+const FOLLOW: Tie = ("follow", StatusCode::NO_CONTENT);
+const FRIEND: Tie = ("friend", StatusCode::OK);
+const BLOCK: Tie = ("block", StatusCode::NO_CONTENT);
+
+fn made(line: Line, route: &str, id: &str, reply: Reply) -> Made {
+    expect(line, route, &reply, StatusCode::CREATED);
     let Some(id) = reply.body.pointer(id).and_then(Value::as_str) else {
-        panic!("POST {route} answered no id: {}", reply.body)
+        panic!("POST {route} ({line}) answered no id: {}", reply.body)
     };
     Made {
         id: id.to_owned(),
@@ -269,14 +332,14 @@ fn made(route: &str, id: &str, reply: Reply) -> Made {
     }
 }
 
-fn expect(route: &str, reply: &Reply, status: StatusCode) {
+fn expect(line: Line, route: &str, reply: &Reply, status: StatusCode) {
     let hint = match reply.status {
         StatusCode::TOO_MANY_REQUESTS => " (a member's quota: use several, or `travel`)",
         _ => "",
     };
     assert_eq!(
         reply.status, status,
-        "POST {route} answered {}, not {status}{hint}: {}",
+        "POST {route} ({line}) answered {}, not {status}{hint}: {}",
         reply.status, reply.body
     );
 }
@@ -285,7 +348,8 @@ fn expect(route: &str, reply: &Reply, status: StatusCode) {
 /// the app.
 impl TestApp {
     /// Whatever `route` makes, with nothing said of it yet: for a module's
-    /// own kind, whose route answers `201` with an `id`.
+    /// own kind, whose route answers `201` with an `id`. All its fields are
+    /// given with [`set`](Builder::set).
     ///
     /// ```ignore
     /// let note = app.item_by(&ana, "/api/v1/notes").set("body", "Hi").create().await;
@@ -294,23 +358,31 @@ impl TestApp {
         Builder::new(self, who, route.to_owned(), ANY)
     }
 
-    fn html_by<'a>(&'a self, who: &'a Member, route: &str) -> Builder<'a> {
+    fn html_by<'a>(
+        &'a self,
+        who: &'a Member,
+        route: &str,
+        has: &'static [&'static str],
+    ) -> Builder<'a> {
         let kind = Kind {
             title: Some("title"),
             text: Some("body_html"),
+            has,
             ..ANY
         };
         Builder::new(self, who, route.to_owned(), kind)
     }
 
     pub fn post_by<'a>(&'a self, who: &'a Member) -> Builder<'a> {
-        self.html_by(who, "/api/v1/posts")
+        let has = &[GROUP, CATEGORY, AUDIENCE, COVER, MEDIA, POLL, PUBLISH_AT];
+        self.html_by(who, "/api/v1/posts", has)
             .title("A post")
             .text("<p>Its text</p>")
     }
 
     pub fn discussion_by<'a>(&'a self, who: &'a Member) -> Builder<'a> {
-        self.html_by(who, "/api/v1/discussions")
+        let has = &[GROUP, CATEGORY, AUDIENCE, POLL];
+        self.html_by(who, "/api/v1/discussions", has)
             .title("A question")
             .text("<p>Its text</p>")
     }
@@ -320,7 +392,7 @@ impl TestApp {
         // Ahead of the app's clock and of the database's, which are weeks
         // apart until a test travels.
         let now = self.clock.now().max(self.clock.database_now());
-        self.html_by(who, "/api/v1/events")
+        self.html_by(who, "/api/v1/events", &[GROUP, AUDIENCE, COVER, MEDIA])
             .title("An event")
             .set("starts_at", now + Duration::from_hours(24))
             .set("timezone", "Europe/Berlin")
@@ -329,6 +401,7 @@ impl TestApp {
     pub fn feed_post_by<'a>(&'a self, who: &'a Member) -> Builder<'a> {
         let kind = Kind {
             text: Some("body_html"),
+            has: &[GROUP, AUDIENCE, MEDIA, POLL],
             id: "/object/id",
             ..ANY
         };
@@ -340,6 +413,7 @@ impl TestApp {
         let kind = Kind {
             title: Some("title"),
             text: Some("text_html"),
+            has: &[GROUP, AUDIENCE, MEDIA],
             ..ANY
         };
         Builder::new(self, who, "/api/v1/albums".into(), kind).title("An album")
@@ -349,6 +423,7 @@ impl TestApp {
         let kind = Kind {
             title: Some("title"),
             text: Some("text_html"),
+            has: &[GROUP, AUDIENCE, MEDIA],
             id: "/0/id",
             pictures: 1,
             ..ANY
@@ -371,6 +446,7 @@ impl TestApp {
         let kind = Kind {
             title: Some("display_name"),
             text: Some("about"),
+            has: &[COVER],
             ..ANY
         };
         Builder::new(self, who, "/api/v1/groups".into(), kind).title("A group")
@@ -405,6 +481,7 @@ impl TestApp {
         let kind = Kind {
             title: Some("title"),
             text: Some("text"),
+            has: &[MEDIA],
             ..ANY
         };
         let ids: Vec<_> = with.iter().map(|m| m.profile_id).collect();
@@ -419,6 +496,7 @@ impl TestApp {
         let kind = Kind {
             text: Some("text"),
             parent: Some("reply_to_id"),
+            has: &[MEDIA],
             ..ANY
         };
         let route = format!("/api/v1/conversations/{conversation}/messages");
@@ -430,9 +508,14 @@ impl TestApp {
     ///
     /// # Panics
     /// When the upload is refused.
-    pub async fn media(&self, who: &Member) -> Made {
+    #[track_caller]
+    pub fn media(&self, who: &Member) -> impl Future<Output = Made> {
+        self.picture(who, Location::caller())
+    }
+
+    async fn picture(&self, who: &Member, line: Line) -> Made {
         let reply = self.upload(&who.auth, "picture.png", PICTURE).await;
-        made("/api/v1/uploads", "/id", reply)
+        made(line, "/api/v1/uploads", "/id", reply)
     }
 
     /// `who` asks to join `group`: `active` when it is open to them,
@@ -440,37 +523,47 @@ impl TestApp {
     ///
     /// # Panics
     /// When they are refused.
-    pub async fn join(&self, who: &Member, group: impl fmt::Display) -> String {
-        let route = format!("/api/v1/groups/{group}/membership");
-        let joined = self.done(who, &route, StatusCode::OK).await;
-        joined["status"].as_str().expect("a status").to_owned()
+    #[track_caller]
+    pub fn join(&self, who: &Member, group: impl fmt::Display) -> impl Future<Output = String> {
+        let line = Location::caller();
+        async move {
+            let route = format!("/api/v1/groups/{group}/membership");
+            let joined = self.done(line, who, &route, StatusCode::OK).await;
+            joined["status"].as_str().expect("a status").to_owned()
+        }
     }
 
-    async fn tie(&self, who: &Member, whom: &Member, tie: &str, answer: StatusCode) {
+    async fn tie(&self, line: Line, who: &Member, whom: &Member, (tie, answer): Tie) {
         let route = format!("/api/v1/profiles/{}/{tie}", whom.profile_id);
-        self.done(who, &route, answer).await;
+        self.done(line, who, &route, answer).await;
     }
 
     /// The answer of a route that takes nothing but its path.
-    async fn done(&self, who: &Member, route: &str, status: StatusCode) -> Value {
+    async fn done(&self, line: Line, who: &Member, route: &str, status: StatusCode) -> Value {
         let reply = self.post(route, &who.auth, json!({})).await;
-        expect(route, &reply, status);
+        expect(line, route, &reply, status);
         reply.body
     }
 
     /// # Panics
     /// When it is refused, as the other ties below do.
-    pub async fn follow(&self, who: &Member, whom: &Member) {
-        self.tie(who, whom, "follow", StatusCode::NO_CONTENT).await;
+    #[track_caller]
+    pub fn follow(&self, who: &Member, whom: &Member) -> impl Future<Output = ()> {
+        self.tie(Location::caller(), who, whom, FOLLOW)
     }
 
     /// Makes the two friends: `one` asks and `other` accepts.
-    pub async fn befriend(&self, one: &Member, other: &Member) {
-        self.tie(one, other, "friend", StatusCode::OK).await;
-        self.tie(other, one, "friend", StatusCode::OK).await;
+    #[track_caller]
+    pub fn befriend(&self, one: &Member, other: &Member) -> impl Future<Output = ()> {
+        let line = Location::caller();
+        async move {
+            self.tie(line, one, other, FRIEND).await;
+            self.tie(line, other, one, FRIEND).await;
+        }
     }
 
-    pub async fn block(&self, who: &Member, whom: &Member) {
-        self.tie(who, whom, "block", StatusCode::NO_CONTENT).await;
+    #[track_caller]
+    pub fn block(&self, who: &Member, whom: &Member) -> impl Future<Output = ()> {
+        self.tie(Location::caller(), who, whom, BLOCK)
     }
 }

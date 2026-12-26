@@ -8,8 +8,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use axum::body::{Body, Bytes, to_bytes};
-use axum::extract::{Form, FromRequest, Query, Request, State};
+use axum::body::{Bytes, to_bytes};
+use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderName, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
@@ -71,12 +71,14 @@ impl FakeHttp {
     /// everything from there on; the query isn't part of it. Of the stubs
     /// that match a request the newest answers, so a test changes an answer
     /// by stubbing it again.
+    #[track_caller]
     pub fn stub(&self, method: Method, path: &str, answer: Answer) {
         self.add(method, path, Answers::Same(answer));
     }
 
     /// Answers with each of `answers` in turn. A request after the last is
     /// one nothing was stubbed for.
+    #[track_caller]
     pub fn stub_each(&self, method: Method, path: &str, answers: impl IntoIterator<Item = Answer>) {
         self.add(method, path, Answers::Each(answers.into_iter().collect()));
     }
@@ -86,6 +88,7 @@ impl FakeHttp {
     ///
     /// Don't let it hold this server: neither would ever be dropped, and
     /// what nothing was stubbed for would go unreported.
+    #[track_caller]
     pub fn stub_with(
         &self,
         method: Method,
@@ -95,11 +98,9 @@ impl FakeHttp {
         self.add(method, path, Answers::With(Arc::new(answer)));
     }
 
+    #[track_caller]
     fn add(&self, method: Method, path: &str, answers: Answers) {
-        assert!(
-            path.starts_with('/') && !path.contains('?'),
-            "a stub's path starts with a slash and has no query: {path}"
-        );
+        check_pattern(path);
         self.kept.lock().stubs.push(Stub {
             method,
             path: path.to_owned(),
@@ -114,13 +115,16 @@ impl FakeHttp {
 
     /// The `method` requests for `path` (a pattern, as for [`Self::stub`]),
     /// in the order they came.
+    #[track_caller]
     pub fn calls(&self, method: Method, path: &str) -> Vec<Asked> {
+        check_pattern(path);
         let mut asked = self.asked();
         asked.retain(|a| a.method == method && captures(path, &a.path).is_some());
         asked
     }
 
     /// How many `method` requests came for `path`.
+    #[track_caller]
     pub fn count(&self, method: Method, path: &str) -> usize {
         self.calls(method, path).len()
     }
@@ -272,16 +276,12 @@ impl Asked {
         let body = to_bytes(body, usize::MAX)
             .await
             .map_err(|e| format!("the body of {} {path} broke off: {e}", head.method))?;
-        let Query(query) = Query::try_from_uri(&head.uri).unwrap();
+        let query = fields(head.uri.query().unwrap_or_default().as_bytes());
         let is_form = head
             .headers
             .get(header::CONTENT_TYPE)
             .is_some_and(|kind| kind.as_bytes().starts_with(FORM.as_bytes()));
-        let form = if is_form {
-            Some(fields(body.clone()).await)
-        } else {
-            None
-        };
+        let form = is_form.then(|| fields(&body));
         Ok(Self {
             method: head.method,
             path,
@@ -359,14 +359,9 @@ impl fmt::Debug for Asked {
     }
 }
 
-/// The fields of a form's body.
-async fn fields(body: Bytes) -> Vec<(String, String)> {
-    let request = Request::post("/")
-        .header(header::CONTENT_TYPE, FORM)
-        .body(Body::from(body))
-        .unwrap();
-    let Form(fields) = Form::from_request(request, &()).await.unwrap();
-    fields
+/// The fields of a query or of a form's body, however long.
+fn fields(encoded: &[u8]) -> Vec<(String, String)> {
+    form_urlencoded::parse(encoded).into_owned().collect()
 }
 
 /// What the server and its handle share. The lock isn't held while an
@@ -453,6 +448,16 @@ impl Answers {
             Self::With(responder) => Some(Next::Made(responder.clone())),
         }
     }
+}
+
+/// A pattern that no request can match would let a test that something
+/// wasn't asked for pass whatever was.
+#[track_caller]
+fn check_pattern(path: &str) {
+    assert!(
+        path.starts_with('/') && !path.contains('?'),
+        "a path starts with a slash and has no query: {path}"
+    );
 }
 
 /// What the names in `pattern` stand for in `path`, if it matches.

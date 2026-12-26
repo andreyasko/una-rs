@@ -142,6 +142,66 @@ async fn what_a_builder_is_told_reaches_the_item(pool: PgPool) {
     assert_eq!(reply.create().await.body["reply_to"]["id"], asked.id);
 }
 
+/// What the test above leaves out. A field that a builder takes for its kind
+/// and the route doesn't know would be lost without a word.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn every_kind_keeps_what_its_builder_takes(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let club = app.group_by(&ana).create().await;
+    for builder in [app.photo_by(&ana), app.file_by(&ana)] {
+        let own = builder.clone().audience("members").create().await;
+        assert_eq!(own.body[0]["audience"], "members", "{}", own.body);
+        let theirs = builder.in_group(&club).create().await;
+        assert_eq!(theirs.body[0]["context_id"], club.id, "{}", theirs.body);
+    }
+    for (kind, builder) in [
+        ("discussion", app.discussion_by(&ana)),
+        ("event", app.event_by(&ana)),
+        ("album", app.album_by(&ana)),
+    ] {
+        let made = builder.audience("members").create().await;
+        assert_eq!(made.body["audience"], "members", "{kind}");
+    }
+    let asked = app.discussion_by(&ana).with_poll().create().await;
+    assert_eq!(asked.body["poll"]["options"][1]["title"], "Coffee");
+    let event = app.event_by(&ana).with_pictures(1).create().await;
+    assert_eq!(event.body["media"].as_array().unwrap().len(), 1);
+
+    let said = app.feed_post_by(&ana).with_poll().with_pictures(1);
+    let said = said.in_group(&club).create().await;
+    let shown = &said.body["object"];
+    assert_eq!(shown["poll"]["options"][1]["title"], "Coffee", "{shown}");
+    assert_eq!(shown["media"].as_array().unwrap().len(), 1, "{shown}");
+    assert_eq!(shown["context_id"], club.id, "{shown}");
+    let said = app.feed_post_by(&ana).audience("members").create().await;
+    let shown = &said.body["object"];
+    assert_eq!(shown["audience"], "members", "{shown}");
+
+    let talk = app.conversation_by(&ana, &[&bob]).with_pictures(1);
+    let talk = talk.create().await;
+    app.message_by(&bob, &talk).with_pictures(1).create().await;
+    let path = format!("/api/v1/conversations/{talk}/messages");
+    for message in app.get(&path, &ana.auth).await.assert_page_len(2) {
+        assert_eq!(message["media"].as_array().unwrap().len(), 1, "{message}");
+    }
+}
+
+/// Work in the background makes the sizes of a picture, and one it can't
+/// decode is refused from then on.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn pictures_are_ready_after_background_work(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let upload = app.media(&ana).await;
+    let post = app.post_by(&ana).with_cover().create().await;
+    app.kernel.run_pending().await.unwrap();
+    let post = read(&app, &ana, format!("/api/v1/posts/{post}")).await;
+    assert_eq!(post["cover"]["state"], "ready", "{post}");
+    let post = app.post_by(&ana).attach(&upload).create().await;
+    assert_eq!(post.body["media"][0]["state"], "ready", "{}", post.body);
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn an_item_goes_in_a_category_or_waits_for_its_time(pool: PgPool) {
     let app = app(&pool).await;

@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 use una_acl::{Acl, RoleSet};
 use una_core::{Clock, Error};
 use una_kernel::{
@@ -66,6 +66,36 @@ struct Sweep;
 
 impl Job for Sweep {
     const KIND: &'static str = "bakery.sweep";
+
+    async fn run(self, _state: AppState) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+/// What is done every minute.
+struct Clockwork;
+
+impl Module for Clockwork {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "clockwork",
+            version: "1",
+            core: false,
+            depends_on: &[],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.job::<Tick>();
+        r.cron("clockwork.tick", "0 * * * * *", Tick);
+    }
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct Tick;
+
+impl Job for Tick {
+    const KIND: &'static str = "clockwork.tick";
 
     async fn run(self, _state: AppState) -> anyhow::Result<()> {
         Ok(())
@@ -164,6 +194,89 @@ async fn what_the_database_runs_itself_reads_the_moved_time(pool: PgPool) {
     assert!(ahead);
 }
 
+/// What a module's own migrations may well say.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn functions_and_defaults_of_any_form_read_the_moved_time(pool: PgPool) {
+    let app = app(&pool).await;
+    let functions = [
+        ("bare", "''"),
+        ("plain", "public"),
+        ("temp", "public, pg_temp"),
+        ("named", "public, pg_catalog"),
+    ];
+    for (name, path) in functions {
+        let sql = format!(
+            "CREATE FUNCTION {name}() RETURNS timestamptz LANGUAGE plpgsql SECURITY DEFINER
+             SET search_path = {path} AS 'BEGIN RETURN now(); END'"
+        );
+        sqlx::raw_sql(AssertSqlSafe(sql))
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    sqlx::raw_sql(
+        "CREATE TABLE stamps (
+             id int,
+             short timestamptz DEFAULT CURRENT_TIMESTAMP(3),
+             whole timestamptz DEFAULT CURRENT_TIMESTAMP,
+             local timestamp DEFAULT LOCALTIMESTAMP,
+             rough timestamp DEFAULT LOCALTIMESTAMP(0),
+             day date DEFAULT CURRENT_DATE + 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.travel(10 * DAY).await;
+
+    let (now, _) = times(&app).await;
+    for (name, path) in functions {
+        let sql = format!("SELECT {name}()");
+        let read: DateTime<Utc> = sqlx::query_scalar(AssertSqlSafe(sql))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(close(read, now), "search_path = {path}: {read} {now}");
+    }
+    sqlx::query("INSERT INTO stamps (id) VALUES (1)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for column in ["short", "whole", "local", "rough", "day - 1"] {
+        let sql = format!("SELECT {column} > pg_catalog.now() + interval '8 days' FROM stamps");
+        let moved: bool = sqlx::query_scalar(AssertSqlSafe(sql))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(moved, "{column}");
+    }
+    let to_the_ms: bool =
+        sqlx::query_scalar("SELECT short = date_trunc('milliseconds', short) FROM stamps")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(to_the_ms, "the default's precision is kept");
+}
+
+/// Another app on the database moves its time for good, and this one's
+/// pools follow when it travels itself.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_second_app_follows_once_it_travels(pool: PgPool) {
+    let first = app(&pool).await;
+    let (second, _replica) = TestApp::with_replica(&pool, vec![], |_| {}).await;
+    let ahead = async || {
+        sqlx::query_scalar::<_, bool>("SELECT now() > pg_catalog.now() + interval '9 days'")
+            .fetch_one(second.state().db().ro())
+            .await
+            .unwrap()
+    };
+    // Its read pool has a connection open from here on.
+    assert!(!ahead().await);
+    first.travel(10 * DAY).await;
+    second.travel(Duration::ZERO).await;
+    assert!(ahead().await);
+    assert!(close(second.clock.now(), times(&first).await.0));
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_delayed_job_runs_once_its_time_has_come(pool: PgPool) {
     let app = app(&pool).await;
@@ -199,6 +312,30 @@ async fn a_cron_entry_that_came_due_is_queued_once(pool: PgPool) {
 
     app.travel(7 * DAY).await;
     assert_eq!(app.queued::<Sweep>().await, [Sweep]);
+}
+
+/// A test takes time to run between its travels, and a server would have
+/// queued what came due in it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_cron_entry_that_came_due_between_two_travels_is_queued(pool: PgPool) {
+    let app = TestApp::new(&pool, vec![Arc::new(Clockwork)]).await;
+    let (now, _) = times(&app).await;
+    // To just before the start of a minute.
+    let minute = now.timestamp() - now.timestamp() % 60 + 120;
+    let minute = DateTime::from_timestamp(minute, 0).unwrap();
+    let ahead = minute - now - chrono::Duration::milliseconds(500);
+    app.travel(ahead.to_std().unwrap()).await;
+    app.kernel.run_pending().await.unwrap();
+    while times(&app).await.0 <= minute {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(app.queued::<Tick>().await.is_empty());
+
+    app.travel(Duration::ZERO).await;
+    assert_eq!(app.queued::<Tick>().await, [Tick]);
+    app.kernel.run_pending().await.unwrap();
+    app.travel(Duration::ZERO).await;
+    assert!(app.queued::<Tick>().await.is_empty());
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

@@ -429,6 +429,24 @@ async fn an_erased_items_uploads_go(pool: PgPool) {
     act_as(&app, &ana, org).await;
     let media = app.media(&ana).await.id;
     app.post_by(&ana).attach(&media).create().await;
+    app.kernel.run_pending().await.unwrap();
+    // The upload as it came and the sizes made of it, once it's processed.
+    let files: Vec<String> = sqlx::query_scalar(
+        "SELECT storage_key FROM media WHERE id = $1
+         UNION SELECT v.value->>'key' FROM media, jsonb_each(variants) v WHERE id = $1",
+    )
+    .bind(media.parse::<i64>().unwrap())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let config = app.state().config();
+    let stored = std::path::Path::new(config.sections["media"]["local_path"].as_str().unwrap());
+    let kept = || {
+        let kept = files.iter().filter(|key| stored.join(key).exists());
+        kept.count()
+    };
+    assert!(files.len() > 1, "{files:?}");
+    assert_eq!(kept(), files.len(), "{files:?}");
     act_as(&app, &ana, ana.profile_id).await;
     app.confirm(&ana).await;
     let deleted = app
@@ -453,6 +471,7 @@ async fn an_erased_items_uploads_go(pool: PgPool) {
         count(&pool, "SELECT count(*) FROM media WHERE id = $1", media_id).await,
         0
     );
+    assert_eq!(kept(), 0, "{files:?}");
 }
 
 /// Without `delete_content`, what the profile wrote stays, under a

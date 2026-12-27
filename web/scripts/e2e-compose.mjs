@@ -106,6 +106,8 @@ export async function composeChecks(t) {
                 await clickOn(open);
             }
             const shown = await until(q(field), 8000);
+            // A change saved before the page's stream is open isn't heard by it.
+            await until(`performance.getEntriesByName('una-realtime-live').length > 0`, 8000);
             await js(`(() => { const e = ${q(field)}; if (!e) return; e.focus(); e.__kept = true; performance.clearResourceTimings(); })()`);
             await typeText('Half a word');
             const before = await mayReport();

@@ -2128,6 +2128,10 @@ before, and by reading the commits between them.
   quota for writing one, for posts, discussions, events, albums, feed posts
   and comments, as for the other kinds. An account has 30 such refusals an
   hour; past them a text that would be refused is `429 rate_limited`.
+- Changed: `listMyInvites` and `listInviteRequests` no longer have an
+  invitation 90 days after its `expires_at`, nor a request 90 days after it
+  was decided: both are deleted then. A request that waits for an answer
+  stays.
 - Module API (sites built outside this repository): `KindSpec` has `create`,
   the permission to write one of the kind. `una_social::kind::check_author`
   takes the place of `still_posts_in`: it also refuses an author who is

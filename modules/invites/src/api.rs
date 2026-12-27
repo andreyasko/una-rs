@@ -182,7 +182,8 @@ async fn create_invite(
 #[derive(Debug, Serialize, Deserialize)]
 struct Cursor(Id);
 
-/// The invitations the viewer sent, newest first.
+/// The invitations the viewer sent, newest first. One is deleted 90 days
+/// after `expires_at`, used or not.
 #[utoipa::path(
     get, path = "/invites", tag = "invites", operation_id = "listMyInvites",
     params(PageRequest),
@@ -471,7 +472,8 @@ pub(crate) async fn require_handler(state: &AppState, viewer: &Viewer, change: b
     Ok(())
 }
 
-/// Requests for invitations, newest first. Staff with `invites.manage`, or
+/// Requests for invitations, newest first. One is deleted 90 days after it
+/// was decided. Staff with `invites.manage`, or
 /// Studio's extensions part.
 #[utoipa::path(
     get, path = "/invites/requests", tag = "invites", operation_id = "listInviteRequests",
@@ -600,7 +602,7 @@ async fn decide_request(
     };
     let row = sqlx::query_as!(
         InviteRequest,
-        r#"UPDATE invite_requests SET status = $2, invite_id = $3, handled_by = $4 WHERE id = $1
+        r#"UPDATE invite_requests SET status = $2, invite_id = $3, handled_by = $4, handled_at = now() WHERE id = $1
            RETURNING id AS "id: Id", name, email::text AS "email!", note, status AS "status: RequestStatus",
                      handled_by AS "handled_by: Id", created_at"#,
         id.get(),

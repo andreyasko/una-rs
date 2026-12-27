@@ -100,10 +100,12 @@ function CommentsBlock({ block }: { block: TypedBlock<'social.comments'> }) {
         <View className="gap-3">
             {target &&
                 (currentUser ? (
-                    <CommentComposer
-                        targetId={target}
-                        onPosted={() => void refreshLists(qc, (e) => e.includes(`/content/${target}/comments`))}
-                    />
+                    currentUser.can_comment !== false && (
+                        <CommentComposer
+                            targetId={target}
+                            onPosted={() => void refreshLists(qc, (e) => e.includes(`/content/${target}/comments`))}
+                        />
+                    )
                 ) : (
                     currentUser === false && (
                         <Link href="/login">

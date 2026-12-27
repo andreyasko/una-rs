@@ -5,7 +5,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_testkit::{Auth, Member, TestApp, blocked};
+use una_testkit::{Auth, Member, TestApp, blocked, racing};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
@@ -310,7 +310,7 @@ async fn new_invitations_are_counted(pool: PgPool) {
 /// is there by then is no use of the limit.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_same_person_twice_at_once_is_once(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let (ana, bob, cyd) = (
         app.member("ana").await,
         app.member("bob").await,
@@ -367,7 +367,7 @@ async fn the_same_person_twice_at_once_is_once(pool: PgPool) {
 /// Two members who act on each other at once don't wait for each other.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn members_who_act_on_each_other_at_once_are_both_answered(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     let id = group(&app, &ana, json!({ "display_name": "Crabs" })).await;
     join(&app, &bob, &id, json!({})).await;
@@ -2182,7 +2182,7 @@ async fn a_deleted_groups_pictures_go(pool: PgPool) {
 /// a comment's own row before its shared row.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_group_removed_while_its_owner_is_erased_waits_its_turn(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
     join(&app, &bob, &club, json!({})).await;
@@ -2308,7 +2308,7 @@ async fn closing_a_group_takes_its_items_in_order(pool: PgPool) {
 /// item reads the group, so the group is changed after its items are held.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_group_closed_while_an_item_of_it_is_edited(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana").await;
     let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
     let posted = post(&app, &ana, &club, "Hello").await;
@@ -2393,7 +2393,7 @@ async fn close_while_deleting(app: &TestApp, ana: &Member, club: &str, post: &st
 /// of their ids.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_group_closed_while_a_thread_in_it_goes(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana").await;
     let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
     let posted = post(&app, &ana, &club, "Hello").await;
@@ -2409,7 +2409,7 @@ async fn a_group_closed_while_a_thread_in_it_goes(pool: PgPool) {
 /// since then, so the group's change doesn't wait for it.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_group_closed_again_while_a_thread_in_it_goes(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana").await;
     let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
     let posted = post(&app, &ana, &club, "Hello").await;
@@ -2459,7 +2459,7 @@ async fn blocked_by_another(conn: &mut sqlx::PgConnection) {
 /// whose delete takes both.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_group_closed_again_while_the_replies_in_it_go(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana").await;
     let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
     let path = format!("/api/v1/groups/{club}");
@@ -2506,7 +2506,7 @@ async fn a_group_closed_again_while_the_replies_in_it_go(pool: PgPool) {
 /// to it last.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_group_deleted_as_the_last_reply_in_a_thread_goes(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana").await;
     let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
     let posted = post(&app, &ana, &club, "Hello").await;
@@ -2556,7 +2556,7 @@ async fn a_group_deleted_as_the_last_reply_in_a_thread_goes(pool: PgPool) {
 /// the comment is on is to be purged.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_comment_edited_while_its_group_is_closed(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana").await;
     let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
     let posted = post(&app, &ana, &club, "Hello").await;

@@ -451,7 +451,7 @@ async fn publish_revision(
         (status = 201, body = ConfigRevisionDetail),
         (status = 403, description = crate::NEEDS_ADMIN, body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "`revision_not_published`, `core_module`, `required_by`, or `missing_dependency`.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`revision_not_published`, `revision_conflict` (another revision was published meanwhile: try again), `core_module`, `required_by`, or `missing_dependency`.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn rollback_revision(
@@ -485,6 +485,8 @@ async fn discard_revision(
 ) -> ApiResult<Json<ConfigRevisionSummary>> {
     let account = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
     let mut tx = state.db().rw().begin().await?;
+    // A draft being published is waited for, and then is none.
+    lock_revisions(&mut tx).await?;
     let row = fetch_row(&mut *tx, id)
         .await?
         .ok_or(Error::not_found("config revision"))?;
@@ -539,7 +541,8 @@ pub async fn create_draft(
     req: CreateRevisionRequest,
 ) -> Result<ConfigRevisionDetail> {
     check_op_permissions(state, viewer, &req.operations).await?;
-    let normalized = validate_operations(state, account, &req.operations).await?;
+    check_settings(state, account, &req.operations).await?;
+    let normalized = normalize_operations(state, &req.operations)?;
     let current_rev = current_revision_in(state.db().rw()).await?;
     let base_revision = req.base_revision.unwrap_or(current_rev);
     let digest = compute_digest(base_revision, &normalized);
@@ -582,6 +585,48 @@ pub async fn create_draft(
     build_detail(state, viewer, account, row, current_rev).await
 }
 
+/// The draft `req` publishes and the revision the site is at, or why it
+/// can't be.
+async fn publishable(
+    conn: &mut PgConnection,
+    id: Id,
+    req: &PublishRevisionRequest,
+) -> Result<(RevisionRow, i32)> {
+    let row = fetch_row(&mut *conn, id)
+        .await?
+        .ok_or(Error::not_found("config revision"))?;
+    if row.status != ConfigRevisionStatus::Draft {
+        return Err(Error::conflict("revision_not_draft"));
+    }
+    if row.digest != req.digest {
+        return Err(Error::conflict("revision_digest_mismatch"));
+    }
+    let current_rev = current_revision_in(&mut *conn).await?;
+    if current_rev != req.expected_revision.unwrap_or(row.base_revision) {
+        return Err(Error::conflict("revision_conflict"));
+    }
+    Ok((row, current_rev))
+}
+
+/// A published revision, its number, and what puts back what it changed.
+async fn restorable(
+    conn: &mut PgConnection,
+    id: Id,
+) -> Result<(RevisionRow, i32, Vec<ConfigOperation>)> {
+    let target = fetch_row(&mut *conn, id)
+        .await?
+        .ok_or(Error::not_found("config revision"))?;
+    let unpublished = || Error::conflict("revision_not_published");
+    if target.status != ConfigRevisionStatus::Published {
+        return Err(unpublished());
+    }
+    let revision = target.revision.ok_or_else(unpublished)?;
+    let prior = target.before_snapshot.clone().ok_or_else(unpublished)?;
+    let prior: ConfigSnapshot = serde_json::from_value(prior).map_err(anyhow::Error::from)?;
+    let ops = snapshot_to_operations(&prior)?;
+    Ok((target, revision, ops))
+}
+
 /// Shared service entry point for publishing a draft revision atomically.
 pub async fn publish(
     state: &AppState,
@@ -591,25 +636,16 @@ pub async fn publish(
     id: Id,
     req: PublishRevisionRequest,
 ) -> Result<ConfigRevisionDetail> {
-    let mut tx = state.db().rw().begin().await?;
-    lock_revisions(&mut tx).await?;
-    let row = fetch_row(&mut *tx, id)
-        .await?
-        .ok_or(Error::not_found("config revision"))?;
-    if row.status != ConfigRevisionStatus::Draft {
-        return Err(Error::conflict("revision_not_draft"));
-    }
-    if row.digest != req.digest {
-        return Err(Error::conflict("revision_digest_mismatch"));
-    }
-    let current_rev = current_revision_in(&mut *tx).await?;
-    let expected = req.expected_revision.unwrap_or(row.base_revision);
-    if current_rev != expected {
-        return Err(Error::conflict("revision_conflict"));
-    }
+    // What it changes is checked with no connection held, since the checks
+    // take their own; the digest says these are the operations published.
+    let (row, _) = publishable(&mut *state.db().rw().acquire().await?, id, &req).await?;
     let ops = decode_ops(&row.operations)?;
     check_op_permissions(state, viewer, &ops).await?;
-    let normalized = validate_operations(state, account, &ops).await?;
+    check_settings(state, account, &ops).await?;
+    let mut tx = state.db().rw().begin().await?;
+    lock_revisions(&mut tx).await?;
+    let (row, current_rev) = publishable(&mut tx, id, &req).await?;
+    let normalized = normalize_operations(state, &ops)?;
     let next_rev = current_rev + 1;
     let applied = apply_operations(&mut tx, state, account, ip, &normalized).await?;
     let before_val = serde_json::to_value(&applied.before).map_err(anyhow::Error::from)?;
@@ -674,26 +710,23 @@ pub async fn rollback(
     ip: ClientIp,
     target_id: Id,
 ) -> Result<ConfigRevisionDetail> {
+    // Checked with no connection held, as `publish` does. A published
+    // revision's snapshots never change, but the checks depend on how the
+    // site is set up, which another revision may change meanwhile.
+    let mut conn = state.db().rw().acquire().await?;
+    let checked_at = current_revision_in(&mut *conn).await?;
+    let (_, _, ops) = restorable(&mut conn, target_id).await?;
+    drop(conn);
+    check_op_permissions(state, viewer, &ops).await?;
+    check_settings(state, account, &ops).await?;
     let mut tx = state.db().rw().begin().await?;
     lock_revisions(&mut tx).await?;
-    let target = fetch_row(&mut *tx, target_id)
-        .await?
-        .ok_or(Error::not_found("config revision"))?;
-    if target.status != ConfigRevisionStatus::Published {
-        return Err(Error::conflict("revision_not_published"));
-    }
-    let target_rev = target
-        .revision
-        .ok_or_else(|| Error::conflict("revision_not_published"))?;
-    let prior: ConfigSnapshot = target
-        .before_snapshot
-        .as_ref()
-        .ok_or_else(|| Error::conflict("revision_not_published"))
-        .and_then(|v| serde_json::from_value(v.clone()).map_err(|e| Error::Internal(e.into())))?;
-    let ops = snapshot_to_operations(&prior)?;
-    check_op_permissions(state, viewer, &ops).await?;
-    let normalized = validate_operations(state, account, &ops).await?;
+    let (target, target_rev, _) = restorable(&mut tx, target_id).await?;
     let current_rev = current_revision_in(&mut *tx).await?;
+    if current_rev != checked_at {
+        return Err(Error::conflict("revision_conflict"));
+    }
+    let normalized = normalize_operations(state, &ops)?;
     let next_rev = current_rev + 1;
     let applied = apply_operations(&mut tx, state, account, ip, &normalized).await?;
     let id = state.new_id()?;
@@ -862,11 +895,31 @@ async fn check_op_permissions(
     Ok(())
 }
 
-async fn validate_operations(
-    state: &AppState,
-    account: Id,
-    ops: &[ConfigOperation],
-) -> Result<Vec<ConfigOperation>> {
+/// Checks the settings `ops` would save as saving them does. The checks
+/// read the database, so the caller holds no connection.
+async fn check_settings(state: &AppState, account: Id, ops: &[ConfigOperation]) -> Result<()> {
+    for op in ops {
+        if let ConfigOperation::SetSetting { group, value_json } = op {
+            let value = site_settings(state, group, value_json)?;
+            sign_in::check_settings(state, account, group, &value).await?;
+            state
+                .ext::<SettingsChecks>()
+                .check(state, group, &value)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+fn site_settings(state: &AppState, group: &str, value_json: &str) -> Result<Value> {
+    let parsed: Value = serde_json::from_str(value_json)
+        .map_err(|e| Error::invalid("value_json", "malformed", e.to_string()))?;
+    Ok(i18n::check_site_settings(state, group, parsed)?.0)
+}
+
+/// `ops` as they are saved, or why the site they would leave can't be.
+/// [`check_settings`] asks the rest.
+fn normalize_operations(state: &AppState, ops: &[ConfigOperation]) -> Result<Vec<ConfigOperation>> {
     let mut normalized = Vec::with_capacity(ops.len());
     let mut desired_modules: HashMap<&'static str, bool> = state
         .modules()
@@ -878,15 +931,8 @@ async fn validate_operations(
     for op in ops {
         match op {
             ConfigOperation::SetSetting { group, value_json } => {
-                let parsed: Value = serde_json::from_str(value_json)
-                    .map_err(|e| Error::invalid("value_json", "malformed", e.to_string()))?;
-                let (checked, _) = i18n::check_site_settings(state, group, parsed)?;
-                sign_in::check_settings(state, account, group, &checked).await?;
-                state
-                    .ext::<SettingsChecks>()
-                    .check(state, group, &checked)
-                    .await?;
-                let norm = state.settings().normalize(group, checked)?;
+                let value = site_settings(state, group, value_json)?;
+                let norm = state.settings().normalize(group, value)?;
                 let canonical = canonical_json_string(&norm);
                 normalized.push(ConfigOperation::SetSetting {
                     group: group.clone(),
@@ -971,7 +1017,10 @@ async fn build_detail(
             let mut issues = Vec::new();
             if let Err(err) = check_op_permissions(state, viewer, &operations).await {
                 issues.push(err.to_string());
-            } else if let Err(err) = validate_operations(state, account, &operations).await {
+            } else if let Err(err) = check_settings(state, account, &operations)
+                .await
+                .and_then(|()| normalize_operations(state, &operations))
+            {
                 issues.push(err.to_string());
             }
             let stale = current_rev != row.base_revision;

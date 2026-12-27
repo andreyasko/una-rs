@@ -54,9 +54,11 @@ struct Fake {
     refunds_unlisted: bool,
     /// Keep the next reading of a subscription on its way.
     held_reading: Option<Arc<Gate>>,
+    /// Keep the next checkout's page on its way.
+    held_checkout: Option<Arc<Gate>>,
 }
 
-/// A reading taken from Stripe that arrives when it is let go.
+/// An answer of Stripe's that arrives when it is let go.
 #[derive(Default)]
 struct Gate {
     taken: Notify,
@@ -81,6 +83,18 @@ fn missing() -> Answer {
         StatusCode::NOT_FOUND,
         json!({ "type": "invalid_request_error", "code": "resource_missing" }),
     )
+}
+
+fn open_checkout(fake: &Shared, asked: &Asked) -> Answer {
+    let gate = fake.lock().unwrap().held_checkout.take();
+    let answer = create(fake, asked);
+    match gate {
+        Some(gate) => {
+            gate.taken.notify_one();
+            answer.held(gate.let_go.clone())
+        }
+        None => answer,
+    }
 }
 
 fn create(fake: &Shared, asked: &Asked) -> Answer {
@@ -201,7 +215,7 @@ async fn stripe() -> (Stripe, String) {
         http: fake_http().await,
     };
     let subscription = "/v1/subscriptions/{id}";
-    fake.on(Method::POST, "/v1/checkout/sessions", create);
+    fake.on(Method::POST, "/v1/checkout/sessions", open_checkout);
     fake.on(Method::GET, "/v1/checkout/sessions/{id}", read);
     fake.on(Method::GET, subscription, read_subscription);
     fake.on(Method::POST, subscription, update_subscription);
@@ -1168,6 +1182,27 @@ async fn a_checkout_stripe_wont_open_fails_the_order(pool: PgPool) {
     let mine = app.get("/api/v1/payments/orders", &ana.auth).await;
     assert_eq!(mine.body["items"][0]["status"], "failed", "{}", mine.body);
     assert_eq!(mine.body["items"][0]["failure"], "checkout_not_opened");
+}
+
+/// Stripe may take seconds to answer: the app's only connection serves
+/// others meanwhile.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_checkout_on_its_way_holds_no_connection(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let ana = app.member("ana").await;
+    let gate = Arc::new(Gate::default());
+    fake.lock().unwrap().held_checkout = Some(gate.clone());
+    let meanwhile = async {
+        gate.taken.notified().await;
+        let me = app.get("/api/v1/me", &ana.auth).await;
+        gate.let_go.notify_one();
+        me
+    };
+    let (_, me) = tokio::join!(checkout(&app, &ana, premium), meanwhile);
+    me.assert_ok();
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

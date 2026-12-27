@@ -328,6 +328,7 @@ pub(crate) async fn checkout(
     )
     .execute(&mut *conn)
     .await?;
+    drop(conn);
     let return_url = format!("{}/payments/orders/{id}", state.config().http.app_url());
     let cancel_url = format!("{return_url}?cancelled=1");
     let opened = stripe
@@ -346,6 +347,7 @@ pub(crate) async fn checkout(
             }),
         })
         .await;
+    let mut conn = state.db().rw().acquire().await?;
     let session = match opened {
         Ok(session) => session,
         Err(e) => {

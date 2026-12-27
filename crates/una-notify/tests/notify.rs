@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use una_content::{Audience, ContentState, Moderation, NewContent};
 use una_core::Id;
 use una_kernel::Roles;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, racing};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
@@ -300,7 +300,7 @@ async fn erase(app: &TestApp, member: &Member) {
 /// a recipient may be gone by its turn.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_recipient_deleted_during_a_fan_out_is_told_nothing(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana").await;
     app.kernel.run_pending().await.unwrap();
     // Holds the write back once the channels are read.

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_core::Id;
 use una_identity::events::ProfileDeleted;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, racing};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(pool, vec![]).await
@@ -334,7 +334,7 @@ async fn deleting_the_account_tells_of_its_profiles(pool: PgPool) {
 /// erasure would miss: no new profile, and no words on the one it had.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_write_that_waited_for_the_deletion_is_refused(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana").await;
     let page = format!("/api/v1/profiles/{}", ana.profile_id);
     let writes = async || {

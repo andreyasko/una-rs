@@ -64,13 +64,7 @@ pub(crate) async fn tell(
     page: &str,
     args: &[(&str, &str)],
 ) -> una_core::Result<()> {
-    let name = match service::default_profile(conn, account).await? {
-        Some(id) => service::load_profile(state.db(), id)
-            .await?
-            .map(|p| p.display_name)
-            .unwrap_or_default(),
-        None => String::new(),
-    };
+    let name = service::mail_name(&mut *conn, account).await?;
     let mut all = std::collections::BTreeMap::from([
         ("name".to_owned(), name),
         (
@@ -273,7 +267,7 @@ pub(crate) async fn me(State(state): State<AppState>, viewer: Viewer) -> ApiResu
 /// `/me` for `viewer`, as `getMe` answers it: also what the realtime
 /// socket sends in a `me` frame when the account's standing changes.
 pub async fn me_of(state: &AppState, viewer: Viewer) -> una_core::Result<Me> {
-    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     let profiles = service::load_profiles(state.db(), viewer.account_id).await?;
     let acl = state.ext::<Acl>();
     let studio_roles = viewer.studio_roles.clone();
@@ -378,7 +372,7 @@ pub(crate) async fn update_me(
         // change from the database.
         crate::forget_sessions(&state, viewer.account_id);
     }
-    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     Ok(Json(Account::of(&state, account)))
 }
 
@@ -459,7 +453,7 @@ pub(crate) async fn change_password(
     ip: ClientIp,
     Json(request): Json<ChangePasswordRequest>,
 ) -> ApiResult<StatusCode> {
-    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     confirm_password(
         &state,
         &viewer,
@@ -548,7 +542,7 @@ pub(crate) async fn get_email(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<Json<AccountEmail>> {
-    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     Ok(Json(AccountEmail {
         email: account.email,
         email_verified: account.email_verified,
@@ -601,7 +595,7 @@ pub(crate) async fn change_email(
         std::time::Duration::from_hours(1),
     )
     .await?;
-    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     confirm_password(
         &state,
         &viewer,
@@ -631,7 +625,7 @@ pub(crate) async fn change_email(
     if taken {
         return Err(Error::conflict("email_taken").into());
     }
-    let name = super::auth::display_name_for(&state, account.id).await?;
+    let name = service::mail_name(state.db().rw(), account.id).await?;
     let mut tx = state.db().rw().begin().await?;
     let change = EmailChange {
         account: &account,
@@ -927,7 +921,7 @@ pub(crate) async fn delete_account(
     viewer: Viewer,
     Json(request): Json<DeleteAccountRequest>,
 ) -> ApiResult<Response> {
-    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     confirm_deletion(
         &state,
         &viewer,
@@ -1279,7 +1273,7 @@ pub(crate) async fn start_totp(
     viewer: Viewer,
 ) -> ApiResult<Json<TotpSetup>> {
     require_confirmed(&state, &viewer).await?;
-    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     if account.totp_enabled {
         return Err(Error::conflict("totp_enabled").into());
     }
@@ -1377,7 +1371,7 @@ pub(crate) async fn confirm_totp(
         std::time::Duration::from_mins(10),
     )
     .await?;
-    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     let mut tx = state.db().rw().begin().await?;
     let pending = sqlx::query!(
         "SELECT secret_enc, enabled_at FROM totp_credentials WHERE account_id = $1 FOR UPDATE",
@@ -1454,7 +1448,7 @@ pub(crate) async fn renew_recovery_codes(
         RECOVERY_CODE_RENEWALS.1,
     )
     .await?;
-    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     let mut tx = state.db().rw().begin().await?;
     // Locked, so two-factor can't go off between the check and the codes.
     let on = sqlx::query_scalar!(
@@ -1527,7 +1521,7 @@ pub(crate) async fn disable_totp(
     ip: ClientIp,
     Json(request): Json<TotpDisableRequest>,
 ) -> ApiResult<StatusCode> {
-    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     if !recently_confirmed(&state, viewer.session_id).await? {
         confirm_password(
             &state,
@@ -1618,7 +1612,7 @@ pub(crate) async fn confirm(
     viewer: Viewer,
     Json(request): Json<ConfirmRequest>,
 ) -> ApiResult<Json<Confirmed>> {
-    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     if account.password_hash.is_none() {
         let proof = match (
             request.email_token.as_deref(),
@@ -1701,7 +1695,7 @@ pub(crate) async fn send_confirmation_email(
     Ext(identity): Ext<Identity>,
     viewer: Viewer,
 ) -> ApiResult<StatusCode> {
-    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     if account.password_hash.is_some() {
         return Err(Error::conflict("confirm_with_password").into());
     }
@@ -1715,7 +1709,7 @@ pub(crate) async fn send_confirmation_email(
         std::time::Duration::from_hours(1),
     )
     .await?;
-    let name = super::auth::display_name_for(&state, account.id).await?;
+    let name = service::mail_name(state.db().rw(), account.id).await?;
     let code = crypto::mail_code()?;
     let code_mac = identity
         .keys

@@ -551,8 +551,8 @@ async fn load_views_for_ids(
             )
         })
         .collect();
-    let mut conn = state.db().ro().acquire().await?;
-    let metas = una_content::load_all(&mut conn, ids).await?;
+    // Given back at once: hydrating takes connections of its own.
+    let metas = una_content::load_all(&mut *state.db().ro().acquire().await?, ids).await?;
     let mut meta_map: HashMap<Id, ContentMeta> = metas.into_iter().map(|m| (m.id, m)).collect();
     let mut ordered_raw = Vec::with_capacity(ids.len());
     let mut ordered_meta = Vec::with_capacity(ids.len());

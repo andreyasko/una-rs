@@ -74,8 +74,8 @@ pub(crate) async fn remove_external_identity(
     // Each removal mails the account's address, which nobody may have
     // verified: so many an hour, counted where one is made, and the one
     // past them isn't.
-    rate::hit(
-        state.db(),
+    rate::hit_in(
+        &mut *tx,
         &format!("external-unlink:account:{}", viewer.account_id),
         links::CHANGES_AN_HOUR,
         Duration::from_hours(1),

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_testkit::{Member, Reply, TestApp, blocked};
+use una_testkit::{Member, Reply, TestApp, blocked, racing};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
@@ -208,7 +208,7 @@ async fn reported_messages_are_read_only_under_an_elevation(pool: PgPool) {
 /// the message and its reports in the same order.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_report_resolved_while_its_talk_is_removed_waits_its_turn(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let (ana, bob, moe) = (
         app.member("ana").await,
         app.member("bob").await,

@@ -404,7 +404,7 @@ pub(crate) async fn rebuild(
     let days = state.settings().get::<TimelineSettings>().inbox_days;
     let horizon = state.clock().database_now() - chrono::Duration::days(i64::from(days));
     let since = since.max(horizon);
-    let profiles = una_identity::owned_profile_ids(state.db(), account).await?;
+    let profiles = una_identity::owned_profile_ids(state.db().rw(), account).await?;
     let contexts = state.ext::<Contexts>();
     for profile in profiles {
         let groups: Vec<i64> = contexts

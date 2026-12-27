@@ -230,6 +230,11 @@ pub struct Checked<'a> {
 /// passes, `Pending` when held. Refused items fail with `403 spam`.
 /// Records the text's fingerprint for the repeat rule once the caller's
 /// transaction commits.
+///
+/// `conn` is the caller's transaction, not a savepoint in it. A refusal
+/// ends it, so that the log of the refusal, which outlives it, needs no
+/// second connection: nothing the caller wrote stays, and the error goes
+/// up as it is.
 pub async fn check_content(
     conn: &mut PgConnection,
     state: &AppState,
@@ -263,10 +268,9 @@ pub async fn check_content(
         Action::Refuse => "refused",
     };
     let detail: String = checked.text.chars().take(120).collect();
-    // A refusal rolls the caller's transaction back, so it's logged apart.
     let log = sqlx::query!(
         "INSERT INTO spam_log (id, verdict, rule, account_id, content_id, detail)
-         VALUES ($1, $2::text::spam_verdict, $3, $4, $5, $6)",
+         VALUES ($1, $2::text::spam_verdict, $3, $4, (SELECT id FROM content WHERE id = $5), $6)",
         state.new_id()?.get(),
         verdict,
         rule.name(),
@@ -281,7 +285,13 @@ pub async fn check_content(
             Ok(Moderation::Pending)
         }
         Action::Refuse => {
-            log.execute(state.db().rw()).await?;
+            // `AND CHAIN` leaves an empty transaction open, which is what
+            // the caller's handle rolls back when it is dropped.
+            sqlx::query!("ROLLBACK AND CHAIN")
+                .execute(&mut *conn)
+                .await?;
+            log.execute(&mut *conn).await?;
+            sqlx::query!("COMMIT AND CHAIN").execute(&mut *conn).await?;
             Err(Error::forbidden("spam"))
         }
     }

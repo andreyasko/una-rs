@@ -255,25 +255,57 @@ struct Emailed {
 
 /// Sends what `profile` has waiting, if anything.
 async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
+    for _ in 0..DECIDE_AT_MOST {
+        if send_as_decided(state, profile).await? {
+            return Ok(());
+        }
+    }
+    anyhow::bail!("what waits for the profile's email kept changing while it was decided")
+}
+
+/// Times [`send`] decides anew what goes out, before its job is retried.
+const DECIDE_AT_MOST: usize = 5;
+
+/// Decides what goes out, then sends it if that is still what waits;
+/// `false` when something came meanwhile, and nothing was done.
+///
+/// Deciding asks other modules, which take connections of their own, so it
+/// holds none: the rows are read, decided on, and only then marked.
+async fn send_as_decided(state: &AppState, profile: Id) -> anyhow::Result<bool> {
     let db = state.db().rw();
     let Some(recipient) = recipient_of(state, profile).await? else {
-        return Ok(());
+        return Ok(true);
     };
     let describers = state.ext::<Describers>();
-    let mut tx = db.begin().await?;
-    let (emailed, rows) = mark_due(&mut tx, profile, &describers.kinds()).await?;
-    if rows.is_empty() {
-        tx.commit().await?;
-        return Ok(());
-    }
-    let wanted = if recipient.reachable {
+    let standing = describers.kinds();
+    let mut decided_on: HashMap<Id, i32> = HashMap::new();
+    let mut wanted = Wanted::default();
+    if recipient.reachable {
+        let rows = due(state, profile).await?;
+        if rows.is_empty() {
+            return Ok(true);
+        }
+        decided_on = rows.iter().map(|r| (r.id, r.actors)).collect();
         // Decided, and later worded, in the language the site serves the
         // recipient's in.
         let locale = state.wording_locale(&recipient.locale);
-        still_wanted(state, profile, rows, Channel::Email, &locale).await?
-    } else {
-        Wanted::default()
-    };
+        wanted = still_wanted(state, profile, rows, Channel::Email, &locale).await?;
+    }
+    let mut tx = db.begin().await?;
+    let (emailed, rows) = mark_due(&mut tx, profile, &standing).await?;
+    if rows.is_empty() {
+        tx.commit().await?;
+        return Ok(true);
+    }
+    // An event that makes a row due again raises its `actors`.
+    let same = |r: &Row| decided_on.get(&r.id) == Some(&r.actors);
+    if recipient.reachable && !rows.iter().all(same) {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    // Gone since: read, forgotten, or taken by a run alongside.
+    wanted.rows.retain(|r| emailed.contains_key(&r.id));
+    wanted.done.retain(|id| emailed.contains_key(id));
     delete_done(&mut tx, &wanted.done).await?;
     let sorted = sort_wanted(state, &describers, &wanted, &emailed);
     write_sorted(&mut tx, &sorted).await?;
@@ -292,7 +324,35 @@ async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
         hold_until(&mut tx, state, profile, at).await?;
     }
     tx.commit().await?;
-    Ok(())
+    Ok(true)
+}
+
+/// The rows [`mark_due`] would answer now, unmarked.
+async fn due(state: &AppState, profile: Id) -> anyhow::Result<Vec<Row>> {
+    Ok(sqlx::query!(
+        r#"SELECT id AS "id: Id", kind, actor_id AS "actor_id: Id", actors,
+                  object_id AS "object_id: Id", data, channels & 1 <> 0 AS "in_app!"
+           FROM notifications
+           WHERE recipient_id = $1 AND read_at IS NULL AND channels & 2 <> 0
+             AND (emailed_actors IS NULL OR actors > emailed_actors)
+           ORDER BY last_event DESC, id DESC LIMIT $2"#,
+        profile.get(),
+        READ_AT_MOST,
+    )
+    .fetch_all(state.db().rw())
+    .await?
+    .into_iter()
+    .map(|r| Row {
+        id: r.id,
+        kind: r.kind,
+        actor_id: r.actor_id,
+        actors: r.actors,
+        object_id: r.object_id,
+        data: r.data,
+        in_app: r.in_app,
+        wording: None,
+    })
+    .collect())
 }
 
 /// Marks every due row as gone out and reads the newest, with how far

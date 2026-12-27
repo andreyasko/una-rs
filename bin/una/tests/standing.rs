@@ -1026,6 +1026,23 @@ async fn rows_offer_someone_suspended_only_the_way_out(pool: PgPool) {
     for (list, row, action, before, _) in rows {
         assert_eq!(states(list, row, action).await.as_deref(), Some(before));
     }
+    // Waiting for approval they are offered the same: what is refused then
+    // says what it waits for.
+    let approve = async |status: &str| {
+        sqlx::query("UPDATE profiles SET status = $2::text::profile_status WHERE id = $1")
+            .bind(ana.profile_id.get())
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.sync().await;
+    };
+    approve("pending").await;
+    for (list, row, action, before, _) in rows {
+        let now = states(list, row, action).await;
+        assert_eq!(now.as_deref(), Some(before), "{action} on {row}");
+    }
+    approve("active").await;
     sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = $1")
         .bind(ana.account_id.get())
         .execute(&pool)

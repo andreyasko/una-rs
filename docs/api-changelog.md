@@ -2164,7 +2164,8 @@ before, and by reading the commits between them.
   `listFollowers`, `listFollowing` and `listFriends` answer an account its
   own profiles whatever its standing.
 - Fixed: rows offer `graph.follow` and `graph.friend` only to those who may
-  connect, and `groups.join` and `events.rsvp` to nobody suspended, but for
+  connect, or will once their address is confirmed or their profile
+  approved, and `groups.join` and `events.rsvp` to nobody suspended, but for
   taking back a follow, a friendship, a request or an answer of `going`.
 - Changed: a text the spam check refuses (`403 spam`) costs no use of the
   quota for writing one, for posts, discussions, events, albums, feed posts

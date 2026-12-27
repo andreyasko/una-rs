@@ -27,7 +27,7 @@ import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { send } from '../app/send';
-import { denied, suspended } from '../app/session';
+import { offeredTies, suspended } from '../app/session';
 import { OnIntent } from '../frame/intent';
 import { offered, shown, split, step, type After, type RowAction } from './logic';
 import './rows.css';
@@ -61,7 +61,7 @@ export function RowActions(props: {
     onSettled?: (action: string, after: After, answer: unknown) => void;
 }): JSX.Element {
     const [all, setActions] = createSignal<RowAction[]>(props.actions ?? []);
-    const may = () => ({ connect: !denied('graph.connect'), join: !suspended() });
+    const may = () => ({ connect: offeredTies(), join: !suspended() });
     const actions = () => all().filter((a) => offered(a.action, a.state, may()));
     const [busy, setBusy] = createSignal(false);
     const [asking, setAsking] = createSignal<{ a: RowAction; opener: HTMLElement | null } | null>(null);

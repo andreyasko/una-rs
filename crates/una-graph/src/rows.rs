@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use una_acl::{Acl, RoleSet};
+use una_acl::{Acl, Limited, RoleSet};
 use una_core::{Id, Result};
 use una_identity::row_actions::{
     RowActionSource, RowActionSpec, RowActions, RowFacts, RowState, RowSubject, subjects,
@@ -56,9 +56,19 @@ struct Ties {
 
 struct PageTies {
     ties: HashMap<Id, Ties>,
-    /// They hold `graph.connect`, which following and asking take and
-    /// taking either back doesn't.
+    /// Following and asking are offered; taking either back always is.
     may_connect: bool,
+}
+
+/// Whether rows offer following and asking to be friends: to whoever may,
+/// and to someone who will once their address is confirmed or their profile
+/// approved, whom the refusal tells so.
+fn offers_connecting(acl: &Acl, roles: &RoleSet) -> bool {
+    acl.allows(roles, crate::CONNECT)
+        || matches!(
+            roles.limited(),
+            Some(Limited::Unconfirmed | Limited::Pending)
+        )
 }
 
 impl RowFacts for PageTies {
@@ -121,7 +131,7 @@ impl RowActionSource for GraphActions {
             .fetch_all(state.db().ro())
             .await?;
             Ok(Box::new(PageTies {
-                may_connect: state.ext::<Acl>().allows(roles, crate::CONNECT),
+                may_connect: offers_connecting(&state.ext::<Acl>(), roles),
                 ties: found
                     .into_iter()
                     .map(|r| {

@@ -39,7 +39,7 @@ import { notify } from '../app/notify';
 import * as outbox from '../app/outbox';
 import { problemText } from '../app/problems';
 import type { Where } from '../app/router';
-import { can, denied, mayShow } from '../app/session';
+import { can, mayShow, offeredTies } from '../app/session';
 import { addedTabs, Lead, tabAt, type HeadTab, type Subject } from '../blocks/subject';
 import { HeadMenu } from '../member/head-menu';
 import type { MenuEntry } from '../ui/menu';
@@ -153,7 +153,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
         const guess = after(r, { followers: was.followers, following: was.following, friends: was.friends } satisfies Counts, action);
         setLinks({ ...was, ...guess.counts, viewer: guess.relation });
         // One who may not follow again has no such button now: the menu beside it takes focus.
-        if (action === 'unfollow' && denied('graph.connect')) focusMenu();
+        if (action === 'unfollow' && !offeredTies()) focusMenu();
         try {
             // Kept for later (offline): drawn as made, and read again once it is sent.
             if ((await api.act(id(), action)) === api.QUEUED) return;
@@ -325,7 +325,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
                                 </button>
                             }
                         >
-                            <Show when={r().following || !denied('graph.connect')}>
+                            <Show when={r().following || offeredTies()}>
                                 <button
                                     type="button"
                                     class={`button ${r().following ? '' : 'primary '}${size()}`}
@@ -406,8 +406,8 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
     );
 }
 
-/** What moves a friendship on, for one who may connect; one who may not only takes a request back or declines one. */
-const offeredFriend = (standing: ReturnType<typeof friendship>) => friendActions(standing).filter((a) => (a !== 'befriend' && a !== 'accept') || !denied('graph.connect'));
+/** What moves a friendship on, for one offered to connect; one who isn't only takes a request back or declines one. */
+const offeredFriend = (standing: ReturnType<typeof friendship>) => friendActions(standing).filter((a) => (a !== 'befriend' && a !== 'accept') || offeredTies());
 
 /** Where the two stand as friends, and the press (or two) that moves it on; ending a friendship is in the menu. */
 function FriendControl(props: { relation: Relation; busy: boolean; size: 'mini' | 'small'; press: (a: Action) => void }): JSX.Element {

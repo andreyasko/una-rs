@@ -117,8 +117,8 @@ export type SyncData = {
     changes?: Change[];
     lists?: Record<string, { entries: Change[]; gap: boolean }>;
 };
-/** A frame as the socket read it: `sync` (with `protocol` on the first after a `hello`) or a hint. */
-export type Frame = { type?: string; protocol?: number; data?: SyncData & { [key: string]: unknown } };
+/** A frame as the socket read it: `sync` (with `protocol` and `rights` on the first after a `hello`) or a hint. */
+export type Frame = { type?: string; protocol?: number; rights?: string; data?: SyncData & { [key: string]: unknown } };
 
 type Holding = Held & { holders: number };
 const held = new Map<string, Holding>();
@@ -319,6 +319,12 @@ function deliver(text: string): Frame | null {
         // And so was a `config.changed`, whoever it is.
         if (frame.protocol && opened) reconfigureSoon();
         if (frame.protocol) opened = true;
+        // What the account may do changed after the page asked `/me` and before this socket could tell.
+        const held = me();
+        if (held && frame.rights !== undefined && held.rights !== frame.rights) {
+            hinted = true;
+            reconfigureSoon();
+        }
     }
     // What the account may do changed (docs/web-frame.md, "Standing"): the frame's notice follows it, and so does
     // what the store keeps for a page opened offline.

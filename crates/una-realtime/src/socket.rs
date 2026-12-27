@@ -12,7 +12,9 @@ use super::*;
 /// them). The answer is always a `sync` frame shaped like `POST /sync`'s,
 /// and more follow as things change. `protocol` is the frames' version the
 /// client speaks, 1 when left out; that first `sync` frame says the version
-/// the connection uses in its own `protocol`, beside `data`. A version the
+/// the connection uses in its own `protocol`, beside `data`, and in `rights`
+/// what the account may do by now: where `getMe` said another, something
+/// changed before the connection could tell, so ask it again. A version the
 /// server no longer speaks is answered with an `error` frame,
 /// `unsupported_protocol`, and the socket closes with 4400.
 ///
@@ -768,6 +770,7 @@ async fn run_round(
     let mut frame = serde_json::json!({ "type": "sync", "data": response });
     if let Some(protocol) = stream.announce.take() {
         frame["protocol"] = protocol.into();
+        frame["rights"] = una_identity::rights_of(state, viewer).into();
     }
     Ok(Answered {
         frame: Some(frame.to_string()),

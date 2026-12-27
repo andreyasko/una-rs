@@ -7,9 +7,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use futures::StreamExt;
+use futures::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use una_testkit::{Auth, Member, TestApp};
@@ -132,4 +133,45 @@ async fn a_confirmed_email_reaches_the_accounts_socket_at_once(pool: PgPool) {
         .expect("a `me` frame once the account is suspended");
     assert_eq!(frame["data"]["standing"]["state"], "suspended");
     assert_eq!(frame["data"]["roles"], json!(["suspended"]));
+}
+
+/// The answer to `hello` says what the account may do then, as `getMe` does,
+/// so a page that asked before a change it couldn't hear of can tell.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_first_frame_says_what_the_account_may_do(pool: PgPool) {
+    let app = TestApp::new(&pool, vec![Arc::new(una_realtime::RealtimeModule)]).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = app.router.clone();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let url = format!("ws://{address}/api/v1/realtime");
+    let hello = async || {
+        let mut socket = connect(&url, &ana).await;
+        let hello = json!({ "type": "hello", "protocol": 1 }).to_string();
+        socket.send(Message::Text(hello.into())).await.unwrap();
+        let frame = next_of(&mut socket, "sync", Duration::from_secs(10)).await;
+        frame.expect("an answer to `hello`")["rights"].clone()
+    };
+    let me = async |who: &Member| app.get("/api/v1/me", &who.auth).await.body["rights"].clone();
+
+    let before = me(&ana).await;
+    assert!(before.as_str().is_some_and(|r| r.len() == 16), "{before}");
+    assert_eq!(hello().await, before);
+    assert_eq!(me(&bob).await, before, "the same roles are the same rights");
+
+    // A page has `before`; what a member may do changes; its socket opens.
+    sqlx::query("INSERT INTO role_permissions (role, permission, allowed) VALUES ('member', 'identity.profiles.create', false)")
+        .execute(app.state().db().rw())
+        .await
+        .unwrap();
+    app.sync().await;
+    let after = hello().await;
+    assert_ne!(after, before);
+    assert_eq!(after, me(&ana).await);
+
+    // So is a role of the account's own.
+    app.grant(&ana, "moderator").await;
+    assert_ne!(hello().await, after);
+    assert_eq!(me(&bob).await, after, "another account's role is not Bob's");
 }

@@ -15,6 +15,10 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `Me.rights`, a short name for what the account may do (its roles and
+  permissions), and `rights` beside `protocol` in the first `sync` frame
+  after a `hello`. Where they differ, something changed between the two:
+  ask `getMe` again.
 - Changed: someone suspended, unconfirmed or waiting for approval runs no
   group and no conversation while that lasts, whatever their role in it.
   `updateGroup`, `deleteGroup`, `transferGroup`, `setMemberRole`, what

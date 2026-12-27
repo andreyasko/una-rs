@@ -6505,7 +6505,9 @@ export interface paths {
          *     them). The answer is always a `sync` frame shaped like `POST /sync`'s,
          *     and more follow as things change. `protocol` is the frames' version the
          *     client speaks, 1 when left out; that first `sync` frame says the version
-         *     the connection uses in its own `protocol`, beside `data`. A version the
+         *     the connection uses in its own `protocol`, beside `data`, and in `rights`
+         *     what the account may do by now: where `getMe` said another, something
+         *     changed before the connection could tell, so ask it again. A version the
          *     server no longer speaks is answered with an `error` frame,
          *     `unsupported_protocol`, and the socket closes with 4400.
          *
@@ -10012,6 +10014,13 @@ export interface components {
             studio_roles: string[];
             /** @description For web sessions: the token to send as `X-CSRF-Token`. */
             csrf_token: string | null;
+            /**
+             * @description Names `roles`, `permissions` and `studio_roles` together: another
+             *     value, others. The realtime socket's first `sync` frame says it as it
+             *     is then, in its own `rights`, so a client that got something else
+             *     here asks again.
+             */
+            rights: string;
             /**
              * Format: date-time
              * @description Until when this session may make sensitive changes without

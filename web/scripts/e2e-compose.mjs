@@ -92,7 +92,24 @@ export async function composeChecks(t) {
     const talk = (await api('POST', '/feed-posts', { body_html: '<p>Something to answer</p>' }, writer.token)).object.id;
     const written = {};
     let on = true;
+    const missed = { held: false, changed: false, asked: false };
     try {
+        // Changed after the page was made, with `/me` in it, and before its script runs: nothing told the page.
+        const was = await mayReport();
+        const scripts = [];
+        const stop = await intercept([{ urlPattern: '*/assets/index-*.js' }], (p) => void scripts.push(p));
+        const opening = go('/');
+        for (let i = 0; i < 80 && !scripts.length; i++) await sleep(100);
+        missed.held = scripts.length > 0;
+        on = !on;
+        await reports(on);
+        missed.changed = was !== (await mayReport());
+        // The server has told everyone who listens.
+        await sleep(1000);
+        for (const p of scripts) go_on(p);
+        await opening;
+        await stop();
+        missed.asked = await until(`performance.getEntriesByType('resource').some((e) => e.name.endsWith('/api/v1/me'))`, 8000);
         for (const [path, field, open] of [
             ['/', '[data-ui="compose-form"] [data-ui="editor-text"]', '[data-ui="compose-open"]'],
             ['/posts/new', 'main form [data-ui="editor-text"]'],
@@ -124,6 +141,7 @@ export async function composeChecks(t) {
         if (!on) await reports(true);
         await api('DELETE', `/feed-posts/${talk}`, undefined, writer.token);
     }
+    check(s, 'a page whose account may do something else since it was made asks what, once its stream is open', missed.held && missed.changed && missed.asked, missed);
     check(s, 'what is being written stays, with the focus in it, while what the account may do changes: a post, a new group, a new profile, a comment', Object.values(written).every((w) => Object.values(w).every(Boolean)), written);
     await go(`/people/${readerMe.active_profile_id}`);
     await until(q(feed), 8000);

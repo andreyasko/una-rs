@@ -2,7 +2,7 @@ mod account;
 
 pub(crate) use account::SECURITY_SETTINGS;
 pub use account::{
-    AccountStanding, CONFIRM_WINDOW_SECS, Me, StandingAction, me_of, recently_confirmed,
+    AccountStanding, CONFIRM_WINDOW_SECS, Me, StandingAction, me_of, recently_confirmed, rights_of,
 };
 pub use profiles::{ListClass, ProfileImage, profile_to_edit, set_profile_image};
 mod auth;

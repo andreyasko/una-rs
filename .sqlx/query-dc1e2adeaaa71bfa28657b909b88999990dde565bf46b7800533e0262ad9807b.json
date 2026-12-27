@@ -1,10 +1,6 @@
 {
   "db_name": "PostgreSQL",
-<<<<<<<< HEAD:.sqlx/query-d7aacd5d941fa8ca4a59bae6ca5957908f68a4771c738e7f82c5e56bb968b304.json
-  "query": "SELECT id, signal_key, pack_key, label_en, label_ru, event_type,\n                  filter_type_key, action_kind, action_config, daily_budget,\n                  CASE WHEN budget_day = now()::date THEN fired_today ELSE 0 END AS \"fired_today!\",\n                  enabled, created_by, created_at, updated_at\n           FROM declared_signals\n           WHERE ($1::text IS NULL OR event_type = $1)\n             AND ($2::bigint IS NULL OR id < $2)\n           ORDER BY id DESC\n           LIMIT $3",
-========
-  "query": "SELECT id, signal_key, pack_key, label_en, label_ru, event_type,\n                  filter_type_key, action_kind, action_config, daily_budget,\n                  CASE WHEN budget_day = CURRENT_DATE THEN fired_today ELSE 0 END AS \"fired_today!\",\n                  enabled, created_by, created_at, updated_at\n           FROM declared_signals\n           WHERE ($1::text IS NULL OR event_type = $1)\n             AND id < COALESCE($2::bigint, 9223372036854775807)\n           ORDER BY id DESC\n           LIMIT $3",
->>>>>>>> feed-branches:.sqlx/query-8ce5076a4fa32f1aeed0fc1e41bb325052c27ec2df9f391115dd92249c027b50.json
+  "query": "SELECT id, signal_key, pack_key, label_en, label_ru, event_type,\n                  filter_type_key, action_kind, action_config, daily_budget,\n                  CASE WHEN budget_day = now()::date THEN fired_today ELSE 0 END AS \"fired_today!\",\n                  enabled, created_by, created_at, updated_at\n           FROM declared_signals\n           WHERE ($1::text IS NULL OR event_type = $1)\n             AND id < COALESCE($2::bigint, 9223372036854775807)\n           ORDER BY id DESC\n           LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -193,9 +189,5 @@
       false
     ]
   },
-<<<<<<<< HEAD:.sqlx/query-d7aacd5d941fa8ca4a59bae6ca5957908f68a4771c738e7f82c5e56bb968b304.json
-  "hash": "d7aacd5d941fa8ca4a59bae6ca5957908f68a4771c738e7f82c5e56bb968b304"
-========
-  "hash": "8ce5076a4fa32f1aeed0fc1e41bb325052c27ec2df9f391115dd92249c027b50"
->>>>>>>> feed-branches:.sqlx/query-8ce5076a4fa32f1aeed0fc1e41bb325052c27ec2df9f391115dd92249c027b50.json
+  "hash": "dc1e2adeaaa71bfa28657b909b88999990dde565bf46b7800533e0262ad9807b"
 }

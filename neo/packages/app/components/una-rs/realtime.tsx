@@ -134,8 +134,9 @@ export default function RsRealtime() {
         if (!signedIn) return;
         const setUnread = (unread: number) => setCurrentUser({ notifications: unread, notificationsTs: Date.now() });
         heardOfSettings ??= watchSettings({ ask: () => askAgain(qc) });
-        const stop = subscribeRealtime(({ type, data }) => {
-            heardOfSettings?.(type);
+        const stop = subscribeRealtime((message) => {
+            const { type, data } = message;
+            heardOfSettings?.(message);
             if (type === 'open') {
                 void hello(qc);
                 connectionBack();

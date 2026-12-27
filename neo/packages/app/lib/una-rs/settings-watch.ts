@@ -1,8 +1,9 @@
 /**
  * When to ask una-rs again for what its settings decide (what the account may do,
- * the menus, what a list lets its viewer do): after `config.changed`, and after the
- * socket was closed for a while, since a `config.changed` sent meanwhile isn't
- * repeated.
+ * the menus, what a list lets its viewer do): after `config.changed`, and each time
+ * the change stream starts again, since a `config.changed` sent meanwhile isn't
+ * repeated. The stream starts with its first `sync` frame, the one with `protocol`:
+ * a socket the server opens only to close (one connection too many) never gets there.
  *
  * Every open app hears `config.changed` at once, and a server that stops closes every
  * socket at once, so each app asks at a moment of its own within `WITHIN_MS`, once for
@@ -17,15 +18,15 @@ type Options = {
     random?: () => number;
 };
 
-/** Answers what takes the type of each message of the socket, `open` and `close` among them. */
-export function watchSettings({ ask, random = Math.random }: Options): (type: string) => void {
+/** Answers what takes each message of the socket. */
+export function watchSettings({ ask, random = Math.random }: Options): (message: { type: string; protocol?: number }) => void {
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let away = false;
-    return (type) => {
-        if (type === 'close') away = true;
-        const back = type === 'open' && away;
-        if (back) away = false;
-        if (!back && type !== 'config.changed') return;
+    let started = false;
+    return ({ type, protocol }) => {
+        const starts = type === 'sync' && !!protocol;
+        const again = starts && started;
+        if (starts) started = true;
+        if (!again && type !== 'config.changed') return;
         timer ??= setTimeout(() => {
             timer = null;
             ask();

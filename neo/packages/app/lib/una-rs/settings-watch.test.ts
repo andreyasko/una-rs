@@ -6,8 +6,8 @@ test('changes in a row are asked about once, at a moment of this app’s own', (
     t.mock.timers.enable({ apis: ['setTimeout'] });
     let asked = 0;
     const heard = watchSettings({ ask: () => void asked++, random: () => 0.5 });
-    heard('config.changed');
-    heard('config.changed');
+    heard({ type: 'config.changed' });
+    heard({ type: 'config.changed' });
     t.mock.timers.tick(AFTER_MS + WITHIN_MS / 2 - 1);
     assert.equal(asked, 0);
     t.mock.timers.tick(1);
@@ -15,26 +15,46 @@ test('changes in a row are asked about once, at a moment of this app’s own', (
     t.mock.timers.tick(10 * WITHIN_MS);
     assert.equal(asked, 1);
 
-    heard('config.changed');
+    heard({ type: 'config.changed' });
     t.mock.timers.tick(WITHIN_MS);
     assert.equal(asked, 2);
 });
 
-test('a socket that was closed asks once it is back, the first one does not', (t) => {
+test('a stream that starts again asks, the first one does not', (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     let asked = 0;
     const heard = watchSettings({ ask: () => void asked++, random: () => 0 });
-    heard('open');
-    heard('sync');
+    heard({ type: 'open' });
+    heard({ type: 'sync', protocol: 1 });
+    heard({ type: 'sync' });
     t.mock.timers.tick(WITHIN_MS);
     assert.equal(asked, 0);
 
-    heard('close');
+    heard({ type: 'close' });
+    heard({ type: 'open' });
     t.mock.timers.tick(WITHIN_MS);
     assert.equal(asked, 0);
-    heard('open');
+    heard({ type: 'sync', protocol: 1 });
     t.mock.timers.tick(AFTER_MS);
     assert.equal(asked, 1);
+
+    // A page without the stream was shown meanwhile: nobody listened when the socket closed.
+    heard({ type: 'open' });
+    heard({ type: 'sync', protocol: 1 });
+    t.mock.timers.tick(AFTER_MS);
+    assert.equal(asked, 2);
+});
+
+test('a socket opened only to be closed asks nothing, however often', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let asked = 0;
+    const heard = watchSettings({ ask: () => void asked++, random: () => 0 });
+    for (let i = 0; i < 3; i++) {
+        heard({ type: 'open' });
+        heard({ type: 'close' });
+        t.mock.timers.tick(32_000);
+    }
+    assert.equal(asked, 0);
 });
 
 test('what the stream keeps, and what a form was filled in from, are left alone', () => {

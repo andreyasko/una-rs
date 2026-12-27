@@ -5594,6 +5594,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tower",
+ "tracing",
  "una-acl",
  "una-api",
  "una-content",

@@ -327,9 +327,9 @@ una-rs, with the budgets and exceptions kept there.
 | `export_is_declared` | every such column, and the table of every content kind, says which part of a member's export (`una_identity::export::ExportSource`) has its rows, or why none does |
 
 [examples/site/site/tests/guardrails.rs](../examples/site/site/tests/guardrails.rs)
-runs every one. The budgets count statements with `pg_stat_statements`, so
-the test database's server preloads it, as una-rs's `docker-compose.yml`
-and CI do.
+runs every one. The budgets count statements as sqlx logs them on the
+test's own thread, so the test database's server needs no extension, and
+what else runs on it changes no count.
 
 ## The site's document and clients
 

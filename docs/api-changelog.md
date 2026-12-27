@@ -15,6 +15,11 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: a landing's intro (`IntroBlockData`) says which `picture` it has,
+  `shapes` or `phone` (a phone with a sample feed, beside the words), and may
+  have an `action`: a button with a `label` and an `href`, a path on the site
+  or an http or https address. A translation may word the button too. An
+  intro saved without them is answered with `shapes` and no button.
 - Fixed: a deleted profile's answers to events go with it, as its group
   memberships do, whether it was deleted alone or with its account:
   `Event.going_count` goes down and a full event has its place again. Those

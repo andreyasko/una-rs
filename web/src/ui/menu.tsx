@@ -4,8 +4,8 @@
  * to the button are its; the entries are the wrapper's.
  *
  * Entries are actions (`onAction` hears their value), links (followed like
- * any link, so the router takes them), choices (a radio group), separators,
- * or non-interactive raw slots (e.g. a header or CTA button) excluded from
+ * any link, so the router takes them), choices (a radio group), switches,
+ * separators, or non-interactive raw slots (e.g. a header or CTA button) excluded from
  * the 150ms hover/keyboard sliding highlight glider.
  *
  * `data-ui` marks the parts for tests: `menu-trigger`, `menu`, and
@@ -35,6 +35,7 @@ import {
     MenuTrigger,
 } from '@ui-sdk/solid/menu';
 import { navigate } from '../app/router';
+import { Glyph } from './glyphs';
 import './ui.css';
 
 /** An entry of a menu the system draws (desktop/native.ts hands it to the app's `popup_menu`). */
@@ -76,10 +77,13 @@ export type MenuEntry =
           current?: boolean;
           chipIcon?: boolean;
       }
-    /** A radio group; `close` shuts the menu once one is chosen (a menu of one choice). */
-    | { kind: 'choice'; name: string; label: string; value: string; options: { value: string; label: string; hint?: string }[]; close?: boolean }
-    /** A switch that stays in the menu (`onCheck` hears it). */
-    | { kind: 'check'; name: string; label: string; checked: boolean }
+    /**
+     * A radio group, the chosen option in the current row's look; `close` shuts the menu once one is chosen (a menu of
+     * one choice, whose button already says its words, so only screen readers hear them again).
+     */
+    | { kind: 'choice'; name: string; label: string; value: string; options: { value: string; label: string; hint?: string; icon?: () => JSX.Element }[]; close?: boolean }
+    /** A row with a switch at its end, which stays in the menu as it is turned (`onCheck` hears it). */
+    | { kind: 'check'; name: string; label: string; icon?: () => JSX.Element; checked: boolean }
     | { kind: 'separator' }
     | { kind: 'raw'; id: string; render: (close: () => void) => JSX.Element };
 
@@ -307,7 +311,7 @@ function Entries(props: { entries: MenuEntry[]; close: () => void; onChoice?: (n
                     const e = () => k().entry as Of<'check'>;
                     return (
                         <MenuCheckboxItem
-                            class="ui-menu-item"
+                            class="ui-menu-item ui-menu-switch"
                             data-ui="menu-item"
                             data-value={e().name}
                             value={e().name}
@@ -315,9 +319,12 @@ function Entries(props: { entries: MenuEntry[]; close: () => void; onChoice?: (n
                             label={e().label}
                             onCheckedChange={(on: boolean) => props.onCheck?.(e().name, on)}
                         >
-                            <MenuItemIndicator class="ui-menu-check" />
+                            <RowMedia icon={e().icon} chipIcon />
                             <span class="ui-menu-text">
                                 <span>{e().label}</span>
+                            </span>
+                            <span class="ui-switch" data-checked={e().checked ? '' : undefined} aria-hidden="true">
+                                <span class="ui-switch-thumb" />
                             </span>
                         </MenuCheckboxItem>
                     );
@@ -325,15 +332,20 @@ function Entries(props: { entries: MenuEntry[]; close: () => void; onChoice?: (n
                 const e = () => k().entry as Of<'choice'>;
                 return (
                     <MenuRadioGroup value={e().value} onValueChange={(v: string) => props.onChoice?.(e().name, v)}>
-                        <MenuGroupLabel class="ui-menu-label">{e().label}</MenuGroupLabel>
+                        <MenuGroupLabel class={e().close ? 'visually-hidden' : 'ui-menu-label'}>{e().label}</MenuGroupLabel>
                         <For each={e().options} keyed={(o) => o.value}>
                             {(o) => (
-                                <MenuRadioItem class="ui-menu-item" data-ui="menu-item" data-value={o().value} value={o().value} label={o().label} closeOnSelect={e().close}>
-                                    <MenuItemIndicator class="ui-menu-check" />
+                                <MenuRadioItem class="ui-menu-item" data-ui="menu-item" data-value={o().value} data-current={o().value === e().value ? '' : undefined} value={o().value} label={o().label} closeOnSelect={e().close}>
+                                    <Show when={o().icon}>{(icon) => <RowMedia icon={icon()} chipIcon />}</Show>
                                     <span class="ui-menu-text">
                                         <span>{o().label}</span>
                                         {o().hint ? <small>{o().hint}</small> : null}
                                     </span>
+                                    <Show when={!o().icon}>
+                                        <MenuItemIndicator class="ui-menu-check">
+                                            <Glyph name="check" />
+                                        </MenuItemIndicator>
+                                    </Show>
                                 </MenuRadioItem>
                             )}
                         </For>

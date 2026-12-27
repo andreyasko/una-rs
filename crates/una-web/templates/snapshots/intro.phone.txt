@@ -1,0 +1,121 @@
+<section class="block block-intro" data-kind="layout.intro" data-surface="canvas">
+  <div class="intro intro-with-phone" data-ui="landing-intro">
+    <div class="intro-words">
+      <h1>
+        "Build your own."
+      <p class="lead">
+        "From small groups to large ones."
+      <p class="actions">
+        <a class="button large primary" data-ui="landing-action" href="/contact">
+          "Get in touch"
+    <div aria-hidden="true" class="intro-stage">
+      <div class="phone">
+        <div class="phone-screen">
+          <div class="phone-top">
+            <i>
+            <i>
+            <b>
+            <i>
+            <i>
+          <div class="phone-bar">
+            <i>
+            <span>
+              <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+                <path d="m21 21-4.34-4.34">
+                <circle cx="11" cy="11" r="8">
+            <span>
+              <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+                <path d="M5 12h14">
+                <path d="M12 5v14">
+          <div class="phone-post">
+            <div class="phone-author">
+              <span class="phone-face">
+                <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+                  <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2">
+                  <circle cx="12" cy="7" r="4">
+              <span>
+                <b>
+                  "Sue Permann"
+                <small>
+                  "14m"
+            <p>
+              "Social posts with media attachments, embeds, polls,"
+              <span class="phone-tag">
+                "@mentions"
+              ", comments,"
+              <span class="phone-tag">
+                "#hashtags"
+              ", reactions, privacy groups, reposting and sharing 🤯 !!!"
+            <div class="phone-media">
+            <div class="phone-acts">
+              <span>
+                <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+                  <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z">
+                  <path d="M7 10v12">
+                "Like"
+              <span>
+                <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+                  <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
+                "Comment"
+              <span>
+                <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+                  <circle cx="18" cy="5" r="3">
+                  <circle cx="6" cy="12" r="3">
+                  <circle cx="18" cy="19" r="3">
+                  <line x1="8.59" x2="15.42" y1="13.51" y2="17.49">
+                  <line x1="15.41" x2="8.59" y1="6.51" y2="10.49">
+                "Share"
+          <div class="phone-post">
+            <div class="phone-author">
+              <span class="phone-face">
+                <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+                  <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2">
+                  <circle cx="12" cy="7" r="4">
+              <span>
+                <b>
+                  "Les Ismore"
+                <small>
+                  "2h"
+            <div class="phone-story">
+              <div>
+                <b>
+                  "Ideas worth sharing and discussing together."
+                <p>
+                  "Stories, articles, blog posts, news, changelogs and long-form social posts with embedded media, rich text formatting, comments, reactions, sharing..."
+              <div class="phone-media">
+            <div class="phone-acts">
+              <span>
+                <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+                  <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z">
+                  <path d="M7 10v12">
+                "Like"
+              <span>
+                <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+                  <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z">
+                "Comment"
+              <span>
+                <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+                  <circle cx="18" cy="5" r="3">
+                  <circle cx="6" cy="12" r="3">
+                  <circle cx="18" cy="19" r="3">
+                  <line x1="8.59" x2="15.42" y1="13.51" y2="17.49">
+                  <line x1="15.41" x2="8.59" y1="6.51" y2="10.49">
+                "Share"
+          <div class="phone-tabs">
+            <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+              <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8">
+              <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+            <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+              <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719">
+            <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
+              <path d="M16 3.128a4 4 0 0 1 0 7.744">
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87">
+              <circle cx="9" cy="7" r="4">
+            <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+              <path d="M10.268 21a2 2 0 0 0 3.464 0">
+              <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326">
+            <svg aria-hidden="true" class="icon" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="20">
+              <path d="M17.925 20.056a6 6 0 0 0-11.851.001">
+              <circle cx="12" cy="11" r="4">
+              <circle cx="12" cy="12" r="10">

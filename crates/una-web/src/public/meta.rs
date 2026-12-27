@@ -89,7 +89,11 @@ pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer
         .get("splash")
         .filter(|s| s.is_object())
         .or(intro.filter(|_| path == "/"));
-    if splash.is_some() {
+    // Unless the page's title was set for this site: that names it, as any page's.
+    let named = resolved["title_key"].is_null()
+        && resolved["title"].as_str().is_some_and(|t| !t.is_empty());
+    let welcome = splash.is_some() && (resolved["splash"].is_object() || !named);
+    if welcome {
         meta.heading = words.t("page.home.welcome").replace("{site}", &site_name);
     }
     if let Some(words) = splash.or(intro) {
@@ -110,7 +114,7 @@ pub(crate) fn of(resolved: &Value, path: &str, site: &Site<'_>, words: &Renderer
         meta.heading = format!("{} · {}", text(&tab["name"]), meta.heading);
     }
     // A heading that names the site already ("Welcome to UNA") isn't followed by its name again.
-    meta.title = if meta.heading == site_name || splash.is_some() {
+    meta.title = if meta.heading == site_name || welcome {
         meta.heading.clone()
     } else {
         format!("{} · {site_name}", meta.heading)

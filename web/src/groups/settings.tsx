@@ -7,7 +7,7 @@
  * says the new name at once, and shows a new picture or cover (profiles/pictures.tsx). Under it, deleting the group, for its owner,
  * asks for the group's name to be typed first: it takes everything posted in it.
  */
-import { createSignal, createUniqueId, lazy, Loading, Show, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, createUniqueId, lazy, Loading, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get } from '../app/api';
 import { patient } from '../app/chunks';
@@ -32,8 +32,17 @@ export function GroupForm(props: { group: Group }): JSX.Element {
     const [failed, setFailed] = createSignal<unknown>(null);
     let deleteButton: HTMLButtonElement | undefined;
     /** A suspended owner may delete the group still, and change nothing in it. */
-    const edits = () => !!props.group.viewer?.can_edit;
-    if (untrack(edits)) get<Form>(`/forms/groups.edit?id=${encodeURIComponent(props.group.id)}`).then(setForm, setFailed);
+    const edits = createMemo(() => !!props.group.viewer?.can_edit);
+    // Followed, as the account's standing may change while this is open: the form goes with it, and is asked for anew.
+    createEffect(edits, (may) => {
+        setForm(null);
+        setFailed(null);
+        if (!may) return;
+        get<Form>(`/forms/groups.edit?id=${encodeURIComponent(props.group.id)}`).then(
+            (f) => edits() && setForm(f),
+            (e: unknown) => edits() && setFailed(e),
+        );
+    });
 
     return (
         <div class="group-settings stack" data-ui="group-form">

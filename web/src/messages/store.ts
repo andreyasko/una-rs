@@ -20,7 +20,7 @@
  *
  * A lazy chunk's module: nothing of it loads before a `/messages` address.
  */
-import { createSignal, type Accessor } from 'solid-js';
+import { createEffect, createSignal, type Accessor } from 'solid-js';
 import { Problem, type Schemas } from '../app/api';
 import { badges, setBadges, status } from '../app/live';
 import { keptConversation, takeKept } from '../app/kept';
@@ -463,7 +463,20 @@ export function openThread(id: string, at: string | null): Thread {
             // Offered as before; what is refused says why.
         }
     }
+    // By `me()`, not by the stream's `me` frame: after the socket opens again `/me` says it, and what was being read
+    // meanwhile was answered as things stood before.
     let stood = standingOf(me());
+    createEffect(
+        () => {
+            const m = me();
+            return phase() === 'ready' && m ? { standing: standingOf(m) } : null;
+        },
+        (now) => {
+            if (!now || now.standing === stood) return;
+            stood = now.standing;
+            void reread();
+        },
+    );
 
     // ---------- Hints ----------
     let queue: Frame[] = [];
@@ -522,14 +535,6 @@ export function openThread(id: string, at: string | null): Thread {
             if (frame.protocol !== undefined && !viewHeld) {
                 void loadNewer();
                 void api.history(id, {}).then((page) => !closed && take(page.items), () => {});
-            }
-            return;
-        }
-        if (frame.type === 'me') {
-            const now = standingOf(frame.data as unknown as Schemas['Me']);
-            if (now !== stood) {
-                stood = now;
-                void reread();
             }
             return;
         }

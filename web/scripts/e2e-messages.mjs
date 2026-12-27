@@ -433,6 +433,28 @@ export async function messagesChecks(t) {
         }
         const again = await settles(true);
         check(s, "an older message's Delete goes with the owner's standing and comes back with it, with no reload", before && without && again, { before, without, again });
+
+        // Suspended while the messages are on their way: they were answered as it stood before.
+        const paused = [];
+        const letGo = await intercept([{ urlPattern: `*/api/v1/conversations/${crew.id}/messages*`, requestStage: 'Response' }], (p) => paused.push(p));
+        let late = null;
+        let held = 0;
+        try {
+            await go('/messages');
+            await go(`/messages/${crew.id}#message-${early}`);
+            for (let i = 0; i < 50 && paused.length < 2; i++) await sleep(100);
+            held = paused.length;
+            stand(me, 'suspended');
+            await until(ui('standing'), 10000);
+            for (const p of paused) go_on(p);
+            await letGo();
+            await until(`${q(`${thread}[data-phase="ready"]`)} && document.getElementById('message-${early}')`, 10000);
+            late = await settles(false);
+        } finally {
+            stand(me, 'active');
+        }
+        const back = await settles(true);
+        check(s, 'messages answered before a suspension and shown after it lose their Delete too', held >= 2 && late === true && back, { held, late, back });
     }
 
     // ==================== Stage 4i: finding and keeping ====================

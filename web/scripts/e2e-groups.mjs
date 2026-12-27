@@ -766,6 +766,15 @@ export async function groupChecks(t) {
         const edit = await js(`({ delete: !!${ui('group-delete')}, form: !!${q('[data-ui="group-form"] form')}, error: !!${ui('group-form-error')} })`);
         const own = (list) => list.filter((v) => v.startsWith('make_') || v === 'remove' || v === 'ban').join();
         check(s, 'a suspended owner is offered to give the group away or delete it, and nothing else of running it', own(active).includes('remove') && own(offered) === 'make_owner' && lists === 0 && edit.delete && !edit.form && !edit.error, { active, offered, lists, edit });
+        // Settings left open while it is lifted, and suspended again.
+        const [formShown, deleteShown] = [q('[data-ui="group-form"] form'), ui('group-delete')];
+        await js('window.__stayed = true');
+        stand(owner, 'active');
+        const lifted = (await until(`${formShown} && ${deleteShown}`, 10000)) && (await until(`!${q('[data-ui="group-form"] .layout-form-place')}`, 4000));
+        stand(owner, 'suspended');
+        const again = await until(`!${formShown} && ${deleteShown}`, 10000);
+        const stayed = await js('window.__stayed === true');
+        check(s, "an owner's open settings follow their standing: the form comes when a suspension is lifted and goes with the next, Delete staying", lifted && again && stayed, { lifted, again, stayed });
     } finally {
         stand(owner, 'active');
     }

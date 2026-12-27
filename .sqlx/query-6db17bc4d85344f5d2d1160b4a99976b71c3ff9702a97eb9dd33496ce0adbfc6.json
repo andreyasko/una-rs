@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH added AS (\n                     INSERT INTO poll_votes (poll_id, profile_id, option_id, created_at)\n                     SELECT poll_id, $2, id, COALESCE($3, now()) FROM poll_options WHERE id = $1\n                     ON CONFLICT DO NOTHING RETURNING 1)\n                   SELECT EXISTS (SELECT 1 FROM added) AS \"added!\",\n                          EXISTS (SELECT 1 FROM poll_votes WHERE option_id = $1 AND profile_id = $2) AS \"held!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "added!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "held!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "6db17bc4d85344f5d2d1160b4a99976b71c3ff9702a97eb9dd33496ce0adbfc6"
+}

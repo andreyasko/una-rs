@@ -1238,6 +1238,7 @@ async fn list_values(
         .bind(key)
         .fetch_all(&import.source)
         .await?;
+    let mut expected: Vec<String> = Vec::new();
     for row in &rows {
         import.report.counts(LIST_VALUE).read += 1;
         let value = text(row, "Value");
@@ -1272,7 +1273,18 @@ async fn list_values(
         if !lkey.is_empty() {
             labels.push((format!("list.{key}.{value}"), lkey));
         }
+        expected.push(value);
     }
+    // Those not left out, read back.
+    let held = list_values_of(tx, std::slice::from_ref(key)).await?;
+    let held = held.get(key);
+    let here = expected
+        .iter()
+        .filter(|v| held.is_some_and(|h| h.contains(*v)))
+        .count();
+    let counts = import.report.counts(LIST_VALUE);
+    counts.source_total = counts.read as i64;
+    counts.imported_total += here as i64;
     Ok(())
 }
 
@@ -1416,7 +1428,10 @@ async fn write_labels(
     let mut tx = state.db().rw().begin().await?;
     let ours = mapped(&mut tx, LABEL).await?;
     let existing = existing_labels(&mut tx, &keys).await?;
-    let mut seen: HashMap<(String, String), String> = HashMap::new();
+    // What each label came to: its words, and why it was left out.
+    let mut seen: HashMap<(String, String), (String, Option<&'static str>)> = HashMap::new();
+    // The labels UNA has that weren't left out.
+    let mut expected: Vec<((String, String), String)> = Vec::new();
     for (key, una_key, max_chars) in wanted {
         for (lang, message) in strings.get(una_key).into_iter().flatten() {
             import.report.counts(LABEL).read += 1;
@@ -1434,57 +1449,73 @@ async fn write_labels(
                 continue;
             }
             let at = (locale.clone(), key.clone());
-            if let Some(first) = seen.get(&at) {
-                if first != message {
-                    import.report.skip(LABEL, "shared_label");
+            let first = seen.get(&at);
+            let left_out = match (first, existing.get(&at)) {
+                (Some((words, _)), _) if words != message => Some("shared_label"),
+                (Some((_, left_out)), _) => *left_out,
+                (None, Some((_, source))) if source == "admin" => Some("admin_label"),
+                (None, Some(_)) => None,
+                (None, None) if ours.contains_key(&label_id(&locale, key)) => {
+                    Some("removed_in_una_rs")
                 }
+                (None, None) if i18n.builtin_message(&locale, key) == Some(message) => {
+                    Some("built_in")
+                }
+                (None, None) => None,
+            };
+            let again = first.is_some();
+            if !again {
+                seen.insert(at.clone(), (message.to_owned(), left_out));
+            }
+            if let Some(reason) = left_out {
+                import.report.skip(LABEL, reason);
                 continue;
             }
-            seen.insert(at.clone(), message.to_owned());
-            let legacy = label_id(&locale, key);
-            match existing.get(&at) {
-                Some((_, source)) if source == "admin" => {
-                    import.report.skip(LABEL, "admin_label");
-                    continue;
-                }
-                Some((current, _)) if current == message => continue,
-                None if ours.contains_key(&legacy) => {
-                    import.report.skip(LABEL, "removed_in_una_rs");
-                    continue;
-                }
-                None if i18n.builtin_message(&locale, key) == Some(message) => {
-                    import.report.skip(LABEL, "built_in");
-                    continue;
-                }
-                _ => {}
-            }
-            let written = sqlx::query!(
-                "INSERT INTO i18n_messages (locale, key, message, source) VALUES ($1, $2, $3, 'import')
-                 ON CONFLICT (locale, key) DO UPDATE SET message = EXCLUDED.message, updated_at = now()
-                 WHERE i18n_messages.source = 'import'",
-                locale,
-                key,
-                message,
-            )
-            .execute(&mut *tx)
-            .await?;
-            if written.rows_affected() == 0 {
+            let as_is = existing.get(&at).is_some_and(|(held, _)| held == message);
+            if !again && !as_is && !write_label(&mut tx, &at, message).await? {
                 import.report.skip(LABEL, "admin_label");
                 continue;
             }
-            remember(
-                &mut tx,
-                LABEL,
-                legacy,
-                0,
-                Some(serde_json::json!({ "locale": locale, "key": key })),
-            )
-            .await?;
-            import.report.counts(LABEL).imported += 1;
+            if !again && !as_is {
+                import.report.counts(LABEL).imported += 1;
+            }
+            expected.push((at, message.to_owned()));
         }
     }
+    let held = existing_labels(&mut tx, &keys).await?;
+    let here = expected
+        .iter()
+        .filter(|(at, message)| held.get(at).is_some_and(|(held, _)| held == message))
+        .count();
     tx.commit().await?;
+    let read = import.report.counts(LABEL).read;
+    import.report.hold(LABEL, read as i64, here as i64);
     Ok(())
+}
+
+/// Writes a label and remembers it; false when an admin worded it since.
+async fn write_label(
+    tx: &mut PgConnection,
+    at: &(String, String),
+    message: &str,
+) -> anyhow::Result<bool> {
+    let (locale, key) = at;
+    let written = sqlx::query!(
+        "INSERT INTO i18n_messages (locale, key, message, source) VALUES ($1, $2, $3, 'import')
+                 ON CONFLICT (locale, key) DO UPDATE SET message = EXCLUDED.message, updated_at = now()
+                 WHERE i18n_messages.source = 'import'",
+        locale,
+        key,
+        message,
+    )
+    .execute(&mut *tx)
+    .await?;
+    if written.rows_affected() == 0 {
+        return Ok(false);
+    }
+    let what = serde_json::json!({ "locale": locale, "key": key });
+    remember(tx, LABEL, label_id(locale, key), 0, Some(what)).await?;
+    Ok(true)
 }
 
 /// The site's messages of `keys`: (message, source) by (locale, key).
@@ -1911,10 +1942,16 @@ async fn values(
             .copied()
             .collect();
         removed.sort_unstable();
-        if changed.is_empty() && removed.is_empty() {
-            continue;
+        let mut now = have;
+        if !changed.is_empty() || !removed.is_empty() {
+            write_values(import, &read.wanted, &changed, &removed).await?;
+            now = stored_values(import, &read.profiles, &field_ids).await?;
         }
-        write_values(import, &read.wanted, &changed, &removed).await?;
+        // Read back: a value nothing accounts for shows in the report.
+        let here = read.wanted.keys().filter(|k| now.contains_key(*k)).count();
+        let counts = import.report.counts(VALUE);
+        counts.source_total = counts.read as i64;
+        counts.imported_total += here as i64;
     }
     Ok(())
 }
@@ -2039,7 +2076,8 @@ fn read_value(
         }
         Raw::Unknown => {
             read.present.insert(key);
-            import.report.note(VALUE, "unreadable");
+            import.report.counts(VALUE).read += 1;
+            import.report.skip(VALUE, "unreadable");
             return;
         }
         _ => {}
@@ -2098,7 +2136,9 @@ fn read_value(
     } else {
         def.audience_default
     };
-    read.wanted.insert(key, Want { stored, audience });
+    if read.wanted.insert(key, Want { stored, audience }).is_some() {
+        import.report.skip(VALUE, "second_value");
+    }
 }
 
 async fn stored_values(

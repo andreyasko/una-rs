@@ -15,6 +15,9 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Fixed: `decidePendingContent` with `reject` on an album rejects its photos
+  and videos too, as rejecting it through a report does. They stayed in
+  `listPendingContent`, where one could be approved by itself.
 - New: a landing's intro (`IntroBlockData`) says which `picture` it has,
   `shapes` or `phone` (a phone with a sample feed, beside the words), and may
   have an `action`: a button with a `label` and an `href`, a path on the site

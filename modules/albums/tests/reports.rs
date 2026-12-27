@@ -156,6 +156,60 @@ async fn an_album_rejected_through_a_report_hides_its_photos(pool: PgPool) {
     assert_eq!((&author[..], &moderator[..]), (&SHOWN[..], &SHOWN[..]));
 }
 
+/// So with one refused in the queue, also the photo a moderator approved by
+/// itself before: none waits there any longer, to be shown without its album.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_album_refused_in_the_queue_takes_its_photos_along(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, moderator) = (app.member("ana").await, app.member("moe").await);
+    app.grant(&moderator, "moderator").await;
+    hold_new_albums(&app, true).await;
+    let (refused, photos) = album(&app, &ana).await;
+    let (waiting, _) = album(&app, &ana).await;
+    let approved = photos[1].rsplit('/').next().unwrap();
+    app.post(
+        &format!("/api/v1/moderation/content/{approved}"),
+        &moderator.auth,
+        json!({ "decision": "approve" }),
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT);
+    app.post(
+        &format!("/api/v1/moderation/content/{refused}"),
+        &moderator.auth,
+        json!({ "decision": "reject" }),
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT);
+    let left: Vec<(Option<i64>, String)> = sqlx::query_as(
+        "SELECT f.album_id, c.moderation::text FROM content c JOIN file_items f ON f.id = c.id
+         ORDER BY c.id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let of = |album: &str, moderation: &str| (Some(album.parse().unwrap()), moderation.to_owned());
+    assert_eq!(
+        left,
+        [
+            of(&refused, "rejected"),
+            of(&refused, "rejected"),
+            of(&waiting, "pending"),
+            of(&waiting, "pending"),
+        ]
+    );
+    let photo = photos[0].rsplit('/').next().unwrap();
+    app.post(
+        &format!("/api/v1/moderation/content/{photo}"),
+        &moderator.auth,
+        json!({ "decision": "approve" }),
+    )
+    .await
+    .assert_problem(StatusCode::CONFLICT, "not_pending");
+    assert_eq!(statuses(&app, &photos, &Auth::None).await, GONE);
+    assert_eq!(statuses(&app, &photos, &ana.auth).await, SHOWN);
+}
+
 /// Whether new albums wait for a moderator.
 async fn hold_new_albums(app: &TestApp, held: bool) {
     let settings = una_albums::AlbumsSettings {
@@ -678,8 +732,8 @@ async fn a_change_to_an_album_takes_its_photos_in_order(pool: PgPool) {
     let bob = app.member("bob").await;
     let moderator = app.member("moe").await;
     app.grant(&moderator, "moderator").await;
-    for change in ["edit", "reject", "delete", "approve"] {
-        let waits = change == "approve";
+    for change in ["edit", "reject", "delete", "approve", "refuse"] {
+        let waits = ["approve", "refuse"].contains(&change);
         hold_new_albums(&app, waits).await;
         let (id, photos) = album(&app, &ana).await;
         let resolve = if waits {
@@ -716,9 +770,14 @@ async fn a_change_to_an_album_takes_its_photos_in_order(pool: PgPool) {
                     let edit = json!({ "audience": "members" });
                     app.patch(&path, &ana.auth, edit).await
                 }
-                "approve" => {
+                "approve" | "refuse" => {
+                    let decision = if change == "approve" {
+                        "approve"
+                    } else {
+                        "reject"
+                    };
                     let queued = format!("/api/v1/moderation/content/{id}");
-                    let decided = json!({ "decision": "approve" });
+                    let decided = json!({ "decision": decision });
                     app.post(&queued, &moderator.auth, decided).await
                 }
                 _ => {

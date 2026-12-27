@@ -28,7 +28,7 @@ if (!dir) {
 const NAMES = [
     'bell', 'calendar', 'calendar-plus', 'circle-gauge', 'clock', 'compass', 'file', 'file-plus', 'file-text', 'handshake',
     'house', 'image', 'image-plus', 'images', 'info', 'key-round', 'log-in', 'log-out', 'mail', 'message-circle',
-    'message-square-plus', 'messages-square', 'monitor-smartphone', 'rss', 'settings', 'shield', 'shield-check',
+    'message-square-plus', 'messages-square', 'monitor-smartphone', 'rss', 'search', 'settings', 'shield', 'shield-check',
     'square-pen', 'trash', 'trending-up', 'user', 'user-plus', 'users', 'users-round', 'video', 'wrench',
     'camera', 'film', 'flame', 'hash', 'key', 'x',
     // The frame's: More, the rail's toggle, Studio's areas and settings, the palette's actions, Wave 5 UI icons.

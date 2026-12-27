@@ -13732,16 +13732,29 @@ export interface components {
                 [key: string]: string;
             };
         };
-        /** @description A landing's intro: plain text with the site's name in place, its picture, and whether the viewer is signed in (a member is shown the way to their dashboard), with the words in other languages by locale. */
+        /** @description A landing's intro: plain text with the site's name in place, its picture and button, and whether the viewer is signed in (a member is shown the way to their dashboard), with the words in other languages by locale. */
         IntroBlockData: {
             title: string;
             slogan: string;
+            /** @description Whether to draw `picture`. */
             illustration: boolean;
+            /**
+             * @description Basic shapes, or a phone with a sample feed beside the words.
+             * @enum {string}
+             */
+            picture: "shapes" | "phone";
+            /** @description The button under the words, if there is one. `href` is a path on this site or an http or https address. */
+            action: {
+                label: string;
+                href: string;
+            } | null;
             signed_in: boolean;
             translations?: {
                 [key: string]: {
                     title: string;
                     slogan: string;
+                    /** @description The button's label; the default's when it isn't here. */
+                    action?: string;
                 };
             };
         };

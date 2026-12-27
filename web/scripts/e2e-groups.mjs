@@ -17,7 +17,7 @@
 import { png } from './e2e-member.mjs';
 
 export async function groupChecks(t) {
-    const { API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew, stand } = t;
+    const { API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew, stand, standProfile } = t;
     const s = 'groups';
     const owner = t.writer;
     const joiner = t.other;
@@ -807,6 +807,20 @@ export async function groupChecks(t) {
     } finally {
         stand(owner, 'active');
     }
+
+    // One of their profiles suspended, and they act as another, which may upload: still nothing new for that one.
+    const studio = await api('POST', '/profiles', { kind: 'organization', display_name: `Studio ${tag}` }, owner.token);
+    const picks = async () => {
+        await go(`/people/${studio.id}`);
+        await until(ui('profile-edit'), 8000);
+        await js(`${ui('profile-edit')}.click()`);
+        await until(ui('profile-cover-pick'), 8000);
+        return js(`['avatar', 'cover'].map((which) => document.querySelector('[data-ui="profile-' + which + '-pick"]')?.getAttribute('aria-disabled') ?? 'offered').join()`);
+    };
+    const free = await picks();
+    standProfile(studio.id, 'suspended');
+    const held = await picks();
+    check(s, 'a suspended profile is offered no new picture or cover by its owner acting as another', free === 'offered,offered' && held === 'true,true', { free, held });
 
     // Back to the session the scenario found.
     await become(found, '/');

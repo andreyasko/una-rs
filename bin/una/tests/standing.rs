@@ -931,6 +931,9 @@ async fn someone_suspended_shows_nothing_new_and_may_still_leave(pool: PgPool) {
         .await
         .assert_ok();
     app.put(&rsvp, &ana.auth, going).await.assert_ok();
+    app.post(&typing, &ana.auth, json!({}))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
 }
 
 /// Lists offer someone suspended what takes a tie back, and not what makes
@@ -1032,5 +1035,77 @@ async fn rows_offer_someone_suspended_only_the_way_out(pool: PgPool) {
     for (list, row, action, _, after) in rows {
         let now = states(list, row, action).await;
         assert_eq!(now.as_deref(), after, "{action} on {row}");
+    }
+}
+
+/// A profile's own fields are cleared while it is suspended, however a
+/// client says so, and given nothing new.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn someone_suspended_clears_the_fields_of_their_profile(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    sqlx::query(
+        "INSERT INTO field_defs (id, form, name, type, list_key, displays, position, module) VALUES
+             (100, 'person', 'motto', 'text', NULL, '{edit,info}', 10, 'custom'),
+             (101, 'person', 'story', 'rich_text', NULL, '{edit,info}', 11, 'custom'),
+             (102, 'person', 'visited', 'checkboxes', 'Country', '{edit,info}', 12, 'custom')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    app.sync().await;
+    let ana = app.member("ana").await;
+    let profile = format!("/api/v1/profiles/{}", ana.profile_id);
+    let send = async |motto: Value, story: Value, visited: Value| {
+        let body = json!({ "fields": [
+            { "field": "motto", "value": motto },
+            { "field": "story", "value": story },
+            { "field": "visited", "value": visited },
+        ] });
+        app.patch(&profile, &ana.auth, body).await
+    };
+    let stand = async |status: &str| {
+        sqlx::query("UPDATE accounts SET status = $2::text::account_status WHERE id = $1")
+            .bind(ana.account_id.get())
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.sync().await;
+    };
+    let motto = |text: &str| json!({ "type": "text", "value": text });
+    let story = |html: &str| json!({ "type": "rich_text", "value_html": html });
+    let visited = |all: &[&str]| json!({ "type": "checkboxes", "values": all });
+    let kept = async || {
+        let info = app.get(&format!("{profile}/info"), &ana.auth).await;
+        info.assert_ok();
+        let fields = info.body["fields"].as_array().unwrap();
+        let ours = ["motto", "story", "visited"];
+        let held = |f: &&Value| ours.contains(&f["name"].as_str().unwrap());
+        fields.iter().filter(held).count()
+    };
+    let shows_text = story("<p><br></p><<p>br>");
+    let full = (motto("Onwards"), story("<p>Born</p>"), visited(&["PT"]));
+    let blank = [
+        (Value::Null, Value::Null, Value::Null),
+        (motto("  "), story(""), visited(&[])),
+        (motto(""), story("<p><br></p> <p>&nbsp;</p>"), visited(&[])),
+    ];
+    for (motto, story, visited) in blank {
+        send(full.0.clone(), full.1.clone(), full.2.clone())
+            .await
+            .assert_ok();
+        assert_eq!(kept().await, 3);
+        stand("suspended").await;
+        for new in [
+            (full.0.clone(), Value::Null, Value::Null),
+            (Value::Null, shows_text.clone(), Value::Null),
+            (Value::Null, Value::Null, full.2.clone()),
+        ] {
+            let refused = send(new.0, new.1, new.2).await;
+            assert_eq!(refused.code(), Some("account_suspended"));
+        }
+        send(motto, story, visited).await.assert_ok();
+        assert_eq!(kept().await, 0);
+        stand("active").await;
     }
 }

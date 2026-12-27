@@ -2165,7 +2165,7 @@ before, and by reading the commits between them.
   own profiles whatever its standing.
 - Fixed: rows offer `graph.follow` and `graph.friend` only to those who may
   connect, and `groups.join` and `events.rsvp` to nobody suspended, but for
-  taking back a follow, a request or an answer of `going`.
+  taking back a follow, a friendship, a request or an answer of `going`.
 - Changed: a text the spam check refuses (`403 spam`) costs no use of the
   quota for writing one, for posts, discussions, events, albums, feed posts
   and comments, as for the other kinds.

@@ -152,6 +152,8 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
         setBusy(true);
         const guess = after(r, { followers: was.followers, following: was.following, friends: was.friends } satisfies Counts, action);
         setLinks({ ...was, ...guess.counts, viewer: guess.relation });
+        // One who may not follow again has no such button now: the menu beside it takes focus.
+        if (action === 'unfollow' && denied('graph.connect')) focusMenu();
         try {
             // Kept for later (offline): drawn as made, and read again once it is sent.
             if ((await api.act(id(), action)) === api.QUEUED) return;

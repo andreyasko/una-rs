@@ -162,10 +162,11 @@ account is Master; Master can't be granted and its actions can't be edited.
   shows nothing new of themselves: not in their profile's name, texts,
   pictures or tabs (`una_identity::check_shows`, asked of the profile
   changed too, so acting as another doesn't get around it), nor by joining a
-  group or answering an event (`RoleSet::check_not_suspended`). They may
-  see their own profile, clear what is there, choose who sees it, and leave
-  what they are in.
-  Someone waiting for approval completes their profile.
+  group, answering an event, typing, or going back into a group's or an
+  event's talk they left (`RoleSet::check_not_suspended`). They may clear
+  what is there, choose who sees it, and leave what they are in. An account
+  sees its own profile, its fields and whom it is tied to whatever its
+  standing, and someone waiting for approval completes theirs.
 - Granted, with optional expiry and a queue for paid renewals: `premium`,
   `moderator`, `administrator`, and roles a site adds. Payments (Phase 4)
   grant and renew them on a profile, which is what UNA's paid levels do and

@@ -762,9 +762,10 @@ async fn run_round(
         .values()
         .any(|l| !l.entries.is_empty() || l.gap);
     let more = response.more;
-    // Said again only once it is another.
+    // Said again only once it is another, and looked at in whole rounds: a
+    // `hello`, a `sync`, the periodic check finding it changed.
     let rights = due
-        .lists
+        .all_holds
         .then(|| una_identity::rights_of(state, viewer))
         .filter(|now| stream.rights.as_ref() != Some(now));
     // The frame that answers `hello` is sent even when nothing changed: it

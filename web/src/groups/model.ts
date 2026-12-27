@@ -19,10 +19,10 @@ export type Member = Schemas['Member'];
 export type Role = Schemas['Role'];
 export type MemberStatus = Schemas['MemberStatus'];
 
-/** The sections the viewer is shown, in order: settings for those who may edit the group. */
+/** The sections the viewer is shown, in order: settings for those who may edit the group or delete it. */
 export function sections(group: Pick<Group, 'viewer'>): Section[] {
     const all: Section[] = ['timeline', 'about', 'members', 'content'];
-    return group.viewer?.can_edit ? [...all, 'settings'] : all;
+    return group.viewer?.can_edit || group.viewer?.can_delete ? [...all, 'settings'] : all;
 }
 
 /** How the viewer stands with the group: what the join button says and does. */

@@ -16,7 +16,7 @@ import { join } from 'node:path';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 export async function messagesChecks(t) {
-    const { api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed } = t;
+    const { api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed, stand } = t;
     const s = 'messages';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const count = (selector) => js(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
@@ -402,6 +402,38 @@ export async function messagesChecks(t) {
     await sleep(300);
     const topAfter = await js(`Math.round(document.querySelector('#message-${anchor} .msg-bubble').getBoundingClientRect().bottom)`);
     check(s, 'scrolled to the top, older messages come above with the scroll kept: what was read stays where it was', more && Math.abs(topAfter - topBefore) <= 3, { shownBefore, topBefore, topAfter });
+
+    // The owner's account suspended while this is open: what older messages offer follows, not the newest alone.
+    {
+        const early = await js(`document.querySelector('${thread} [data-ui="message"]:not([data-mine])').dataset.id`);
+        const deletes = async () => {
+            await focusMessage(early);
+            await clickOn(`#message-${early} [data-ui="menu-trigger"]`);
+            await until(q('[data-ui="menu-item"]'), 4000);
+            const offered = await js(`!!${q('[data-ui="menu-item"][data-value="delete"]')}`);
+            await key('Escape');
+            await until(`!${q('[role=menu]')}`, 4000);
+            return offered;
+        };
+        /** Read again until it is as `want` says, or the time is up. */
+        const settles = async (want) => {
+            for (let i = 0; i < 12; i++) {
+                if ((await deletes()) === want) return true;
+                await sleep(400);
+            }
+            return false;
+        };
+        const before = await deletes();
+        stand(me, 'suspended');
+        let without = false;
+        try {
+            without = await settles(false);
+        } finally {
+            stand(me, 'active');
+        }
+        const again = await settles(true);
+        check(s, "an older message's Delete goes with the owner's standing and comes back with it, with no reload", before && without && again, { before, without, again });
+    }
 
     // ==================== Stage 4i: finding and keeping ====================
     const s4 = 'messages 4i';

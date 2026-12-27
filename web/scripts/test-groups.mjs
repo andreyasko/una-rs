@@ -114,6 +114,8 @@ test("a member leaves and chats; the owner leaves only by giving the group away;
 test('Settings is a section for those who may edit the group', () => {
     assert.deepEqual(sections(group()), ['timeline', 'about', 'members', 'content']);
     assert.deepEqual(sections(group({ viewer: viewer('active', 'admin', { can_edit: true }) })).at(-1), 'settings');
+    // A suspended owner changes nothing in it and may still delete it there.
+    assert.deepEqual(sections(group({ viewer: viewer('active', 'owner', { can_edit: false, can_delete: true }) })).at(-1), 'settings');
 });
 test('a join counts the member once and gives a member what members may; leaving takes it away', () => {
     const now = joined(group(), 'active');

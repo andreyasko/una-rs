@@ -27,7 +27,7 @@ import { keptConversation, takeKept } from '../app/kept';
 import { hold, onFrame, storeList, viaWorker, type Frame } from '../app/realtime';
 import { holdView, keepView, noNetwork, readView } from '../app/views';
 import * as outbox from '../app/outbox';
-import { me } from '../app/session';
+import { me, standingOf } from '../app/session';
 import * as api from './api';
 import {
     addPage,
@@ -446,6 +446,25 @@ export function openThread(id: string, at: string | null): Thread {
         setArrived(0);
     }
 
+    /** Reads every message shown again, newest first: what each allows follows the account's standing. */
+    async function reread() {
+        const oldest = list[0]?.id;
+        let o: Parameters<typeof api.history>[1] | null = { from: newest(), limit: 50 };
+        try {
+            while (o && oldest && !closed) {
+                const page: Awaited<ReturnType<typeof api.history>> = await api.history(id, o);
+                if (closed) return;
+                const shown = new Set(list.map((m) => m.id));
+                take(page.items.filter((m) => shown.has(m.id)));
+                const last = page.items.at(-1)?.id;
+                o = page.next_cursor && last && cmpId(last, oldest) > 0 ? { cursor: page.next_cursor, limit: 50 } : null;
+            }
+        } catch {
+            // Offered as before; what is refused says why.
+        }
+    }
+    let stood = standingOf(me());
+
     // ---------- Hints ----------
     let queue: Frame[] = [];
     let batching: ReturnType<typeof setTimeout> | undefined;
@@ -503,6 +522,14 @@ export function openThread(id: string, at: string | null): Thread {
             if (frame.protocol !== undefined && !viewHeld) {
                 void loadNewer();
                 void api.history(id, {}).then((page) => !closed && take(page.items), () => {});
+            }
+            return;
+        }
+        if (frame.type === 'me') {
+            const now = standingOf(frame.data as unknown as Schemas['Me']);
+            if (now !== stood) {
+                stood = now;
+                void reread();
             }
             return;
         }

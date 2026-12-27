@@ -75,7 +75,7 @@ impl ViewerMembership {
             can_moderate: moderates,
             can_invite: rights.may_invite
                 && (moderates || (role.is_some() && join_policy == JoinPolicy::Open)),
-            can_delete: runs == Some(Role::Owner),
+            can_delete: role == Some(Role::Owner),
         }
     }
 }
@@ -162,7 +162,7 @@ pub(crate) fn rights(state: &AppState, viewer: Option<&Viewer>) -> Rights {
 
 /// Refuses someone suspended, unconfirmed or waiting for approval the use
 /// of their role in a group while that lasts, unless they could make a
-/// group now.
+/// group now. The group stays theirs to give away or delete.
 pub(crate) fn check_runs(state: &AppState, viewer: &Viewer) -> Result<()> {
     state
         .ext::<Acl>()
@@ -494,7 +494,12 @@ async fn update_group(
     if !(admin || looker.staff) {
         return Err(Error::forbidden("permission_denied").into());
     }
-    check_runs(&state, &viewer)?;
+    let runs = check_runs(&state, &viewer);
+    // Staff whose own role is out of use act as staff, audited.
+    let admin = admin && runs.is_ok();
+    if !looker.staff {
+        runs?;
+    }
     let visibility = changes.visibility.unwrap_or(row.visibility);
 
     let mut tx = state.db().rw().begin().await?;
@@ -577,7 +582,6 @@ async fn delete_group(
     if !(owner || looker.staff) {
         return Err(Error::forbidden("permission_denied").into());
     }
-    check_runs(&state, &viewer)?;
     let mut tx = state.db().rw().begin().await?;
     if !owner {
         crate::members::audit_staff_in(

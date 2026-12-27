@@ -17,7 +17,7 @@
 import { png } from './e2e-member.mjs';
 
 export async function groupChecks(t) {
-    const { API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew } = t;
+    const { API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew, stand } = t;
     const s = 'groups';
     const owner = t.writer;
     const joiner = t.other;
@@ -750,7 +750,26 @@ export async function groupChecks(t) {
     await shot('group-members-390-light');
     await viewport(1280, 800);
 
+    // ---------- An owner whose account is suspended ----------
+    await become(wanda, `/groups/${open.id}/members`);
+    const theirRow = `[data-ui="group-member"]:not([data-role="owner"])`;
+    await until(q(theirRow), 8000);
+    const active = await entries(theirRow);
+    stand(owner, 'suspended');
+    try {
+        await go(`/groups/${open.id}/members`);
+        await until(q(theirRow), 8000);
+        const offered = await entries(theirRow);
+        const lists = await count('[data-ui="group-member-tabs"] a');
+        await go(`/groups/${open.id}/edit`);
+        await until(ui('group-delete'), 8000);
+        const edit = await js(`({ delete: !!${ui('group-delete')}, form: !!${q('[data-ui="group-form"] form')}, error: !!${ui('group-form-error')} })`);
+        const own = (list) => list.filter((v) => v.startsWith('make_') || v === 'remove' || v === 'ban').join();
+        check(s, 'a suspended owner is offered to give the group away or delete it, and nothing else of running it', own(active).includes('remove') && own(offered) === 'make_owner' && lists === 0 && edit.delete && !edit.form && !edit.error, { active, offered, lists, edit });
+    } finally {
+        stand(owner, 'active');
+    }
+
     // Back to the session the scenario found.
-    void wanda;
     await become(found, '/');
 }

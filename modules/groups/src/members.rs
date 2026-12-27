@@ -226,8 +226,10 @@ pub(crate) async fn audit_staff_in(
     Ok(())
 }
 
-/// The acting profile and its active role, which must be at least `needed`
-/// and theirs to use ([`check_runs`]).
+/// The acting profile and its active role, which must be at least `needed`.
+/// While the account's standing limits it, an admin or a moderator can't use
+/// theirs ([`check_runs`]) and counts as a member, and the owner may still
+/// give the group away, as they must to leave it or to delete their profile.
 /// The actor's membership stays locked until `conn`'s transaction ends, so
 /// a role taken away meanwhile can't still be used.
 async fn acting_role(
@@ -247,13 +249,19 @@ async fn acting_role(
     if row.visibility == Visibility::Secret && !insider && !staff {
         return Err(Error::not_found("group"));
     }
-    let (role, as_staff) = match membership.and_then(Membership::active_role) {
-        Some(role) if role.at_least(needed) => (role, false),
+    let runs = check_runs(state, viewer);
+    let theirs = membership
+        .and_then(Membership::active_role)
+        .filter(|role| role.at_least(needed));
+    let (role, as_staff) = match (theirs, runs) {
+        (Some(role), Ok(())) => (role, false),
+        (Some(_), Err(_)) if needed == Role::Member => (Role::Member, false),
+        (Some(Role::Owner), Err(_)) if needed == Role::Owner => (Role::Owner, false),
         // Staff act as owners, audited.
         _ if staff => (Role::Owner, true),
-        _ => return Err(Error::forbidden("permission_denied")),
+        (Some(_), Err(refused)) => return Err(refused),
+        (None, _) => return Err(Error::forbidden("permission_denied")),
     };
-    check_runs(state, viewer)?;
     Ok(Acting {
         actor,
         role,

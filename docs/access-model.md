@@ -156,7 +156,8 @@ account is Master; Master can't be granted and its actions can't be edited.
   no content there while it lasts (`Contexts::moderates`), and neither it
   nor being a conversation's owner lets them run it: its settings, members,
   pictures and tabs, and others' messages (`check_runs` in `groups` and in
-  `messages`). They may still leave.
+  `messages`). They may still leave, and an owner may give the group away
+  or delete it, as deleting their profile needs.
 - Granted, with optional expiry and a queue for paid renewals: `premium`,
   `moderator`, `administrator`, and roles a site adds. Payments (Phase 4)
   grant and renew them on a profile, which is what UNA's paid levels do and

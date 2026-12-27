@@ -61,7 +61,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::MessagesSettings;
-use crate::conversations::{announce, leave, members};
+use crate::conversations::{announce, check_runs, leave, members};
 use crate::view::{self, Conversation};
 
 /// Messages a talk being deleted loses per statement.
@@ -571,7 +571,8 @@ pub async fn close_gone(state: &AppState) -> Result<u64> {
 /// everyone who belongs, or puts `me` back in it. Answers its id and
 /// whether it's new. 404 unless `me` belongs; 409 `talk_too_large` when
 /// more belong than a talk may have, or it's full.
-async fn open(state: &AppState, me: Id, context: Context) -> Result<(Id, bool)> {
+async fn open(state: &AppState, viewer: &Viewer, context: Context) -> Result<(Id, bool)> {
+    let me = viewer.require_profile()?;
     let max = i64::from(state.settings().get::<MessagesSettings>().max_talk_members);
     let mut tx = state.db().rw().begin().await?;
     lock(&mut tx, context).await?;
@@ -585,6 +586,9 @@ async fn open(state: &AppState, me: Id, context: Context) -> Result<(Id, bool)> 
         tx.commit().await?;
         return Ok((talk, false));
     }
+    // Starting it brings everyone in, which a limited standing refuses as it
+    // does starting any conversation.
+    check_runs(state, viewer)?;
     // Everyone who belongs is in it from the start: no more than a talk
     // may have. Counted up to one past it.
     let belong = belonging(&mut tx, context, max).await?;
@@ -701,7 +705,7 @@ async fn opened(
     context: Context,
 ) -> ApiResult<(StatusCode, Json<Conversation>)> {
     let me = viewer.require_profile()?;
-    let (talk, created) = open(state, me, context).await?;
+    let (talk, created) = open(state, viewer, context).await?;
     let conversation = view::one(state, me, talk).await?;
     let status = if created {
         StatusCode::CREATED

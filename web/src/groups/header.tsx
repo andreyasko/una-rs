@@ -198,7 +198,7 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
     const trigger = () => root()?.querySelector<HTMLElement>('[data-ui="menu-trigger"]') ?? null;
     /** Compact, the menu has what the line gives up: the invitation's Decline, and on a phone the chat beside Invite. */
     const entries = (compact: boolean): MenuEntry[] => [
-        ...(g().viewer?.can_edit ? [{ kind: 'link', href: sectionPath(g().id, 'settings'), label: t('web.groups.edit') } as const] : []),
+        ...(g().viewer?.can_edit || g().viewer?.can_delete ? [{ kind: 'link', href: sectionPath(g().id, 'settings'), label: t('web.groups.edit') } as const] : []),
         ...(compact && s().kind === 'invited' ? [{ kind: 'action', value: 'decline', label: t('web.groups.decline') } as const] : []),
         ...(compact && may().chat && may().invite && screen() === 'phone' ? [{ kind: 'action', value: 'chat', label: t('web.groups.chat') } as const] : []),
         { kind: 'action', value: 'share', label: t('web.groups.share') },

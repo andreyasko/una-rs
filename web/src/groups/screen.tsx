@@ -46,7 +46,7 @@ export function GroupSection(props: { group: Group; section: Exclude<Section, 't
                 </Match>
                 <Match when={props.section === 'settings'}>
                     <Show
-                        when={g().viewer?.can_edit}
+                        when={g().viewer?.can_edit || g().viewer?.can_delete}
                         fallback={
                             <p class="muted" data-ui="group-settings-denied">
                                 {t('problem.permission_denied')}

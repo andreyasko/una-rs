@@ -447,12 +447,6 @@ async fn a_suspended_owner_runs_nothing(pool: PgPool) {
             format!("{group}/members/{}", cyd.profile_id),
             Value::Null,
         ),
-        (
-            Method::POST,
-            format!("{group}/transfer"),
-            json!({ "profile_id": dee.profile_id }),
-        ),
-        (Method::DELETE, group.clone(), Value::Null),
         (Method::PATCH, talk.clone(), json!({ "title": "Words" })),
         (
             Method::POST,
@@ -493,6 +487,8 @@ async fn a_suspended_owner_runs_nothing(pool: PgPool) {
             own["can_edit"] == true,
         ]
     };
+    let give = format!("{group}/transfer");
+    let to_dee = json!({ "profile_id": dee.profile_id });
     let asked = format!("{group}/members?status=banned");
 
     assert_eq!(offered().await, [true; 5]);
@@ -506,7 +502,9 @@ async fn a_suspended_owner_runs_nothing(pool: PgPool) {
             refused.body
         );
     }
-    assert_eq!(offered().await, [false; 5]);
+    // The group stays theirs to give away or delete: their profile can't be
+    // deleted before.
+    assert_eq!(offered().await, [false, false, true, false, false]);
     let refused = call(&Method::GET, &asked, &Value::Null).await;
     assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
     let gone = call(&Method::DELETE, &own, &Value::Null).await;
@@ -514,13 +512,130 @@ async fn a_suspended_owner_runs_nothing(pool: PgPool) {
 
     stand("active").await;
     call(&Method::GET, &asked, &Value::Null).await.assert_ok();
-    // The group is given away and then no longer Ana's to delete, and the
-    // message Ana took back is gone.
-    for (method, uri, body) in writes
-        .iter()
-        .filter(|(method, uri, _)| !(uri == &own || method == Method::DELETE && uri == &group))
-    {
+    // The message Ana took back is gone.
+    for (method, uri, body) in writes.iter().filter(|(_, uri, _)| uri != &own) {
         let done = call(method, uri, body).await;
         assert!(done.status.is_success(), "{method} {uri}: {}", done.body);
     }
+
+    stand("suspended").await;
+    let given = call(&Method::POST, &give, &to_dee).await;
+    assert!(given.status.is_success(), "{}", given.body);
+    let last = id(&make(
+        &app,
+        "/api/v1/groups",
+        &dee,
+        json!({ "display_name": "Last" }),
+    )
+    .await);
+    sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = $1")
+        .bind(dee.account_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let deleted = app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/groups/{last}"),
+            &dee.auth,
+            None,
+        )
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
+}
+
+/// Opening a group's talk for the first time brings everyone in, as
+/// starting a conversation does; one that is there may be opened.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_suspended_member_starts_no_talk(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let named = json!({ "display_name": "Readers" });
+    let group = id(&make(&app, "/api/v1/groups", &ana, named).await);
+    let joined = format!("/api/v1/groups/{group}/membership");
+    app.post(&joined, &bob.auth, json!({})).await.assert_ok();
+    sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = $1")
+        .bind(ana.account_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let talk = format!("/api/v1/groups/{group}/conversation");
+    let open = async |who: &Member| app.call(Method::PUT, &talk, &who.auth, None).await;
+
+    let refused = open(&ana).await;
+    assert_eq!(
+        refused.code(),
+        Some("account_suspended"),
+        "{}",
+        refused.body
+    );
+    assert_eq!(open(&bob).await.status, StatusCode::CREATED);
+    assert_eq!(open(&ana).await.status, StatusCode::OK);
+}
+
+/// What a site grants someone waiting for approval holds in a group too:
+/// a member invites into an open one, and staff act as staff.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn grants_to_a_limited_role_hold_in_a_group(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let (cyd, dee) = (app.member("cyd").await, app.member("dee").await);
+    let named = json!({ "display_name": "Readers" });
+    let group = id(&make(&app, "/api/v1/groups", &ana, named).await);
+    for who in [&bob, &dee] {
+        let joined = format!("/api/v1/groups/{group}/membership");
+        app.post(&joined, &who.auth, json!({})).await.assert_ok();
+    }
+    let role = format!("/api/v1/groups/{group}/members/{}/role", bob.profile_id);
+    let admin = json!({ "role": "admin" });
+    let set = app.call(Method::PUT, &role, &ana.auth, Some(admin)).await;
+    assert!(set.status.is_success(), "{}", set.body);
+    let grant = async |permission: &str| {
+        sqlx::query(
+            "INSERT INTO role_permissions (role, permission, allowed) VALUES ('pending', $1, true)",
+        )
+        .bind(permission)
+        .execute(&pool)
+        .await
+        .unwrap();
+        app.sync().await;
+    };
+    sqlx::query("UPDATE profiles SET status = 'pending' WHERE id = $1")
+        .bind(bob.profile_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    grant("groups.invite").await;
+
+    let one = format!("/api/v1/groups/{group}");
+    let viewer = app.get(&one, &bob.auth).await.body["viewer"].clone();
+    assert_eq!(viewer["can_invite"], true, "{viewer}");
+    assert_eq!(viewer["can_edit"], false, "{viewer}");
+    let invite = json!({ "profile_id": cyd.profile_id });
+    let invited = app
+        .post(&format!("{one}/invitations"), &bob.auth, invite)
+        .await;
+    assert_eq!(invited.status, StatusCode::NO_CONTENT, "{}", invited.body);
+    let about = json!({ "about": "Words" });
+    let edit = async || {
+        app.call(Method::PATCH, &one, &bob.auth, Some(about.clone()))
+            .await
+    };
+    let refused = edit().await;
+    assert_eq!(refused.code(), Some("profile_pending"), "{}", refused.body);
+
+    grant("groups.manage_any").await;
+    edit().await.assert_ok();
+    let out = format!("{one}/members/{}", dee.profile_id);
+    let removed = app.call(Method::DELETE, &out, &bob.auth, None).await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
+    let staff: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM admin_audit WHERE action IN ('group.edit', 'group.remove')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(staff, 2, "their own role is out of use: they act as staff");
 }

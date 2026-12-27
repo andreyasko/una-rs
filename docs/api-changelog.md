@@ -32,6 +32,11 @@ before, and by reading the commits between them.
   and `openEventConversation` as `startConversation` is where there is no
   talk yet. An owner may still give the group away or delete it. `Group.viewer` and
   `Message.viewer` say so.
+- New: a landing's intro (`IntroBlockData`) says which `picture` it has,
+  `shapes` or `phone` (a phone with a sample feed, beside the words), and may
+  have an `action`: a button with a `label` and an `href`, a path on the site
+  or an http or https address. A translation may word the button too. An
+  intro saved without them is answered with `shapes` and no button.
 - Changed: `config.changed` is also sent when an admin saves settings
   (`updateSettings`), turns a module on or off (`setModule`), changes what a
   role may do (`setGrant`, `resetGrant`) or stops the agents, not only when

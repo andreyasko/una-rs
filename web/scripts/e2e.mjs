@@ -767,6 +767,8 @@ async function media({ dark = false, reduce = false } = {}) {
             { name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' },
         ],
     });
+    // The page hears of it with its next frame (index.html's inline script), unless motion was chosen there.
+    await until(`!document.documentElement.dataset.motion || localStorage.getItem('una.motion') || (document.documentElement.dataset.motion === 'reduce') === ${reduce}`, 2000);
 }
 /** Loads `path` and waits until the app has rendered. */
 async function go(path) {
@@ -971,7 +973,50 @@ async function guestScenarios() {
     const darkened = await until(`document.documentElement.dataset.theme === 'dark' && !document.querySelector('[role=menu]')`, 3000);
     const back = await js(`!!document.activeElement?.closest('.site-footer-tools')`);
     check(s, "the footer's theme menu opens above its button by keyboard, chooses Dark, closes and gives focus back", themeMenu && above && darkened && back, { above, darkened, back: await focused() });
+    await key('Enter');
+    await until(`document.activeElement?.closest('[role=menu]')`, 5000);
+    const themes = await js(`[...document.querySelectorAll('[role=menu] [role=menuitemradio]')].map((e) => ({ value: e.dataset.value, checked: e.getAttribute('aria-checked'), current: 'current' in e.dataset, icon: !!e.querySelector('.u-menu-row-chip > svg') }))`);
+    check(s, 'the theme menu lists Light, Dark and System, each with its icon, the one chosen marked', themes.map((r) => r.value).join() === 'light,dark,system' && themes.every((r) => r.icon && r.current === (r.value === 'dark') && r.checked === String(r.value === 'dark')), themes);
+    // On a phone the footer centres its words, and the popup in it doesn't take that on.
+    await viewport(390, 844);
+    const aligned = await js(`['.site-footer-inner', '[role=menu]'].map((q) => getComputedStyle(document.querySelector(q)).textAlign)`);
+    check(s, "on a phone the footer is centred and its menu's words start at the edge", aligned.join() === 'center,start', aligned);
+    await viewport(1280, 800);
+    await key('Escape');
+    await until(`!document.querySelector('[role=menu]')`, 3000);
     await js(`localStorage.removeItem('una.theme'); delete document.documentElement.dataset.theme`);
+
+    // The accessibility menu: three switches, each showing what applies now (the choice, else the device's) and keeping
+    // the opposite when turned, so Off wins over a device that reduces motion (app/access.ts).
+    await media({ reduce: true });
+    const followed = await until(`document.documentElement.dataset.motion === 'reduce'`, 3000);
+    await clickOn('[data-ui="footer-access"]');
+    await until(`document.activeElement?.closest('[role=menu]')`, 5000);
+    const switches = () => js(`Object.fromEntries([...document.querySelectorAll('[role=menu] [role=menuitemcheckbox]')].map((e) => [e.dataset.value, e.getAttribute('aria-checked') === 'true' && 'checked' in e.querySelector('.ui-switch').dataset]))`);
+    const root = () => js(`({ motion: document.documentElement.dataset.motion, contrast: document.documentElement.dataset.contrast ?? null, density: document.documentElement.dataset.density ?? null, dur: getComputedStyle(document.documentElement).getPropertyValue('--dur').trim(), keptMotion: localStorage.getItem('una.motion'), keptContrast: localStorage.getItem('una.contrast') })`);
+    const before = { ...(await switches()), ...(await root()) };
+    check(s, 'the accessibility menu has three switches, Reduce motion on because the device asks for it', followed && Object.keys(await switches()).join() === 'contrast,motion,density' && before.motion === 'reduce' && before.keptMotion === null && (await switches()).motion && !(await switches()).contrast && /^0m?s$/.test(before.dur), before);
+    await clickOn('[role=menu] [data-value="motion"]');
+    await until(`localStorage.getItem('una.motion') === 'full'`, 2000);
+    const moving = { on: await switches(), ...(await root()), open: await js(`!!document.querySelector('[role=menu]')`) };
+    check(s, 'turning Reduce motion off wins over the device, and the menu stays open', moving.motion === 'full' && moving.keptMotion === 'full' && !moving.on.motion && !/^0m?s$/.test(moving.dur) && moving.open, moving);
+    await clickOn('[role=menu] [data-value="contrast"]');
+    await until(`localStorage.getItem('una.contrast') === 'more'`, 2000);
+    const strong = { on: await switches(), ...(await root()) };
+    await clickOn('[role=menu] [data-value="contrast"]');
+    await until(`localStorage.getItem('una.contrast') === 'less'`, 2000);
+    const soft = { on: await switches(), ...(await root()) };
+    check(s, 'Increase contrast turns on and off, each kept', strong.on.contrast && strong.contrast === 'more' && !soft.on.contrast && soft.contrast === 'less', { strong, soft });
+    // Another tab's choice, as the browser tells this one.
+    await js(`localStorage.setItem('una.motion', 'reduce'); dispatchEvent(new StorageEvent('storage', { key: 'una.motion' }))`);
+    const told = await until(`document.documentElement.dataset.motion === 'reduce' && document.querySelector('[role=menu] [data-value="motion"]').getAttribute('aria-checked') === 'true'`, 2000);
+    // Without a choice it follows the device as it changes.
+    await js(`localStorage.removeItem('una.motion'); localStorage.removeItem('una.contrast'); dispatchEvent(new StorageEvent('storage', { key: null }))`);
+    await media();
+    const follows = await until(`document.documentElement.dataset.motion === 'full' && !('contrast' in document.documentElement.dataset) && document.querySelector('[role=menu] [data-value="motion"]').getAttribute('aria-checked') === 'false'`, 2000);
+    check(s, "another tab's choice applies at once, and with no choice the switches follow the device", told && follows, { told, follows, now: await root() });
+    await key('Escape');
+    await until(`!document.querySelector('[role=menu]')`, 3000);
 
     // The footer stays as the app draws the next pages: a guest's first page came whole from una-rs, so it never waits
     // for it to settle, and the pages after it mustn't wait for a settling that never comes.

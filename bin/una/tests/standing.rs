@@ -334,3 +334,66 @@ async fn someone_suspended_holds_the_contact_form_alone(pool: PgPool) {
         .collect();
     assert_eq!(held, ["contact.send"]);
 }
+
+/// A group's moderator locks and pins what others wrote in it, and not while
+/// suspended; staff pin on anyone's timeline.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_suspended_moderator_neither_locks_nor_pins(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let (ana, cyd) = (app.member("ana").await, app.member("cyd").await);
+    let staff = app.member("mod").await;
+    app.grant(&staff, "moderator").await;
+    let named = json!({ "display_name": "Readers" });
+    let group = id(&make(&app, "/api/v1/groups", &ana, named).await);
+    let joined = format!("/api/v1/groups/{group}/membership");
+    app.post(&joined, &cyd.auth, json!({})).await.assert_ok();
+    let role = format!("/api/v1/groups/{group}/members/{}/role", cyd.profile_id);
+    app.put(&role, &ana.auth, json!({ "role": "moderator" }))
+        .await
+        .assert_ok();
+
+    let talk = json!({ "title": "A title", "body_html": "<p>Hi</p>", "context_id": group });
+    let talk = id(&make(&app, "/api/v1/discussions", &ana, talk).await);
+    let said = json!({ "body_html": "<p>Hi</p>", "context_id": group });
+    let said = id(&make(&app, "/api/v1/feed-posts", &ana, said).await);
+    let own = json!({ "body_html": "<p>Mine</p>" });
+    let own = id(&make(&app, "/api/v1/feed-posts", &ana, own).await);
+
+    let writes = [
+        format!("/api/v1/discussions/{talk}/lock"),
+        format!("/api/v1/activities/{said}/pin"),
+    ];
+    let stand = async |status: &'static str| {
+        sqlx::query("UPDATE accounts SET status = $2::text::account_status WHERE id = $1")
+            .bind(cyd.account_id.get())
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.sync().await;
+    };
+    stand("suspended").await;
+    for uri in &writes {
+        let refused = app.post(uri, &cyd.auth, json!({})).await;
+        assert_eq!(
+            refused.status,
+            StatusCode::FORBIDDEN,
+            "{uri}: {}",
+            refused.body
+        );
+    }
+    stand("active").await;
+    for uri in &writes {
+        app.post(uri, &cyd.auth, json!({})).await.assert_ok();
+    }
+
+    let pin = format!("/api/v1/activities/{own}/pin");
+    let refused = app.post(&pin, &cyd.auth, json!({})).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::FORBIDDEN,
+        "{pin}: {}",
+        refused.body
+    );
+    app.post(&pin, &staff.auth, json!({})).await.assert_ok();
+}

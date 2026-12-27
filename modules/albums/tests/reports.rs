@@ -156,6 +156,19 @@ async fn an_album_rejected_through_a_report_hides_its_photos(pool: PgPool) {
     assert_eq!((&author[..], &moderator[..]), (&SHOWN[..], &SHOWN[..]));
 }
 
+/// Whether new albums wait for a moderator.
+async fn hold_new_albums(app: &TestApp, held: bool) {
+    let settings = una_albums::AlbumsSettings {
+        moderate_new_albums: held,
+        ..una_albums::AlbumsSettings::default()
+    };
+    app.state()
+        .settings()
+        .update(app.state().db(), settings)
+        .await
+        .unwrap();
+}
+
 /// A photo its author had taken out of the album before stays as it was.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_photo_deleted_before_isnt_changed_again(pool: PgPool) {
@@ -387,15 +400,7 @@ async fn a_photo_approved_while_its_album_is_waits_its_turn(pool: PgPool) {
     for moderator in [&moe, &mia] {
         app.grant(moderator, "moderator").await;
     }
-    let held = una_albums::AlbumsSettings {
-        moderate_new_albums: true,
-        ..una_albums::AlbumsSettings::default()
-    };
-    app.state()
-        .settings()
-        .update(app.state().db(), held)
-        .await
-        .unwrap();
+    hold_new_albums(&app, true).await;
     let (id, photos) = album(&app, &ana).await;
     let photo = photos[1].rsplit('/').next().unwrap();
     let approve = json!({ "decision": "approve" });
@@ -673,21 +678,31 @@ async fn a_change_to_an_album_takes_its_photos_in_order(pool: PgPool) {
     let bob = app.member("bob").await;
     let moderator = app.member("moe").await;
     app.grant(&moderator, "moderator").await;
-    for change in ["edit", "reject", "delete"] {
+    for change in ["edit", "reject", "delete", "approve"] {
+        let waits = change == "approve";
+        hold_new_albums(&app, waits).await;
         let (id, photos) = album(&app, &ana).await;
-        let resolve = report(&app, &pool, &bob, &id).await;
+        let resolve = if waits {
+            String::new()
+        } else {
+            report(&app, &pool, &bob, &id).await
+        };
         let mut ids: Vec<i64> = photos
             .iter()
             .map(|p| p.rsplit('/').next().unwrap().parse().unwrap())
             .collect();
         ids.sort_unstable();
-        // The table has the first one last, as it has any row changed since
-        // it was written, and is read whole while it is small.
-        sqlx::query("UPDATE content SET updated_at = now() WHERE id = $1")
-            .bind(ids[0])
-            .execute(&pool)
-            .await
-            .unwrap();
+        // The table, and the album's index of its photos, have the first one
+        // last, as they have any row changed since it was written.
+        for moved in [
+            "UPDATE content SET updated_at = now() WHERE id = $1 AND $2 > 0",
+            "UPDATE file_items SET album_id = NULL WHERE id = $1 AND album_id = $2",
+            "UPDATE file_items SET album_id = $2 WHERE id = $1",
+        ] {
+            let moved = sqlx::query(moved).bind(ids[0]);
+            let moved = moved.bind(id.parse::<i64>().unwrap());
+            assert_eq!(moved.execute(&pool).await.unwrap().rows_affected(), 1);
+        }
         let other = async {
             let mut tx = pool.begin().await.unwrap();
             let held = una_content::hold_all(&mut tx, &ids).await;
@@ -700,6 +715,11 @@ async fn a_change_to_an_album_takes_its_photos_in_order(pool: PgPool) {
                 "edit" => {
                     let edit = json!({ "audience": "members" });
                     app.patch(&path, &ana.auth, edit).await
+                }
+                "approve" => {
+                    let queued = format!("/api/v1/moderation/content/{id}");
+                    let decided = json!({ "decision": "approve" });
+                    app.post(&queued, &moderator.auth, decided).await
                 }
                 _ => {
                     let action = json!({ "action": change });

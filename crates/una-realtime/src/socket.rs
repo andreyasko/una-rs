@@ -320,6 +320,10 @@ impl Conn {
         // The token is the session cookie's to give; frames are kept by the
         // web app's store.
         me.csrf_token = None;
+        // It says the rights too: no `sync` frame repeats them.
+        if let Some(stream) = &mut self.stream {
+            stream.rights = Some(me.rights.clone());
+        }
         Some(serde_json::json!({ "type": "me", "data": me }).to_string())
     }
 

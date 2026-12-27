@@ -61,6 +61,33 @@ const PATHS = {
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
         </>
     ),
+    // The display tools' menus (frame/display-tools.tsx): the themes, and the accessibility switches.
+    sun: () => (
+        <>
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+        </>
+    ),
+    moon: () => <path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" />,
+    monitor: () => (
+        <>
+            <rect width="20" height="14" x="2" y="3" rx="2" />
+            <path d="M8 21h8M12 17v4" />
+        </>
+    ),
+    contrast: () => (
+        <>
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 18a6 6 0 0 0 0-12v12z" />
+        </>
+    ),
+    activity: () => <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />,
+    'rows-3': () => (
+        <>
+            <rect width="18" height="18" x="3" y="3" rx="2" />
+            <path d="M21 9H3M21 15H3" />
+        </>
+    ),
 } satisfies Record<string, () => JSX.Element>;
 
 export type GlyphName = keyof typeof PATHS;

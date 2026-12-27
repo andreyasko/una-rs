@@ -145,7 +145,17 @@ export async function settingsChecks(t) {
     const dark = await js(`[document.documentElement.dataset.theme, localStorage.getItem('una.theme')]`);
     await clickOn('[data-ui="settings-theme"][value="system"]');
     const system = await js(`[document.documentElement.dataset.theme ?? null, localStorage.getItem('una.theme')]`);
-    check(s, 'Appearance is for this browser: Dark sets it, Device takes it away', dark[0] === 'dark' && dark[1] === 'dark' && system[0] === null && system[1] === null, { dark, system });
+    check(s, 'Appearance is for this browser: Dark sets it, System takes it away', dark[0] === 'dark' && dark[1] === 'dark' && system[0] === null && system[1] === null, { dark, system });
+    // The same three switches as the footer's and the account menu's.
+    await until(ui('access-motion'), 5000);
+    const access = () => js(`['contrast', 'motion', 'density'].map((n) => document.querySelector('[data-ui="access-' + n + '"][role="switch"]')?.checked)`);
+    const atFirst = await access();
+    await clickOn('[data-ui="access-motion"]');
+    const turned = { switches: await access(), motion: await js(`document.documentElement.dataset.motion`) };
+    await clickOn('[data-ui="access-motion"]');
+    const turnedBack = { switches: await access(), motion: await js(`document.documentElement.dataset.motion`) };
+    await js(`localStorage.removeItem('una.motion')`);
+    check(s, 'Increase contrast, Reduce motion and Compact mode are switches there too', atFirst.join() === 'false,false,false' && turned.switches[1] && turned.motion === 'reduce' && !turnedBack.switches[1] && turnedBack.motion === 'full', { atFirst, turned, turnedBack });
 
     // Notifications in its new place.
     await clickOn('[data-ui="settings-section"][data-section="notifications"]');

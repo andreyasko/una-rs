@@ -59,7 +59,7 @@ it comes with their chunk.
 | `drawsLater(check)` | Set by the member page while it shows: which addresses it draws through `arrive` rather than at once, so a navigation to one starts its transition when that draw comes. |
 | `landed()` | Called by the member page once it has drawn what a navigation led to, or a placeholder for it: puts that navigation's scroll, once, so the page being left never jumps. |
 | `tag(el, name)` | Names a part that morphs. See "Names". |
-| `animates()` | The API is there, the tab is visible, and `prefers-reduced-motion` isn't `reduce`. |
+| `animates()` | The API is there, the tab is visible, and motion isn't reduced: `<html data-motion>` is `full`, the viewer's Reduce motion or, until they choose, the device's. |
 | `updating()` | Whether a transition's update is running: what is drawn now is in its picture (`member/scroll.ts` puts the scroll back at once then, not two frames later). |
 | `sectionDir(to)` / `navMove(to, link?)` | Whether moving to `to` switches between two items of a persistent `[data-vt-nav]` navigator, its direction (`forward` / `back`) by item index, and its rendered axis (`x` or `y`) from DOM geometry. |
 | `morphs.plan` | Set by `member/morph.ts`: what a navigation morphs, by the link followed and the history entries. |

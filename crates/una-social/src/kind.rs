@@ -419,8 +419,8 @@ pub fn edits_any(state: &AppState, viewer: &Viewer, spec: &KindSpec) -> bool {
     state.ext::<Acl>().allows(&viewer.roles, spec.edit_any)
 }
 
-/// Lets the item's author edit it while they may ([`check_author`]), and
-/// whoever holds the kind's edit-any permission.
+/// Lets whoever holds the kind's edit-any permission edit the item, one of
+/// their own profiles' too, and its author while they may ([`check_author`]).
 pub async fn require_edit(
     state: &AppState,
     viewer: &Viewer,
@@ -428,7 +428,7 @@ pub async fn require_edit(
     spec: &KindSpec,
     item: &ContentMeta,
 ) -> Result<()> {
-    if ctx.owns(item.author_id) {
+    if ctx.owns(item.author_id) && !edits_any(state, viewer, spec) {
         return check_author(state, viewer, spec, item).await;
     }
     state.ext::<Acl>().check(&viewer.roles, spec.edit_any)
@@ -475,9 +475,24 @@ pub async fn check_standing(
 }
 
 /// Whether the standing of `author`, one of the viewer's profiles, lets
-/// them change what it wrote. The acting profile's is in the viewer's roles.
-pub fn author_stands(ctx: &ViewerCtx, author: Option<&Profile>) -> bool {
-    author.is_none_or(|p| ctx.acting == Some(p.id) || p.status == ProfileStatus::Active)
+/// them change what it wrote under `permission`, as [`check_standing`]
+/// asks. The acting profile's is in the viewer's roles.
+pub fn author_stands(
+    acl: &Acl,
+    ctx: &ViewerCtx,
+    author: Option<&Profile>,
+    permission: &str,
+) -> bool {
+    author.is_none_or(|p| match p.status {
+        _ if ctx.acting == Some(p.id) => true,
+        ProfileStatus::Active => true,
+        // A site may let them write all the same.
+        ProfileStatus::Pending => {
+            let pending = RoleSet::from_names([una_kernel::roles::PENDING.to_owned()]);
+            acl.may_change_own(&pending, permission)
+        }
+        _ => false,
+    })
 }
 
 /// Lets the item's author delete it, a moderator of the group it is in,
@@ -1066,7 +1081,12 @@ impl Loaded<'_> {
     /// standing, as [`check_author`] asks.
     pub fn may_change(&self, spec: &KindSpec, subject: &Subject) -> bool {
         self.acl.may_change_own(&self.roles, spec.create)
-            && author_stands(self.ctx, self.profiles.get(&subject.author_id))
+            && author_stands(
+                &self.acl,
+                self.ctx,
+                self.profiles.get(&subject.author_id),
+                spec.create,
+            )
     }
 
     /// Whether the viewer holds `permission`.

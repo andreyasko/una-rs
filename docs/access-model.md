@@ -151,8 +151,9 @@ account is Master; Master can't be granted and its actions can't be edited.
   site can take that away and add nothing. Whoever is limited this way
   changes what they wrote only where they could write it now, whichever of
   their profiles they act as (`Acl::check_change_own`,
-  `una_social::kind::check_author`). They may always delete it, or take a
-  poll or a link's preview out of it. A role in a group lets them moderate
+  `una_social::kind::check_author`); acting as one that holds the kind's
+  edit-any permission, they change it as staff. They may always delete it, or
+  take a poll or a link's preview out of it. A role in a group lets them moderate
   no content there while it lasts (`Contexts::moderates`).
 - Granted, with optional expiry and a queue for paid renewals: `premium`,
   `moderator`, `administrator`, and roles a site adds. Payments (Phase 4)

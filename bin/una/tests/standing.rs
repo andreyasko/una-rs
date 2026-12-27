@@ -312,6 +312,111 @@ async fn a_limited_author_changes_nothing_they_wrote(pool: PgPool) {
     }
 }
 
+/// Acting as a profile in good standing, someone is offered the change of
+/// what another of their profiles wrote where it is made, and not where it
+/// is refused: as staff, whatever that profile's standing, and where the
+/// site lets a profile that waits for approval write.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_change_is_offered_where_it_is_made(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let ana = app.member("ana").await;
+    let own = own_items(&app, &ana).await;
+    app.kernel.run_pending().await.unwrap();
+    let other = another_profile(&app, &ana).await;
+    let body = json!({ "profile_id": other });
+    app.call(
+        Method::PUT,
+        "/api/v1/me/active-profile",
+        &ana.auth,
+        Some(body),
+    )
+    .await
+    .assert_ok();
+    let stand = async |status: &'static str| {
+        sqlx::query("UPDATE profiles SET status = $2::text::profile_status WHERE id = $1")
+            .bind(ana.profile_id.get())
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.sync().await;
+    };
+    let in_feed = std::cell::Cell::new(0);
+    // The items whose change is made, each as offered: on its page, and by a
+    // discussion's row for what resolves it.
+    let made = async || {
+        let mut made = Vec::new();
+        let feed = app
+            .get("/api/v1/feeds/public?limit=50", &ana.auth)
+            .await
+            .body;
+        for item in &own {
+            let read = app.get(&item.read, &ana.auth).await.body;
+            // The feed's menu says the same; it leaves a discussion's author
+            // to its page.
+            let id = item.delete.rsplit('/').next().unwrap();
+            let mut rows = feed["items"].as_array().unwrap().iter();
+            if let Some(row) = rows.find(|row| row["object"]["id"] == id)
+                && (offered(&read) == false || !item.read.contains("discussions"))
+            {
+                let mut actions = row["object"]["actions"].as_array().unwrap().iter();
+                let edits = actions.any(|a| a["action"] == "social.edit");
+                assert_eq!(edits, offered(&read) == true, "{}", item.read);
+                in_feed.set(in_feed.get() + 1);
+            }
+            for (method, uri, change) in &item.changes {
+                let resolves = uri.ends_with("/resolution");
+                if !resolves && *method != Method::PATCH {
+                    continue;
+                }
+                let is = if resolves {
+                    let actions = read["actions"].as_array().unwrap();
+                    actions.iter().any(|a| a["action"] == "discussions.resolve")
+                } else {
+                    offered(&read) == true
+                };
+                let reply = app
+                    .call(method.clone(), uri, &ana.auth, Some(change.clone()))
+                    .await;
+                let done = reply.status.is_success();
+                assert_eq!(is, done, "{method} {uri}: {}", reply.body);
+                if done {
+                    made.push(uri.split('/').nth(3).unwrap().to_owned());
+                }
+            }
+        }
+        made
+    };
+    stand("pending").await;
+    assert_eq!(made().await, Vec::<String>::new());
+
+    let acl = app.state().ext::<una_acl::Acl>();
+    for permission in ["posts.create", "social.comment", "timeline.post"] {
+        let given = una_acl::Grant {
+            allowed: true,
+            quota: None,
+        };
+        acl.set_grant(app.state().db(), "pending", permission, Some(given))
+            .await
+            .unwrap();
+    }
+    app.sync().await;
+    assert_eq!(made().await, ["posts", "feed-posts", "comments"]);
+
+    stand("suspended").await;
+    assert_eq!(made().await, Vec::<String>::new());
+    app.grant(&ana, "moderator").await;
+    app.sync().await;
+    let as_staff = made().await;
+    for kind in ["posts", "discussions", "events", "albums", "photos"] {
+        assert!(as_staff.contains(&kind.to_owned()), "{kind}: {as_staff:?}");
+    }
+    // Resolved, and its title changed.
+    let discussions = as_staff.iter().filter(|kind| *kind == "discussions");
+    assert_eq!(discussions.count(), 2);
+    assert!(in_feed.get() > 12, "{}", in_feed.get());
+}
+
 /// The contact form is all a suspended account may use, whatever a site
 /// grants it.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

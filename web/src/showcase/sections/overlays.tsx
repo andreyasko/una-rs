@@ -59,6 +59,7 @@ function OverlaysDemo(): JSX.Element {
     const [sheetOpen, setSheetOpen] = createSignal(false);
     const [paletteOpen, setPaletteOpen] = createSignal(false);
     const [menuProfile, setMenuProfile] = createSignal('maya');
+    const [digest, setDigest] = createSignal(true);
     const [lastEvent, setLastEvent] = createSignal('Try opening any dialog, sheet, menu, popover, palette or toast.');
 
     const menuEntries = (): MenuEntry[] => [
@@ -75,6 +76,8 @@ function OverlaysDemo(): JSX.Element {
                 { value: 'grid', label: 'Open Grid Lab', hint: 'Organization' },
             ],
         },
+        { kind: 'separator' },
+        { kind: 'check', name: 'digest', label: 'Weekly digest', icon: () => <Icon name="mail" />, checked: digest() },
         { kind: 'separator' },
         { kind: 'action', value: 'mute', label: 'Mute notifications', icon: () => <Icon name="bell" /> },
         { kind: 'action', value: 'leave', label: 'Leave group', icon: () => <Icon name="log-out" />, destructive: true },
@@ -120,6 +123,10 @@ function OverlaysDemo(): JSX.Element {
                         onChoice={(_n, v) => {
                             setMenuProfile(v);
                             setLastEvent(`Switched profile choice → ${v}`);
+                        }}
+                        onCheck={(_n, on) => {
+                            setDigest(on);
+                            setLastEvent(`Weekly digest ${on ? 'on' : 'off'}`);
                         }}
                     />
                     <Popover trigger="Display popover" triggerClass="button" title="Quick display options">

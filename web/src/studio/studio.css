@@ -16,7 +16,7 @@
     .studio-os { padding-block-start: var(--bar-visible-height, var(--bar-height)); }
 }
 @media (prefers-reduced-motion: reduce) {
-    .studio-bar { transition: none; }
+    :where(:root:not([data-motion='full'])) .studio-bar { transition: none; }
 }
 :root[data-motion='reduce'] .studio-bar { transition: none; }
 .studio-bar-start { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; flex: 1 1 auto; }

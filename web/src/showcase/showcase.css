@@ -331,7 +331,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .tab-lab-stage .nav-indicator[data-ready], .tab-lab-stage .u-tab, .tab-lab-stage .u-tab::before { transition: none; }
+    :where(:root:not([data-motion='full'])) .tab-lab-stage .nav-indicator[data-ready], :where(:root:not([data-motion='full'])) .tab-lab-stage .u-tab, :where(:root:not([data-motion='full'])) .tab-lab-stage .u-tab::before { transition: none; }
 }
 :root[data-motion='reduce'] .tab-lab-stage :is(.nav-indicator[data-ready], .u-tab, .u-tab::before) { transition: none; }
 

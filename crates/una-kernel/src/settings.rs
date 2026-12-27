@@ -203,11 +203,14 @@ impl Settings {
             &format!("{}{}", listener::SETTINGS_CHANGED, entry.key),
         )
         .await?;
+        // What this server answered with until now counts too: a row changed
+        // by hand reaches it with this save.
+        let answered = self.0.values.load().get(entry.key).map(entry.encode);
         Ok(WrittenSettings {
             settings: self.clone(),
             key: entry.key,
             typed,
-            changed: stored.as_ref() != Some(&normalized),
+            changed: stored.as_ref() != Some(&normalized) || answered.as_ref() != Some(&normalized),
             normalized,
         })
     }

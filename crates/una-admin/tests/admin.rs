@@ -153,8 +153,14 @@ async fn settings_saved_as_they_were_tell_no_pages(pool: PgPool) {
         .await
         .unwrap();
     listener.listen("una_realtime").await.unwrap();
-    // The first one stored, the same again, and another.
-    for days in [30, 30, 7, 7] {
+    // The first one stored, the same again, and another; then one the row
+    // already has, by hand, while the server answers with the one before.
+    for days in [30, 30, 7, 7, 14] {
+        if days == 14 {
+            let by_hand = "UPDATE settings SET value = value || '{\"session_days\": 14}'
+                           WHERE key = 'identity'";
+            sqlx::query(by_hand).execute(&pool).await.unwrap();
+        }
         let saved = app
             .put(
                 "/api/v1/admin/settings/identity",
@@ -169,7 +175,7 @@ async fn settings_saved_as_they_were_tell_no_pages(pool: PgPool) {
             .unwrap();
     }
     let mut heard = Vec::new();
-    while heard.iter().filter(|kind| *kind == "saved").count() < 4 {
+    while heard.iter().filter(|kind| *kind == "saved").count() < 5 {
         let sent = tokio::time::timeout(std::time::Duration::from_secs(5), listener.recv())
             .await
             .expect("a save wasn't followed by its mark")
@@ -185,6 +191,8 @@ async fn settings_saved_as_they_were_tell_no_pages(pool: PgPool) {
             "saved",
             "config.changed",
             "saved",
+            "saved",
+            "config.changed",
             "saved"
         ]
     );

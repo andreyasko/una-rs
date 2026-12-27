@@ -145,7 +145,10 @@ async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Ve
             permissions::COMMENT,
         );
     let max_depth = i16::from(state.settings().get::<SocialSettings>().max_comment_depth);
-    let stands = |author: i64| crate::kind::author_stands(ctx, authors.get(&Id::from_raw(author)));
+    let stands = |author: i64| {
+        let author = authors.get(&Id::from_raw(author));
+        crate::kind::author_stands(&acl, ctx, author, permissions::COMMENT)
+    };
     Ok(rows
         .into_iter()
         .map(|r| Comment {

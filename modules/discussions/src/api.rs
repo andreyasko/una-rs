@@ -587,17 +587,22 @@ pub struct Resolution {
     pub answer_id: Option<Id>,
 }
 
+/// Lets a moderator through, one of their own profiles' discussion too, and
+/// its author while their standing allows it.
 async fn may_resolve(
     state: &AppState,
     viewer: &Viewer,
     ctx: &ViewerCtx,
     item: &ContentMeta,
 ) -> Result<()> {
-    if ctx.owns(item.author_id) {
-        kind::check_standing(state, viewer, item.author_id, permissions::CREATE).await
-    } else {
-        require_moderator(state, viewer, item).await
+    if !ctx.owns(item.author_id) {
+        return require_moderator(state, viewer, item).await;
     }
+    let standing = kind::check_standing(state, viewer, item.author_id, permissions::CREATE).await;
+    if standing.is_err() && moderates(state, viewer, item).await? {
+        return Ok(());
+    }
+    standing
 }
 
 fn unknown_answer() -> Error {

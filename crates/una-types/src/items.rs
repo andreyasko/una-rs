@@ -644,7 +644,12 @@ async fn hydrate_items(
             comment_count: raw.comment_count,
             can_edit: is_author
                 && may_change_own
-                && una_social::kind::author_stands(ctx, authors.get(&meta.author_id))
+                && una_social::kind::author_stands(
+                    &acl,
+                    ctx,
+                    authors.get(&meta.author_id),
+                    permissions::CREATE,
+                )
                 || can_edit_any,
             can_delete: is_author || can_delete_any,
             created_at: raw.created_at,

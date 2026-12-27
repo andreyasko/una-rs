@@ -343,6 +343,13 @@ export async function messagesChecks(t) {
     const eventChip = await textOf(`${thread} [data-ui="conversation-context"]`);
     check(s, "an event's organizer opens its chat from its page", eventTalk && eventChip === words['web.messages.event_chat'], eventChip);
 
+    const theirMeetup = await api('POST', '/events', { title: `Not mine ${tag}`, starts_at: '2027-02-01T18:00:00Z', timezone: 'UTC' }, writer.token);
+    const mayEdit = (await api('GET', `/events/${theirMeetup.id}`, undefined, me.token)).viewer.can_edit;
+    await go(`/events/${theirMeetup.id}`);
+    // The whole event, which is what would draw the chat, and not what a list held of it.
+    const drawn = await until(`${q('article [data-ui="event-facts"]')} && !${q('article[aria-busy="true"]')} && document.body.textContent.includes('Not mine ${tag}')`, 8000);
+    check(s, "staff who may edit another's event aren't offered its chat, which isn't theirs", mayEdit === true && !!drawn && (await count('[data-ui="event-chat"]')) === 0, { mayEdit, drawn });
+
     // ---------- Someone else's conversation, and a guest ----------
     const elsewhere = await api('POST', '/conversations', { member_ids: [ids.other], text: 'Just us' }, writer.token);
     await go(`/messages/${elsewhere.id}`);

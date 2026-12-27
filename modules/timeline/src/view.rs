@@ -12,6 +12,7 @@ use una_identity::Profile;
 use una_identity::row_actions::{FEED_ROW, RowAction, lists};
 use una_kernel::AppState;
 use una_media::Media;
+use una_social::kind::author_stands;
 use una_social::{ItemViewer, PollCounts, ViewerMarks};
 
 use crate::docs;
@@ -407,6 +408,7 @@ struct Shared<'a> {
 /// What one viewer's rows are rendered with.
 struct Seen<'a> {
     ctx: &'a ViewerCtx,
+    acl: std::sync::Arc<una_acl::Acl>,
     reposted: HashSet<Id>,
     voted: HashMap<Id, Id>,
     moderated: HashSet<Id>,
@@ -423,6 +425,8 @@ struct Seen<'a> {
 /// What the viewer may do with items of one kind.
 #[derive(Clone, Copy, Default)]
 struct Rights {
+    /// The permission that makes one, which changing one's own asks for.
+    create: &'static str,
     change_own: bool,
     edit_any: bool,
     delete_any: bool,
@@ -443,6 +447,7 @@ fn kind_rights(state: &AppState, ctx: &ViewerCtx, rows: &[Row]) -> HashMap<Strin
         }
         if let Some(spec) = specs.get(&r.kind) {
             let may = Rights {
+                create: spec.create,
                 change_own: acl.may_change_own(&roles, spec.create),
                 edit_any: acl.allows(&roles, spec.edit_any),
                 delete_any: acl.allows(&roles, spec.delete_any),
@@ -490,6 +495,7 @@ async fn seen_by<'a>(
     };
     Ok(Seen {
         ctx,
+        acl,
         reposted,
         voted,
         moderated,
@@ -511,7 +517,7 @@ fn row_actions(
     r: &Row,
     viewer: Option<&ItemViewer>,
     own: bool,
-    stands: bool,
+    author: Option<&Profile>,
 ) -> Vec<RowAction> {
     let Some(viewer) = viewer else {
         return Vec::new();
@@ -528,7 +534,8 @@ fn row_actions(
             &r.kind,
             own,
             seen.rights.get(&r.kind).map(|may| Rights {
-                change_own: may.change_own && stands,
+                change_own: may.change_own
+                    && author_stands(&seen.acl, seen.ctx, author, may.create),
                 ..*may
             }),
             moderates,
@@ -579,7 +586,8 @@ fn render_row(page: &Shared<'_>, seen: &Seen<'_>, r: Row) -> Activity {
     // Feed posts are edited here; other kinds in their own module.
     let feed_post = r.kind == crate::KIND;
     let own = seen.ctx.owns(r.author_id);
-    let stands = una_social::kind::author_stands(seen.ctx, page.profiles.get(&r.author_id));
+    let author = page.profiles.get(&r.author_id);
+    let post = crate::permissions::POST;
     let poll = doc.and_then(|d| d.poll.as_ref()).map(|def| {
         def.to_poll(
             r.object_id,
@@ -593,14 +601,14 @@ fn render_row(page: &Shared<'_>, seen: &Seen<'_>, r: Row) -> Activity {
     let viewer = seen.marks.viewer(
         r.object_id,
         r.comments_enabled,
-        feed_post && own && seen.changes_own && stands,
+        feed_post && own && seen.changes_own && author_stands(&seen.acl, seen.ctx, author, post),
         // Group moderators delete feed posts in their group.
         feed_post
             && (own
                 || seen.moderates_all
                 || r.context_id.is_some_and(|c| seen.moderated.contains(&c))),
     );
-    let actions = row_actions(seen, &r, viewer.as_ref(), own, stands);
+    let actions = row_actions(seen, &r, viewer.as_ref(), own, author);
     let mut activity = Activity {
         id: r.id,
         verb: r.verb,
@@ -675,6 +683,7 @@ mod tests {
         };
         let may = |kind, own, rights: Option<(bool, bool)>, moderates| {
             let rights = rights.map(|(edit_any, delete_any)| Rights {
+                create: "posts.create",
                 change_own: true,
                 edit_any,
                 delete_any,

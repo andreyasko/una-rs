@@ -49,5 +49,6 @@ export const UPLOAD_MESSAGES: Record<string, string> = {
     unsupported_type: 'This kind of file isn\'t supported.',
     rate_limited: 'You\'ve reached your upload limit for now.',
     permission_denied: 'You can\'t upload files.',
+    feature_off: 'This is switched off on this site.',
     upload_failed: 'The upload failed. Try again.',
 };

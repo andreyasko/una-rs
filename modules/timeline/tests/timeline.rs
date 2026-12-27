@@ -422,6 +422,14 @@ async fn group_activity_stays_with_members(pool: PgPool) {
         strings(&["posted:Club news"])
     );
     assert!(feed(&app, &cyd.auth, &club).await.is_empty());
+    // Nor does the author's own timeline show it to anyone else.
+    let anas = format!("profiles/{}/timeline", ana.profile_id);
+    assert_eq!(
+        feed(&app, &bob.auth, &anas).await,
+        strings(&["posted:Club news"])
+    );
+    assert!(feed(&app, &cyd.auth, &anas).await.is_empty());
+    assert!(feed(&app, &Auth::None, &anas).await.is_empty());
 
     // The group's owner moderates its posts.
     let bobs = say(
@@ -703,6 +711,80 @@ async fn pinned_sticky_and_promoted(pool: PgPool) {
             .await
             .contains(&"posted:Announcement".to_owned())
     );
+}
+
+/// A profile's timeline is what's on it and what the profile did elsewhere,
+/// read as two lists: each activity once, in one order over the pages.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_timeline_pages_through_what_is_on_it_and_what_was_done_elsewhere(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let group = app
+        .post(
+            "/api/v1/groups",
+            &bob.auth,
+            json!({ "display_name": "Club", "visibility": "public" }),
+        )
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let joined = app
+        .post(
+            &format!("/api/v1/groups/{group}/membership"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert!(joined.status.is_success(), "{}", joined.body);
+    let in_group =
+        |body: &str| json!({ "body_html": format!("<p>{body}</p>"), "context_id": group });
+
+    let first = say(&app, &ana, text("own 1")).await;
+    let club = say(&app, &ana, in_group("club 1")).await;
+    say(&app, &bob, in_group("bob's")).await;
+    say(&app, &bob, text("bob's own")).await;
+    say(&app, &ana, text("own 2")).await;
+    say(&app, &ana, in_group("club 2")).await;
+    let secret = json!({ "title": "Secret", "body_html": "<p>x</p>", "anonymous": true });
+    let secret = app.post("/api/v1/posts", &ana.auth, secret).await;
+    assert_eq!(secret.status, StatusCode::CREATED, "{}", secret.body);
+    say(&app, &ana, text("own 3")).await;
+    app.kernel.run_pending().await.unwrap();
+    // Ana pins on her timeline, and the group's owner hers on the group's,
+    // which leaves it where it was on her own.
+    for (activity, by) in [(&first, &ana), (&club, &bob)] {
+        let path = format!(
+            "/api/v1/activities/{}/pin",
+            activity["id"].as_str().unwrap()
+        );
+        let pinned = app.post(&path, &by.auth, json!({})).await;
+        assert_eq!(pinned.body["pinned"], true, "{}", pinned.body);
+    }
+
+    let anas = ["own 1", "own 3", "club 2", "own 2", "club 1"];
+    let clubs = ["club 1", "club 2", "bob's"];
+    for (profile, expected) in [
+        (&ana.profile_id.to_string(), &anas[..]),
+        (&group, &clubs[..]),
+    ] {
+        for limit in 1..=6 {
+            let mut seen = Vec::new();
+            let mut cursor = String::new();
+            loop {
+                let path = format!("/api/v1/profiles/{profile}/timeline?limit={limit}{cursor}");
+                let page = app.get(&path, &Auth::None).await.body;
+                seen.extend(labels(&page));
+                match page["next_cursor"].as_str() {
+                    Some(c) => cursor = format!("&cursor={c}"),
+                    None => break,
+                }
+            }
+            let expected: Vec<String> = expected.iter().map(|t| format!("posted:{t}")).collect();
+            assert_eq!(seen, expected, "pages of {limit}");
+        }
+    }
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

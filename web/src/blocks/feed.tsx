@@ -6,7 +6,7 @@ import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { t } from '../app/i18n';
-import { ActivityCard, CardAvatar, day, Frame, itemHref, type BlockProps } from './parts';
+import { ActivityCard, CardAvatar, day, Frame, itemPath, type BlockProps } from './parts';
 
 export function Feed(props: BlockProps): JSX.Element {
     const d = () => props.block.data as Schemas['Page_Activity'];
@@ -34,20 +34,35 @@ export function Feed(props: BlockProps): JSX.Element {
                             const o = a.object;
                             const who = o.author ?? a.actor;
                             const at = o.published_at ?? a.created_at;
+                            const href = itemPath(o.kind, o.id);
+                            const row = () => (
+                                <>
+                                    <span class="sidebar-row-icon" aria-hidden="true">
+                                        <CardAvatar p={who} />
+                                    </span>
+                                    <span class="sidebar-row-body">
+                                        <span class="sidebar-row-title">{o.card.title || o.card.text || t(`web.kind.${o.kind}`)}</span>
+                                        <span class="sidebar-row-sub">
+                                            <Show when={who}>{(p) => `${p().display_name} · `}</Show>
+                                            <time datetime={at}>{day(at)}</time>
+                                        </span>
+                                    </span>
+                                </>
+                            );
                             return (
                                 <li>
-                                    <a class="sidebar-row" href={itemHref(o.kind, o.id)} data-id={a.id}>
-                                        <span class="sidebar-row-icon" aria-hidden="true">
-                                            <CardAvatar p={who} />
-                                        </span>
-                                        <span class="sidebar-row-body">
-                                            <span class="sidebar-row-title">{o.card.title || o.card.text || t(`web.kind.${o.kind}`)}</span>
-                                            <span class="sidebar-row-sub">
-                                                <Show when={who}>{(p) => `${p().display_name} · `}</Show>
-                                                <time datetime={at}>{day(at)}</time>
+                                    <Show
+                                        when={href}
+                                        fallback={
+                                            <span class="sidebar-row" data-id={a.id}>
+                                                {row()}
                                             </span>
-                                        </span>
-                                    </a>
+                                        }
+                                    >
+                                        <a class="sidebar-row" href={href} data-id={a.id}>
+                                            {row()}
+                                        </a>
+                                    </Show>
                                 </li>
                             );
                         }}

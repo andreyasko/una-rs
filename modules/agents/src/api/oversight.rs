@@ -213,7 +213,7 @@ struct Cursor(Id);
 
 async fn load_oversight(state: &AppState) -> una_core::Result<AgentsOversight> {
     let settings = state.settings().get::<AgentsSettings>();
-    let day = Utc::now().date_naive();
+    let day = state.clock().database_now().date_naive();
     let row = sqlx::query!(
         r#"SELECT
                COALESCE((SELECT used_tokens FROM agent_budget_usage WHERE day = $1), 0)::bigint AS "used!",
@@ -321,6 +321,7 @@ pub(super) async fn set_emergency_stop(
         }),
     )
     .await?;
+    una_admin::revisions::announce_change(&mut tx).await?;
     tx.commit().await?;
     written.committed();
     Ok(Json(load_oversight(&state).await?))
@@ -354,7 +355,7 @@ pub(super) async fn list_approvals(
            JOIN agents a ON a.id = ap.agent_id
            JOIN agent_runs r ON r.id = ap.run_id
            WHERE ($1::agent_approval_status IS NULL OR ap.status = $1)
-             AND ($2::bigint IS NULL OR ap.id < $2)
+             AND ap.id < COALESCE($2::bigint, 9223372036854775807)
            ORDER BY ap.id DESC
            LIMIT $3"#,
         query.status as Option<AgentApprovalStatus>,
@@ -641,7 +642,7 @@ pub(super) async fn list_rules(
         r#"SELECT id, name, mode AS "mode: AgentRuleMode", kind, config, guidance,
                   enabled, created_by, created_at, updated_at
            FROM agent_rules
-           WHERE ($1::bigint IS NULL OR id < $1)
+           WHERE id < COALESCE($1::bigint, 9223372036854775807)
            ORDER BY id DESC
            LIMIT $2"#,
         after,

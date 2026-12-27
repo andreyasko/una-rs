@@ -243,7 +243,10 @@ audience, poll or link preview.
   by default.
 - Attach: `compose/upload.ts` as the post composer uses it, up to ten,
   each with its progress, Remove and Try again; drop and paste of files
-  onto the conversation attach them. Send waits for them.
+  onto the conversation attach them. Send waits for them. For a member who
+  may not upload, or with uploads off, there is no Attach, and a pasted or
+  dropped file is answered as the post composer does
+  ([web-member-compose.md](web-member-compose.md)).
 - Reply: Reply on a message shows "Replying to Bo: excerpt" above the field
   with a close button; Escape takes it off.
 - Edit: Edit on my message, or Arrow Up in an empty field for my last one,

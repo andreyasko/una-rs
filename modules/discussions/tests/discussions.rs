@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_discussions::DiscussionsSettings;
-use una_testkit::{Auth, Member, TestApp, blocked, meanwhile};
+use una_testkit::{Auth, Member, TestApp, blocked, meanwhile, racing};
 
 async fn app(pool: &PgPool) -> TestApp {
     let app = TestApp::new(
@@ -640,7 +640,7 @@ async fn a_placeholder_is_nobodys_reply(pool: PgPool) {
 /// which may be going too: neither delete waits for the other in a circle.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_last_two_replies_can_go_at_once(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     let id = start(&app, &ana, simple("Rust")).await;
     let older = replied(&app, &bob, &id, "One").await;
@@ -683,7 +683,7 @@ async fn the_last_two_replies_can_go_at_once(pool: PgPool) {
 /// through, and the discussion is left with no answer that isn't there.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_reply_deleted_as_it_is_made_the_answer_is_none(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     let id = start(
         &app,
@@ -728,7 +728,7 @@ async fn a_reply_deleted_as_it_is_made_the_answer_is_none(pool: PgPool) {
 /// the answer: refused, as one that is gone already.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_reply_gone_as_it_is_made_the_answer_is_refused(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     let id = start(
         &app,
@@ -1857,7 +1857,7 @@ async fn an_edit_keeps_a_discussion_where_it_was_moved_meanwhile(pool: PgPool) {
 /// discussion's shared row before its own, so both go through.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn an_edit_and_the_delete_of_its_category_both_go_through(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana").await;
     let boss = owner(&app).await;
     let old = category(&app, &boss, "old", json!({})).await;
@@ -1944,7 +1944,7 @@ async fn limiting_a_category_takes_its_discussions_in_order(pool: PgPool) {
 /// none after both, and limited to nobody.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_discussion_leaving_a_category_is_not_limited_with_it(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana").await;
     let boss = owner(&app).await;
     let old = category(&app, &boss, "old", json!({})).await;

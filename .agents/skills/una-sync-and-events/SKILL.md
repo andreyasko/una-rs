@@ -7,7 +7,7 @@ description: Wire transactional outbox events, idempotent background jobs, realt
 
 ## 1. Transactional Outbox & Jobs
 
-- Emit domain events with `una_kernel::publish` **inside the same database transaction** as the state change.
+- Emit domain events with `una_kernel::publish` **inside the same database transaction** as the state change. `una make event <module> <name>` writes the event's type and says how to publish and subscribe to it.
 - Subscribers run as retried background jobs with at-least-once delivery:
   - Prefix every job kind, event type, and cron entry with `<module>.`.
   - Deduplicate side effects with `Envelope::id`, a unique constraint, or a delivery table.

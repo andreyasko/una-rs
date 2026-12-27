@@ -20,6 +20,15 @@ before, and by reading the commits between them.
   have an `action`: a button with a `label` and an `href`, a path on the site
   or an http or https address. A translation may word the button too. An
   intro saved without them is answered with `shapes` and no button.
+- Changed: `config.changed` is also sent when an admin saves settings
+  (`updateSettings`), turns a module on or off (`setModule`), changes what a
+  role may do (`setGrant`, `resetGrant`) or stops the agents, not only when
+  a revision, a type or an app pack is published. Its `data` is then empty:
+  with no `revision` in it, ask for the configuration again.
+- Fixed: text with a NUL character is `422 invalid_input` with the field code
+  `invalid_characters`, where a route that didn't check for one itself was
+  `500 internal`. `chatWithAgent` refuses one before it answers, and a link's
+  preview shows a page's as U+FFFD.
 - New: `ResolvedBlock.from_path`: whether a segment of the page's path is
   among the block's parameters, so that it is about what the address names. A
   person's, a group's or an item's own block that says so is what the page is

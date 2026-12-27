@@ -11,6 +11,14 @@ pub trait Clock: Send + Sync + 'static {
     fn now_ms(&self) -> i64 {
         self.now().timestamp_millis()
     }
+
+    /// The time to compare with a timestamp the database stamped. On a
+    /// server it is [`now`](Self::now); a test's clock stands still weeks
+    /// away from its database's, and measuring an age by it would say
+    /// nothing.
+    fn database_now(&self) -> DateTime<Utc> {
+        Utc::now()
+    }
 }
 
 /// Wall-clock time.
@@ -24,11 +32,18 @@ impl Clock for SystemClock {
 }
 
 /// A clock that only moves when told to.
-pub struct ManualClock(Mutex<DateTime<Utc>>);
+pub struct ManualClock {
+    now: Mutex<DateTime<Utc>>,
+    /// How far a test has moved its database's time from the real one.
+    database_ahead: Mutex<Duration>,
+}
 
 impl ManualClock {
     pub fn new(start: DateTime<Utc>) -> Self {
-        Self(Mutex::new(start))
+        Self {
+            now: Mutex::new(start),
+            database_ahead: Mutex::new(Duration::zero()),
+        }
     }
 
     pub fn set(&self, to: DateTime<Utc>) {
@@ -40,15 +55,32 @@ impl ManualClock {
         *now += by;
     }
 
+    /// Says the database's time is `by` ahead of the real one, for
+    /// [`Clock::database_now`]. It leaves [`Clock::now`] where it is.
+    pub fn set_database_ahead(&self, by: Duration) {
+        *self
+            .database_ahead
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = by;
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, DateTime<Utc>> {
         // A poisoned lock still holds a valid timestamp.
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.now.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
 impl Clock for ManualClock {
     fn now(&self) -> DateTime<Utc> {
         *self.lock()
+    }
+
+    fn database_now(&self) -> DateTime<Utc> {
+        Utc::now()
+            + *self
+                .database_ahead
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
     }
 }
 

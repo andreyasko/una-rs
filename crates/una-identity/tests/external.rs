@@ -5,13 +5,10 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use axum::Router;
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use axum::routing::get;
+use axum::http::{Method, StatusCode};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{Value, json};
@@ -21,94 +18,76 @@ use una_identity::IdentitySettings;
 use una_identity::external::{ExternalError, ExternalProviders, SignInSettings};
 use una_kernel::jose::{JoseError, SigningKey};
 use una_kernel::{Config, IdSource, Kernel, KernelOptions, Registry};
-use una_testkit::{Auth, TestApp};
+use una_testkit::{Answer, Auth, FakeHttp, TestApp, fake_http};
+
+const DISCOVERY: &str = "/.well-known/openid-configuration";
+/// Where Microsoft's directory keeps a tenant's document.
+const TENANT_DISCOVERY: &str = "/{tenant}/v2.0/.well-known/openid-configuration";
+const KEYS: &str = "/jwks";
 
 /// The stand-in issuer.
-#[derive(Default)]
 struct Issuer {
-    base: Mutex<String>,
-    /// What its document names as the issuer; `{base}` is its own URL.
-    names: Mutex<String>,
+    http: FakeHttp,
     keys: Mutex<Vec<Value>>,
-    metadata_calls: AtomicUsize,
-    keys_calls: AtomicUsize,
-    /// While set, the keys are answered with a 500.
-    keys_fail: std::sync::atomic::AtomicBool,
 }
 
 impl Issuer {
     fn metadata_calls(&self) -> usize {
-        self.metadata_calls.load(Ordering::SeqCst)
+        self.http.count(Method::GET, DISCOVERY) + self.http.count(Method::GET, TENANT_DISCOVERY)
     }
 
     fn keys_calls(&self) -> usize {
-        self.keys_calls.load(Ordering::SeqCst)
+        self.http.count(Method::GET, KEYS)
     }
 
     fn publish(&self, key: &Signer) {
-        self.keys.lock().unwrap().push(key.jwk.clone());
+        self.add_key(key.jwk.clone());
     }
 
     /// Publishes `key` saying it signs for `issuer` (`{base}` its URL), as
     /// Microsoft's keys do.
     fn publish_for(&self, key: &Signer, issuer: &str) {
-        let base = self.base.lock().unwrap().clone();
         let mut jwk = key.jwk.clone();
-        jwk["issuer"] = json!(issuer.replace("{base}", &base));
-        self.keys.lock().unwrap().push(jwk);
+        jwk["issuer"] = json!(issuer.replace("{base}", self.http.base()));
+        self.add_key(jwk);
     }
 
-    fn fail_keys(&self, fail: bool) {
-        self.keys_fail.store(fail, Ordering::SeqCst);
+    fn add_key(&self, jwk: Value) {
+        let mut keys = self.keys.lock().unwrap();
+        keys.push(jwk);
+        self.answer_keys(Answer::json(json!({ "keys": *keys })));
     }
-}
 
-async fn answer(
-    State(issuer): State<Arc<Issuer>>,
-    Path(path): Path<String>,
-) -> (StatusCode, axum::Json<Value>) {
-    let base = issuer.base.lock().unwrap().clone();
-    if path.ends_with(".well-known/openid-configuration") {
-        issuer.metadata_calls.fetch_add(1, Ordering::SeqCst);
-        let names = issuer.names.lock().unwrap().replace("{base}", &base);
-        return (
-            StatusCode::OK,
-            axum::Json(json!({
-                "issuer": names,
-                "authorization_endpoint": format!("{base}/authorize"),
-                "token_endpoint": format!("{base}/token"),
-                "jwks_uri": format!("{base}/jwks"),
-                "userinfo_endpoint": format!("{base}/userinfo"),
-                "id_token_signing_alg_values_supported": ["RS256", "ES256"],
-                "code_challenge_methods_supported": ["S256"],
-            })),
-        );
+    /// From here on, the keys are answered with a 500.
+    fn fail_keys(&self) {
+        self.answer_keys(Answer::empty(StatusCode::INTERNAL_SERVER_ERROR));
     }
-    if path == "jwks" {
-        issuer.keys_calls.fetch_add(1, Ordering::SeqCst);
+
+    fn answer_keys(&self, answer: Answer) {
         // A moment's wait, so callers at once overlap.
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        if issuer.keys_fail.load(Ordering::SeqCst) {
-            return (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({})));
-        }
-        let keys = issuer.keys.lock().unwrap().clone();
-        return (StatusCode::OK, axum::Json(json!({ "keys": keys })));
+        let answer = answer.delay(Duration::from_millis(50));
+        self.http.stub(Method::GET, KEYS, answer);
     }
-    (StatusCode::NOT_FOUND, axum::Json(json!({})))
 }
 
-/// Serves an issuer whose document names `names`; answers it and its URL.
-async fn serve(names: &str) -> (Arc<Issuer>, String) {
-    let issuer = Arc::new(Issuer::default());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    *issuer.base.lock().unwrap() = base.clone();
-    *issuer.names.lock().unwrap() = names.to_owned();
-    let app = Router::new()
-        .route("/{*path}", get(answer))
-        .with_state(issuer.clone());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    (issuer, base)
+/// Serves an issuer whose document names `names` (`{base}` is its own URL);
+/// answers it and its URL.
+async fn serve(names: &str) -> (Issuer, String) {
+    let http = fake_http().await;
+    let base = http.base().to_owned();
+    let document = Answer::json(json!({
+        "issuer": names.replace("{base}", &base),
+        "authorization_endpoint": format!("{base}/authorize"),
+        "token_endpoint": format!("{base}/token"),
+        "jwks_uri": format!("{base}/jwks"),
+        "userinfo_endpoint": format!("{base}/userinfo"),
+        "id_token_signing_alg_values_supported": ["RS256", "ES256"],
+        "code_challenge_methods_supported": ["S256"],
+    }));
+    http.stub(Method::GET, DISCOVERY, document.clone());
+    http.stub(Method::GET, TENANT_DISCOVERY, document);
+    let keys = Mutex::default();
+    (Issuer { http, keys }, base)
 }
 
 /// An ES256 key and its JWK.
@@ -719,7 +698,7 @@ async fn sign_ins_at_once_make_one_call_and_a_failure_is_held(pool: PgPool) {
 
     // Keys that can't be fetched: the failure is answered again for a
     // moment, not fetched for each sign-in.
-    down.fail_keys(true);
+    down.fail_keys();
     let token = key.token(id_token(&down_base, json!({})));
     for _ in 0..2 {
         let refused = providers
@@ -731,7 +710,7 @@ async fn sign_ins_at_once_make_one_call_and_a_failure_is_held(pool: PgPool) {
     assert_eq!(down.keys_calls(), 1);
 
     // Keys held go on serving while a fetch for a new kid fails.
-    issuer.fail_keys(true);
+    issuer.fail_keys();
     let rotated = signer("k2", 53);
     let refused = providers
         .verify_id_token(

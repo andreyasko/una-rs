@@ -11,33 +11,43 @@
 //! - `Kernel::run_pending` delivers every job and event twice, so a
 //!   handler that isn't idempotent fails its module's tests.
 //!
+//! What a test starts from is made through the routes by `app.post_by(&ana)`
+//! and the like (`builders.rs`).
+//!
 //! [`guardrails`] holds the checks over a whole list of modules: query
 //! budgets, triggers, foreign-key indexes and what the document promises,
 //! for this repository and for a site that adds its own modules.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod builders;
+mod fakes;
 pub mod guardrails;
 mod letters;
 mod recorded;
 mod replica;
 mod reply;
+mod statements;
+mod travel;
 
+pub use builders::{Builder, Made};
+pub use fakes::{Answer, Asked, FakeHttp, fake_http};
 pub use letters::mailboxes;
 pub use recorded::Notified;
 pub use replica::Replica;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use chrono::{TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
+use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 use una_core::{Clock, Id, ManualClock};
 use una_db::Db;
@@ -154,6 +164,8 @@ pub struct TestApp {
     pub kernel: Kernel,
     pub clock: Arc<ManualClock>,
     next_sync: AtomicU64,
+    /// Up to when time has passed for this app: `None` before it travels.
+    travelled: Mutex<Option<DateTime<Utc>>>,
     shutdown: tokio_util::sync::CancellationToken,
     _tasks: tokio::task::JoinSet<()>,
 }
@@ -167,6 +179,11 @@ struct Synced {
 }
 
 const SYNC_TOPIC: &str = "testkit.sync";
+
+/// Whether the test kit sent `query`, and not what the test counts.
+fn is_testkits(query: &str) -> bool {
+    query.contains("/* testkit */")
+}
 
 /// Registers the listener's catch-up marker.
 struct TestkitModule;
@@ -204,6 +221,42 @@ impl Module for TestkitModule {
             },
         );
     }
+}
+
+/// The app's database, with one connection for its requests and jobs.
+///
+/// A request that holds a connection (an open transaction) while it takes
+/// another is answered as long as there is one to take. A server whose
+/// requests each hold one and wait for a second answers nobody until they
+/// time out. Here there is no second, so the first such request fails its
+/// test, as `503 overloaded`. Take what the open transaction needs before
+/// it begins, or read it on the transaction. Only a test of several requests
+/// at once needs more than one: see [`racing`].
+fn one_connection(pool: &PgPool) -> Db {
+    if pool.connect_options().get_application_name() == Some(RACING) {
+        return Db::from_pool(pool.clone());
+    }
+    let one = PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(std::time::Duration::from_secs(10))
+        .connect_lazy_with((*pool.connect_options()).clone());
+    Db::from_pools(one, pool.clone())
+}
+
+const RACING: &str = "una-racing";
+
+/// `pool` for the app of a test whose requests run at once and wait for each
+/// other in the database, each holding a connection meanwhile. Any other
+/// test's app has one connection, so that a request needing two fails:
+///
+/// ```ignore
+/// let app = app(&racing(&pool)).await;
+/// ```
+pub fn racing(pool: &PgPool) -> PgPool {
+    let options = pool.connect_options().as_ref().clone();
+    PgPoolOptions::new()
+        .max_connections(10)
+        .connect_lazy_with(options.application_name(RACING))
 }
 
 /// How a request authenticates.
@@ -252,7 +305,7 @@ impl TestApp {
         modules: Vec<Arc<dyn Module>>,
         configure: impl FnOnce(&mut Config),
     ) -> Self {
-        Self::build(pool, modules, configure, None, Db::from_pool(pool.clone())).await
+        Self::build(pool, modules, configure, None, one_connection(pool)).await
     }
 
     /// Like [`TestApp::with_config`], with reads through `Db::ro` going to
@@ -266,7 +319,7 @@ impl TestApp {
         let mut all = core_modules();
         all.extend(modules);
         let replica = Replica::new(pool);
-        let db = Db::from_pool(pool.clone()).with_read_pool(replica.pool());
+        let db = one_connection(pool).with_read_pool(replica.pool());
         (Self::build(pool, all, configure, None, db).await, replica)
     }
 
@@ -285,7 +338,7 @@ impl TestApp {
             modules,
             configure,
             Some(metrics),
-            Db::from_pool(pool.clone()),
+            one_connection(pool),
         )
         .await
     }
@@ -357,6 +410,7 @@ impl TestApp {
             kernel,
             clock,
             next_sync: AtomicU64::new(0),
+            travelled: Mutex::new(None),
             shutdown,
             _tasks: tasks,
         };
@@ -365,10 +419,11 @@ impl TestApp {
     }
 
     /// `f`'s result and how many statements it sent to the database,
-    /// counted by `pg_stat_statements` for this test's database only (the
-    /// compose Postgres preloads it). Changes committed before are applied
-    /// first, so the listener's work isn't counted, and so are sqlx's type
-    /// lookups, which a new connection makes once.
+    /// counted as sqlx logs them on this test's thread. Changes committed
+    /// before are applied first, so the listener's work isn't counted, and
+    /// neither are sqlx's type lookups, which a new connection makes once.
+    /// A transaction counts what starts and ends it too, unless it is
+    /// dropped without a commit or a rollback: sqlx logs neither then.
     pub async fn count_queries<F, Fut, T>(&self, f: F) -> (T, i64)
     where
         F: FnOnce() -> Fut,
@@ -385,31 +440,24 @@ impl TestApp {
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = T>,
     {
-        let pool = self.state().db().rw();
-        sqlx::query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
-            .execute(pool)
-            .await
-            .expect("pg_stat_statements must be preloaded (see docker-compose.yml)");
+        let (recorder, _guard) = statements::Recorder::start();
         self.sync().await;
-        sqlx::query(
-            "SELECT pg_stat_statements_reset(0, (SELECT oid FROM pg_database WHERE datname = current_database()), 0) /* testkit */",
-        )
-        .execute(pool)
-        .await
-        .unwrap();
+        assert!(
+            recorder.take().keys().any(|query| is_testkits(query)),
+            "sqlx logs no statements here, so none can be counted"
+        );
         let out = f().await;
-        let statements: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT query, calls FROM pg_stat_statements
-             WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
-               AND query NOT LIKE '%testkit%' AND query NOT LIKE '%pg_stat_statements%'
-               -- sqlx looks up custom types once per new connection.
-               AND query NOT LIKE '%FROM pg_catalog.pg_type%'
-               AND query NOT LIKE '%INNER JOIN pg_catalog.pg_type%'
-             ORDER BY calls DESC, query /* testkit */",
-        )
-        .fetch_all(pool)
-        .await
-        .unwrap();
+        let mut statements: Vec<(String, i64)> = recorder
+            .take()
+            .into_iter()
+            .filter(|(query, _)| {
+                // sqlx looks up custom types once per new connection.
+                !is_testkits(query)
+                    && !query.contains("FROM pg_catalog.pg_type")
+                    && !query.contains("INNER JOIN pg_catalog.pg_type")
+            })
+            .collect();
+        statements.sort_by_key(|(_, calls)| std::cmp::Reverse(*calls));
         (out, statements)
     }
 

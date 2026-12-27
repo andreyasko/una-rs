@@ -61,7 +61,7 @@ impl DecodeError {
 
 #[derive(Clone, Copy)]
 pub(crate) struct SettingsEntry {
-    key: &'static str,
+    pub(crate) key: &'static str,
     module: &'static str,
     studio: Option<&'static str>,
     decode: fn(Value) -> Result<(Erased, Value), DecodeError>,

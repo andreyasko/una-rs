@@ -578,7 +578,9 @@ impl Seller for RoleSeller {
                 terms::latest(&mut conn, buyer.profile)
                     .await?
                     .and_then(|l| l.ends_at)
-                    .filter(|end| *end > Utc::now() + TimeDelta::hours(DEFER_AT_LEAST_HOURS))
+                    .filter(|end| {
+                        *end > state.clock().database_now() + TimeDelta::hours(DEFER_AT_LEAST_HOURS)
+                    })
             } else {
                 None
             };
@@ -616,7 +618,11 @@ impl Seller for RoleSeller {
             let order = (sale.order, profile);
             // A subscription that starts when the paid time ends gives
             // nothing now: its first charge, a renewal, does.
-            if !sale.renewal && sale.starts_at.is_some_and(|s| s > Utc::now()) {
+            if !sale.renewal
+                && sale
+                    .starts_at
+                    .is_some_and(|s| s > state.clock().database_now())
+            {
                 terms::stop_renewing_others(conn, state, profile, &role).await?;
                 return Ok(());
             }

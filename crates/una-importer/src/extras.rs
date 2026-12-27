@@ -11,13 +11,14 @@
 //!   working. UNA's shareable links work any number of times; here every
 //!   invitation is used once, which the report notes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
+use anyhow::Context as _;
 use sha2::{Digest, Sha256};
 use una_core::Id;
 
 use crate::map::Entity;
-use crate::source::{clip, int, text, time};
+use crate::source::{clip, count_if_installed, int, missing_table, rows_if_installed, text, time};
 use crate::{BATCH, Import};
 
 /// The modules whose items carry polls and links, with their tables.
@@ -31,6 +32,9 @@ struct Source {
     links: &'static str,
     /// Table and item column joining links to items.
     link_items: (&'static str, &'static str),
+    /// How many votes and links UNA has.
+    votes_count: &'static str,
+    links_count: &'static str,
 }
 
 const SOURCES: [Source; 3] = [
@@ -42,6 +46,8 @@ const SOURCES: [Source; 3] = [
         votes: "bx_posts_polls_answers_votes_track",
         links: "bx_posts_links",
         link_items: ("bx_posts_links2content", "content_id"),
+        votes_count: "SELECT COUNT(*) FROM bx_posts_polls_answers_votes_track",
+        links_count: "SELECT COUNT(*) FROM bx_posts_links2content",
     },
     Source {
         target: Entity::FeedPost,
@@ -51,6 +57,8 @@ const SOURCES: [Source; 3] = [
         votes: "bx_timeline_polls_answers_votes_track",
         links: "bx_timeline_links",
         link_items: ("bx_timeline_links2events", "event_id"),
+        votes_count: "SELECT COUNT(*) FROM bx_timeline_polls_answers_votes_track",
+        links_count: "SELECT COUNT(*) FROM bx_timeline_links2events",
     },
     Source {
         target: Entity::Discussion,
@@ -60,12 +68,22 @@ const SOURCES: [Source; 3] = [
         votes: "bx_forum_polls_answers_votes_track",
         links: "bx_forum_links",
         link_items: ("bx_forum_links2content", "content_id"),
+        votes_count: "SELECT COUNT(*) FROM bx_forum_polls_answers_votes_track",
+        links_count: "SELECT COUNT(*) FROM bx_forum_links2content",
     },
 ];
 
+/// What one module's keys span.
+const KEYS: i64 = 10_000_000_000;
+
 /// Legacy keys of one module's rows, apart from the others'.
 fn keyed(source: &Source, legacy: i64) -> i64 {
-    source.key * 10_000_000_000 + legacy
+    source.key * KEYS + legacy
+}
+
+/// Whether `key` is of one of this module's rows.
+fn of(source: &Source, key: i64) -> bool {
+    key / KEYS == source.key
 }
 
 pub(crate) async fn polls(import: &mut Import<'_>) -> anyhow::Result<()> {
@@ -79,14 +97,12 @@ pub(crate) async fn polls(import: &mut Import<'_>) -> anyhow::Result<()> {
         );
         loop {
             // The table comes from the list above; it may not exist.
-            let Ok(rows) = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(after)
                 .bind(BATCH)
                 .fetch_all(&import.source)
-                .await
-            else {
-                break;
-            };
+                .await;
+            let rows = rows_if_installed(rows)?;
             let Some(last) = rows.last().map(|r| int(r, "id")) else {
                 break;
             };
@@ -143,14 +159,12 @@ async fn answers(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()>
         source.answers
     );
     loop {
-        let Ok(rows) = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(after)
             .bind(BATCH)
             .fetch_all(&import.source)
-            .await
-        else {
-            break;
-        };
+            .await;
+        let rows = rows_if_installed(rows)?;
         let Some(last) = rows.last().map(|r| int(r, "id")) else {
             break;
         };
@@ -190,7 +204,14 @@ async fn answers(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()>
     import.set_mark(&mark, after).await
 }
 
+/// What votes and links are counted as.
+const VOTE: &str = "poll_vote";
+const LINK: &str = "link";
+
 async fn votes(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()> {
+    // The votes this run read: one that is here already is a second one of
+    // the member's only when the run brought it, or found it, before.
+    let mut seen: HashSet<(Id, Id)> = HashSet::new();
     let mark = format!("{}:id", source.votes);
     let mut after = import.mark(&mark).await?;
     let sql = format!(
@@ -198,41 +219,45 @@ async fn votes(import: &mut Import<'_>, source: &Source) -> anyhow::Result<()> {
         source.votes
     );
     loop {
-        let Ok(rows) = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(after)
             .bind(BATCH)
             .fetch_all(&import.source)
-            .await
-        else {
-            break;
-        };
+            .await;
+        let rows = rows_if_installed(rows)?;
         let Some(last) = rows.last().map(|r| int(r, "id")) else {
             break;
         };
         after = last;
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
+            import.report.counts(VOTE).read += 1;
             let option = import.id(Entity::PollOption, keyed(source, int(row, "object_id")));
             let voter = import.id(Entity::Profile, int(row, "author_id"));
             let (Some(option), Some(voter)) = (option, voter) else {
-                import.report.skip("poll_vote", "no_option_or_voter");
+                import.report.skip(VOTE, "no_option_or_voter");
                 continue;
             };
             // One vote per voter and poll, as una-rs counts them.
-            let added = sqlx::query!(
-                "INSERT INTO poll_votes (poll_id, profile_id, option_id, created_at)
-                 SELECT poll_id, $2, id, COALESCE($3, now()) FROM poll_options WHERE id = $1
-                 ON CONFLICT DO NOTHING",
+            // `held`: this very vote was here before.
+            let vote = sqlx::query!(
+                r#"WITH added AS (
+                     INSERT INTO poll_votes (poll_id, profile_id, option_id, created_at)
+                     SELECT poll_id, $2, id, COALESCE($3, now()) FROM poll_options WHERE id = $1
+                     ON CONFLICT DO NOTHING RETURNING 1)
+                   SELECT EXISTS (SELECT 1 FROM added) AS "added!",
+                          EXISTS (SELECT 1 FROM poll_votes WHERE option_id = $1 AND profile_id = $2) AS "held!""#,
                 option.get(),
                 voter.get(),
                 time(int(row, "date")),
             )
-            .execute(&mut *tx)
+            .fetch_one(&mut *tx)
             .await?;
-            if added.rows_affected() > 0 {
-                import.report.counts("poll_vote").imported += 1;
-            } else {
-                import.report.skip("poll_vote", "already_voted");
+            if vote.added {
+                import.report.counts(VOTE).imported += 1;
+                seen.insert((option, voter));
+            } else if !vote.held || !seen.insert((option, voter)) {
+                import.report.skip(VOTE, "already_voted");
             }
         }
         tx.commit().await?;
@@ -268,18 +293,25 @@ async fn remove_polls(import: &mut Import<'_>) -> anyhow::Result<()> {
     if !import.full {
         return Ok(());
     }
+    let brought = import.legacy_ids(Entity::Poll);
     let mut present = BTreeSet::new();
     for source in &SOURCES {
         let sql = format!("SELECT CAST(id AS SIGNED) FROM {}", source.polls);
-        if let Ok(ids) = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql))
+        match sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql))
             .fetch_all(&import.source)
             .await
         {
-            present.extend(ids.into_iter().map(|id| keyed(source, id)));
+            Ok(ids) => present.extend(ids.into_iter().map(|id| keyed(source, id))),
+            // A site without the module, unless polls of it were brought:
+            // then the run stops here and deletes none of them.
+            Err(e) if missing_table(&e) && !brought.iter().any(|b| of(source, b.0)) => {}
+            Err(e) => {
+                return Err(e)
+                    .with_context(|| format!("reading which of `{}` UNA still has", source.polls));
+            }
         }
     }
-    let gone: Vec<(i64, Id)> = import
-        .legacy_ids(Entity::Poll)
+    let gone: Vec<(i64, Id)> = brought
         .into_iter()
         .filter(|(legacy, _)| !present.contains(legacy))
         .collect();
@@ -300,34 +332,34 @@ pub(crate) async fn links(import: &mut Import<'_>) -> anyhow::Result<()> {
         let (joins, item_column) = source.link_items;
         let mark = format!("{joins}:id");
         let mut after = import.mark(&mark).await?;
+        // The links this run read, as `votes` keeps its votes.
+        let mut seen: HashSet<(Id, i64)> = HashSet::new();
         let sql = format!(
             "SELECT j.id, j.{item_column} AS item_id, l.url, l.title, l.text, l.added
-             FROM {joins} j JOIN {} l ON l.id = j.link_id
+             FROM {joins} j LEFT JOIN {} l ON l.id = j.link_id
              WHERE j.id > ? ORDER BY j.id LIMIT ?",
             source.links
         );
         loop {
-            let Ok(rows) = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(after)
                 .bind(BATCH)
                 .fetch_all(&import.source)
-                .await
-            else {
-                break;
-            };
+                .await;
+            let rows = rows_if_installed(rows)?;
             let Some(last) = rows.last().map(|r| int(r, "id")) else {
                 break;
             };
             after = last;
             let mut tx = import.state.db().rw().begin().await?;
             for row in &rows {
-                import.report.counts("link").read += 1;
+                import.report.counts(LINK).read += 1;
                 let Some(item) = import.id(source.target, int(row, "item_id")) else {
-                    import.report.skip("link", "no_item");
+                    import.report.skip(LINK, "no_item");
                     continue;
                 };
                 let Some(url) = una_social::extract_urls(&text(row, "url"), 1).pop() else {
-                    import.report.skip("link", "not_a_web_address");
+                    import.report.skip(LINK, "not_a_web_address");
                     continue;
                 };
                 let title = clip(text(row, "title").trim(), 300);
@@ -354,7 +386,7 @@ pub(crate) async fn links(import: &mut Import<'_>) -> anyhow::Result<()> {
                 )
                 .fetch_one(&mut *tx)
                 .await?;
-                sqlx::query!(
+                let shown = sqlx::query!(
                     "INSERT INTO content_links (content_id, link_id, position)
                      VALUES ($1, $2, (SELECT count(*) FROM content_links WHERE content_id = $1)::smallint)
                      ON CONFLICT DO NOTHING",
@@ -363,7 +395,11 @@ pub(crate) async fn links(import: &mut Import<'_>) -> anyhow::Result<()> {
                 )
                 .execute(&mut *tx)
                 .await?;
-                import.report.counts("link").imported += 1;
+                if !seen.insert((item, link)) {
+                    import.report.skip(LINK, "same_link");
+                } else if shown.rows_affected() > 0 {
+                    import.report.counts(LINK).imported += 1;
+                }
             }
             tx.commit().await?;
         }
@@ -372,25 +408,53 @@ pub(crate) async fn links(import: &mut Import<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Counts the votes and links UNA has, and those of imported polls and
+/// items here.
+pub(crate) async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
+    let (mut votes, mut links) = (0, 0);
+    for source in &SOURCES {
+        votes += count_if_installed(&import.source, source.votes_count).await?;
+        links += count_if_installed(&import.source, source.links_count).await?;
+    }
+    let voted = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM poll_votes v
+           JOIN import_ids i ON i.entity = $1 AND i.id = v.poll_id"#,
+        Entity::Poll.name(),
+    )
+    .fetch_one(import.state.db().rw())
+    .await?;
+    let items: Vec<String> = SOURCES.iter().map(|s| s.target.name().to_owned()).collect();
+    let shown = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM content_links l
+           JOIN import_ids i ON i.entity = ANY($1) AND i.id = l.content_id"#,
+        &items,
+    )
+    .fetch_one(import.state.db().rw())
+    .await?;
+    import.report.hold(VOTE, votes, voted);
+    import.report.hold(LINK, links, shown);
+    Ok(())
+}
+
 pub(crate) async fn invites(import: &mut Import<'_>) -> anyhow::Result<()> {
     let name = Entity::Invite.name();
     let mark = "bx_inv_invites:id";
     let mut after = import.mark(mark).await?;
     loop {
-        // UNA keeps a code's expiry with the code in `sys_keys`.
-        let Ok(rows) = sqlx::query(
-            "SELECT i.id, i.profile_id, i.`key` AS code, i.multi, i.email, i.date, i.date_seen, i.date_joined,
-                    i.joined_account_id, k.expire
-             FROM bx_inv_invites i LEFT JOIN sys_keys k ON k.`key` = i.`key`
+        // UNA keeps a code's expiry with the code in `sys_keys`. The row
+        // comes whole: `multi` is UNA 15's, and one without it is used once.
+        // The tables' collations can differ, which a plain join refuses.
+        let rows = sqlx::query(
+            "SELECT i.*, i.`key` AS code, k.expire
+             FROM bx_inv_invites i LEFT JOIN sys_keys k
+                 ON k.`key` = CONVERT(i.`key` USING utf8mb4) COLLATE utf8mb4_unicode_ci
              WHERE i.id > ? ORDER BY i.id LIMIT ?",
         )
         .bind(after)
         .bind(BATCH)
         .fetch_all(&import.source)
-        .await
-        else {
-            break;
-        };
+        .await;
+        let rows = rows_if_installed(rows)?;
         let Some(last) = rows.last().map(|r| int(r, "id")) else {
             break;
         };
@@ -461,7 +525,7 @@ async fn invite_requests(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mark = "bx_inv_requests:id";
     let mut after = import.mark(mark).await?;
     loop {
-        let Ok(rows) = sqlx::query(
+        let rows = sqlx::query(
             "SELECT r.id, r.name, r.email, r.text, r.date, r.status, MIN(i.id) AS invite_id
              FROM bx_inv_requests r LEFT JOIN bx_inv_invites i ON i.request_id = r.id
              WHERE r.id > ? GROUP BY r.id ORDER BY r.id LIMIT ?",
@@ -469,10 +533,8 @@ async fn invite_requests(import: &mut Import<'_>) -> anyhow::Result<()> {
         .bind(after)
         .bind(BATCH)
         .fetch_all(&import.source)
-        .await
-        else {
-            break;
-        };
+        .await;
+        let rows = rows_if_installed(rows)?;
         let Some(last) = rows.last().map(|r| int(r, "id")) else {
             break;
         };

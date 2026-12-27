@@ -935,7 +935,7 @@ async fn featured_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
                           row_number() OVER (ORDER BY p.featured_at DESC, p.id DESC) = $16 AS edge
                    FROM profiles p
                    WHERE p.kind = 'person' AND p.featured_at IS NOT NULL
-                     AND ($1::timestamptz IS NULL OR (p.featured_at, p.id) < ($1, $2))
+                     AND (p.featured_at, p.id) < (COALESCE($1::timestamptz, 'infinity'), $2)
                    ORDER BY p.featured_at DESC, p.id DESC LIMIT $16
                ) x
                WHERE x.ok OR x.edge
@@ -1540,7 +1540,7 @@ pub(crate) async fn list_dismissed(
     let after: Option<DismissedCursor> = request.after()?;
     let rows = sqlx::query!(
         r#"SELECT dismissed_id AS "id: Id", created_at FROM dismissed_profiles
-           WHERE profile_id = $1 AND ($2::timestamptz IS NULL OR (created_at, dismissed_id) < ($2, $3))
+           WHERE profile_id = $1 AND (created_at, dismissed_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
            ORDER BY created_at DESC, dismissed_id DESC LIMIT $4"#,
         acting.get(),
         after.as_ref().map(|c| c.0),

@@ -89,27 +89,9 @@ fn listed(page: &Reply) -> Vec<String> {
         .collect()
 }
 
-async fn discuss(app: &TestApp, who: &Member, title: &str, more: Value) -> String {
-    let mut body = json!({ "title": title, "body_html": "<p>x</p>" });
-    body.as_object_mut()
-        .unwrap()
-        .extend(more.as_object().unwrap().clone());
-    id_of(&app.post("/api/v1/discussions", &who.auth, body).await)
-}
-
-async fn group(app: &TestApp, owner: &Member, body: Value) -> String {
-    id_of(&app.post("/api/v1/groups", &owner.auth, body).await)
-}
-
 /// `who` joins the open `group`, and `owner` gives them `role`.
 async fn join_as(app: &TestApp, owner: &Member, who: &Member, group: &str, role: &str) {
-    app.post(
-        &format!("/api/v1/groups/{group}/membership"),
-        &who.auth,
-        json!({}),
-    )
-    .await
-    .assert_ok();
+    assert_eq!(app.join(who, group).await, "active");
     if role != "member" {
         app.put(
             &format!("/api/v1/groups/{group}/members/{}/role", who.profile_id),
@@ -274,14 +256,7 @@ async fn a_member_keeps_tabs_on_their_page_for_everyone(pool: PgPool) {
 async fn an_organizations_page_has_tabs_at_its_own_address(pool: PgPool) {
     let app = app(&pool).await;
     let ana = app.member("ana").await;
-    let bakery = id_of(
-        &app.post(
-            "/api/v1/profiles",
-            &ana.auth,
-            json!({ "kind": "organization", "display_name": "Ana's Bakery" }),
-        )
-        .await,
-    );
+    let bakery = app.organization_by(&ana).create().await;
     let tab = add(&app, &ana, &bakery, "Recipes", "posts.list", json!({})).await;
     let page = resolve(
         &app,
@@ -302,11 +277,13 @@ async fn a_persons_tab_lists_what_they_wrote(pool: PgPool) {
     let app = app(&pool).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     categories(&app, &pool).await;
-    discuss(&app, &ana, "First news", json!({ "category_id": "42" })).await;
-    discuss(&app, &ana, "Loose", json!({})).await;
-    discuss(&app, &ana, "Last news", json!({ "category_id": "42" })).await;
-    discuss(&app, &bob, "Bob's news", json!({ "category_id": "42" })).await;
-    discuss(&app, &ana, "Between us", json!({ "audience": "friends" })).await;
+    let on_news = |who, title: &str| app.discussion_by(who).title(title).in_category(42);
+    on_news(&ana, "First news").create().await;
+    app.discussion_by(&ana).title("Loose").create().await;
+    on_news(&ana, "Last news").create().await;
+    on_news(&bob, "Bob's news").create().await;
+    let hers = app.discussion_by(&ana).title("Between us");
+    hers.audience("friends").create().await;
 
     let news = add(
         &app,
@@ -352,12 +329,16 @@ async fn a_persons_tab_lists_what_they_wrote(pool: PgPool) {
 async fn a_groups_tab_lists_what_was_posted_in_it(pool: PgPool) {
     let app = app(&pool).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
-    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let club = app.group_by(&ana).create().await.id;
     join_as(&app, &ana, &bob, &club, "member").await;
-    let inside = json!({ "context_id": club });
-    discuss(&app, &ana, "By ana", inside.clone()).await;
-    discuss(&app, &bob, "By bob", inside).await;
-    discuss(&app, &ana, "Outside", json!({})).await;
+    for (who, title) in [(&ana, "By ana"), (&bob, "By bob")] {
+        app.discussion_by(who)
+            .title(title)
+            .in_group(&club)
+            .create()
+            .await;
+    }
+    app.discussion_by(&ana).title("Outside").create().await;
 
     let tab = add(
         &app,
@@ -466,7 +447,7 @@ async fn only_a_pages_own_people_change_its_tabs(pool: PgPool) {
         all(StatusCode::FORBIDDEN)
     );
 
-    let club = group(&app, &ana, json!({ "display_name": "Club" })).await;
+    let club = app.group_by(&ana).create().await.id;
     join_as(&app, &ana, &admin, &club, "admin").await;
     join_as(&app, &ana, &moderator, &club, "moderator").await;
     join_as(&app, &ana, &plain, &club, "member").await;
@@ -522,12 +503,12 @@ async fn only_a_pages_own_people_change_its_tabs(pool: PgPool) {
 async fn a_secret_group_isnt_given_away(pool: PgPool) {
     let app = app(&pool).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
-    let cabal = group(
-        &app,
-        &ana,
-        json!({ "display_name": "Cabal", "visibility": "secret" }),
-    )
-    .await;
+    let cabal = app
+        .group_by(&ana)
+        .set("visibility", "secret")
+        .create()
+        .await
+        .id;
     let tab = add(&app, &ana, &cabal, "Plots", "posts.list", json!({})).await;
     assert_eq!(
         refusals(&app, &bob.auth, &cabal, &tab).await,
@@ -629,12 +610,12 @@ async fn staff_change_any_page_and_it_is_audited(pool: PgPool) {
     let app = app(&pool).await;
     let (ana, moe) = (app.member("ana").await, app.member("moe").await);
     app.grant(&moe, "moderator").await;
-    let cabal = group(
-        &app,
-        &ana,
-        json!({ "display_name": "Cabal", "visibility": "secret" }),
-    )
-    .await;
+    let cabal = app
+        .group_by(&ana)
+        .set("visibility", "secret")
+        .create()
+        .await
+        .id;
     for page in [ana.profile_id.to_string(), cabal.clone()] {
         let kept = add(&app, &ana, &page, "Kept", "posts.list", json!({})).await;
         let tab = add(&app, &moe, &page, "Rude", "posts.list", json!({})).await;
@@ -1095,15 +1076,7 @@ async fn a_tab_of_a_module_thats_off_waits_for_it(pool: PgPool) {
 async fn an_events_parts_are_its_page(pool: PgPool) {
     let app = app(&pool).await;
     let ana = app.member("ana").await;
-    let starts = app.clock.now() + chrono::Duration::hours(48);
-    let event = id_of(
-        &app.post(
-            "/api/v1/events",
-            &ana.auth,
-            json!({ "title": "Meetup", "starts_at": starts, "timezone": "Europe/Berlin" }),
-        )
-        .await,
-    );
+    let event = app.event_by(&ana).create().await.id;
     let whole = resolve(&app, &Auth::None, &format!("/events/{event}")).await;
     assert_eq!(whole.assert_ok()["section"], Value::Null);
     for section in ["attendees", "comments"] {

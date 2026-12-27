@@ -1,0 +1,22 @@
+use anyhow::bail;
+use serde::{Deserialize, Serialize};
+use una_core::Id;
+use una_kernel::{AppState, Job};
+
+/// What one run is about. It waits in the database, maybe across a deploy:
+/// give a field added later a `#[serde(default)]`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct __PASCAL__ {
+    pub item: Id,
+}
+
+impl Job for __PASCAL__ {
+    const KIND: &'static str = "__MODULE__.__NAME__";
+
+    /// Runs at least once and can be stopped at any `await`, so doing it
+    /// again changes nothing: a condition in the `UPDATE`, a unique key or a
+    /// recorded delivery tells what is done already.
+    async fn run(self, _state: AppState) -> anyhow::Result<()> {
+        bail!("{} isn't written yet (item {})", Self::KIND, self.item)
+    }
+}

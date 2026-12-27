@@ -645,7 +645,7 @@ async fn discover(
            WHERE g.visibility <> 'secret' AND p.status = 'active'
              AND (NOT $4 OR p.featured_at IS NOT NULL)
              AND ($5::text IS NULL OR p.display_name ILIKE '%' || $5 || '%' OR p.handle::text ILIKE $5 || '%')
-             AND ($1::int IS NULL OR (g.member_count, g.id) < ($1, $2))
+             AND (g.member_count, g.id) < (COALESCE($1::int, 2147483647), $2)
            ORDER BY g.member_count DESC, g.id DESC LIMIT $3"#,
         after.as_ref().map(|c| c.0),
         after.as_ref().map_or(i64::MAX, |c| c.1.get()),

@@ -476,7 +476,7 @@ pub(crate) async fn token(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    let expires_in = (session.expires_at - chrono::Utc::now())
+    let expires_in = (session.expires_at - state.clock().database_now())
         .num_seconds()
         .max(0);
     let mut response = Json(OAuthTokenResponse {

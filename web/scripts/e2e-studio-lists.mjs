@@ -129,9 +129,30 @@ const rule = (n) => ({ id: `94000000000000000${n}`, name: `Stand-in rule ${n}`, 
 
 /** On Studio > Agents > Oversight; leaves it on the pending approvals, as it opens. */
 export async function oversightListChecks(t) {
-    const { js, until, clickOn, pick, check, send, sleep } = t;
+    const { js, until, clickOn, pick, check, send, sleep, reports } = t;
     const s = 'studio-tools';
     const { goOn, answer } = answering(send);
+
+    // Settings saved elsewhere have every open page ask `/me` again (app/realtime.ts), and here its answer changes: the
+    // open tab stays as drawn all the same, or a menu just opened, and what was typed, would go with it.
+    const filter = '[data-ui="oversight-approval-filter"]';
+    const popup = `document.querySelector('[data-ui="select-popup"]:popover-open')`;
+    const asked = `performance.getEntriesByType('resource').some((e) => e.name.endsWith('/api/v1/me'))`;
+    await js(`(() => { document.querySelector('[data-ui="agents-oversight"]').__kept = true; performance.clearResourceTimings(); })()`);
+    await clickOn(`${filter} [data-ui="select-trigger"]`);
+    const opens = await until(popup, 5000);
+    let after;
+    try {
+        await reports(false);
+        const again = await until(asked, 8000);
+        await sleep(500);
+        after = { opens, again, ...(await js(`({ kept: document.querySelector('[data-ui="agents-oversight"]')?.__kept === true, open: !!${popup} })`)) };
+    } finally {
+        await reports(true);
+    }
+    check(s, 'settings saved elsewhere leave the open tab of Agents as it was drawn, and a menu open in it', Object.values(after).every(Boolean), after);
+    if (after.open) await pick(filter, 'pending', { opened: true });
+
     const names = (row) => js(`[...document.querySelectorAll('[data-ui="${row}"] strong')].map((e) => e.textContent)`);
     const showing = (row, want) => until(`[...document.querySelectorAll('[data-ui="${row}"] strong')].map((e) => e.textContent).join() === ${JSON.stringify(want.join())}`, 8000);
     let held = null;

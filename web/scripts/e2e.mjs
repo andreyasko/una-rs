@@ -631,11 +631,12 @@ async function clickOn(selector) {
 }
 /**
  * Picks `value` in the UI SDK select inside `field` (a selector: the field's `data-ui`, or a row holding it), as a
- * person does: its trigger opens the app's popup and the option is clicked (ui/form-controls.tsx).
+ * person does: its trigger opens the app's popup and the option is clicked (ui/form-controls.tsx). `opened`: its popup is open
+ * already.
  */
-async function pick(field, value) {
+async function pick(field, value, { opened = false } = {}) {
     const open = `document.querySelector('[data-ui="select-popup"]:popover-open')`;
-    await clickOn(`${field} [data-ui="select-trigger"]`);
+    if (!opened) await clickOn(`${field} [data-ui="select-trigger"]`);
     if (!(await until(open, 5000))) throw new Error('no popup opened: ' + field);
     await clickOn(`[data-ui="select-popup"]:popover-open [role=option][data-value=${JSON.stringify(value)}]`);
     await until(`!${open}`, 3000);
@@ -829,7 +830,7 @@ async function memberScenarios() {
 }
 const memberCtx = { API, api, reader: other, author: member, js, until, go, key, clickOn, check, signInAs, clearSession, viewport, hold, shot, sent, sleep, ui, words };
 /** Stage 4c's scenarios (scripts/e2e-compose.mjs). They start from no session and end with none. */
-const composeScenarios = () => composeChecks({ api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other, writer });
+const composeScenarios = () => composeChecks({ api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other, writer, admin, confirmed });
 /** Stage 4e's scenarios (scripts/e2e-groups.mjs). They end in the session they started in. */
 const groupScenarios = () => groupChecks({ API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew, other, writer, member });
 
@@ -866,7 +867,7 @@ const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText
 // Not as the other member: offline's and the outbox's sign-ins are most of the ten one email may have in fifteen minutes.
 const syncScenarios = () => syncChecks({ api, go, js, until, key, check, ui, send, sleep, signInAs, clearSession, me: member, counterpart: other, writer, tag, BASE, CDP_PORT });
 /** Stage 5.2's scenarios (scripts/e2e-offline.mjs): opening offline from the store, and its wipe. They end signed out. */
-const offlineScenarios = () => offlineChecks({ api, check, send, signInAs, clearSession, words, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
+const offlineScenarios = () => offlineChecks({ api, check, send, signInAs, clearSession, words, admin, confirmed, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
 /** Stage 5.3's scenarios (scripts/e2e-outbox.mjs): writes made offline, kept and sent once. They end signed out. */
 const outboxScenarios = () => outboxChecks({ api, check, send, signInAs, clearSession, words, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
 /** Stage 5.4's scenarios (scripts/e2e-store.mjs): pages drawn from the store, Back with no request, offline with writes in place. They end signed out. */
@@ -879,7 +880,7 @@ const storeScenarios = () => storeChecks({ api, check, send, signInAs, clearSess
  */
 const people = {};
 const paymentScenarios = () => paymentChecks({ send, alone, api, as, go, js, until, key, typeText, clickOn, pick, check, ui, sleep, viewport, media, words, fill, shot, clearSession, nextCode, confirmed, sent, BASE, STRIPE_PORT, admin, member, writer, editor, tag });
-const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, pick, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, BASE, member, pager, editor, people, tag, other, admin, confirmed });
+const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, pick, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, alone, BASE, member, pager, editor, people, tag, other, admin, confirmed });
 
 /** Sign-up, the address confirmed, a password reset (scripts/e2e-sign-up.mjs). They start from no session and end with none. */
 const signUpScenarios = () => signUpChecks({ go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, admin, confirmed, api, tag, siteName: originalName });
@@ -2791,6 +2792,16 @@ if (group('studio-tools')) {
     check(s, 'Deleting a custom category returns its apps to their built-in categories', deletedCat, deletedCat);
     await clickOn('[data-ui="launcher-customize"]');
     await until(`document.querySelector('[data-ui="category-group"][data-category="system"] [data-area="jobs"]')`, 5000);
+    // Settings saved anywhere have every open page ask `/me` again: an answer that says the same draws nothing anew.
+    await confirmed(admin);
+    const asIs = (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'feature_switches').value;
+    const tiles = `[...document.querySelectorAll('[data-ui="studio-app"]')]`;
+    await js(`(() => { window.__tiles = ${tiles}; performance.clearResourceTimings(); })()`);
+    await api('PUT', '/admin/settings/feature_switches', asIs, admin.token);
+    const meAgain = await until(`performance.getEntriesByType('resource').some((e) => e.name.endsWith('/api/v1/me'))`, 8000);
+    await sleep(500);
+    const sameTiles = await js(`[window.__tiles.length, ${tiles}.filter((e, i) => e === window.__tiles[i]).length]`);
+    check(s, 'settings saved elsewhere that change nothing for the viewer leave the Launcher as it was drawn', meAgain && sameTiles[0] === 13 && sameTiles[1] === 13, { meAgain, sameTiles });
     await clickOn('[data-ui="studio-app"][href="/studio/jobs"]');
     const jobsReady = await until(`${ui('jobs-overview')} && ${ui('studio-crumb-app')}?.getAttribute('href') === '/studio/jobs'`, 8000);
     check(s, 'Studio Jobs screen loads its queue overview with breadcrumb', jobsReady, { url: await js('location.pathname') });
@@ -2842,6 +2853,23 @@ if (group('studio-tools')) {
     await clickOn('[data-ui="revision-create-dialog-submit"]');
     const revDiff = await until(`${ui('revision-diff')} && document.querySelector('[data-ui="revision-diff"]')?.textContent?.includes('uploads_enabled') && !document.querySelector('[data-ui="prompt"]')`, 8000);
     check(s, 'Staging a configuration draft renders its typed before/after diff', revDiff, revDiff);
+    // Another admin saves settings of their own meanwhile: the draft being read stays open, its differences read again.
+    await js(`document.querySelector('[data-ui="revision-diff"]').closest('[data-ui="revision-row"]').__kept = true`);
+    await confirmed(admin);
+    // The draft holds every switch as it was: one turned off now is one more it would change.
+    const switches = (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'feature_switches').value;
+    const differs = `${ui('revision-diff')}?.textContent.includes('reports_enabled')`;
+    const differed = await js(differs);
+    let draftRead = false;
+    let andBack = false;
+    try {
+        await api('PUT', '/admin/settings/feature_switches', { ...switches, reports_enabled: false }, admin.token);
+        draftRead = await until(differs, 8000);
+    } finally {
+        await api('PUT', '/admin/settings/feature_switches', switches, admin.token);
+        andBack = await until(`${ui('revision-diff')} && !(${differs})`, 8000);
+    }
+    check(s, 'settings saved elsewhere leave the open draft open, in its place, and show its differences as they are now', !differed && draftRead && andBack && (await js(`document.querySelector('[data-ui="revision-diff"]')?.closest('[data-ui="revision-row"]').__kept === true`)), { differed, draftRead, andBack });
     await clickOn('[data-ui="revision-publish"]');
     await until(`${ui('revision-confirm-dialog-submit')}`, 5000);
     await clickOn('[data-ui="revision-confirm-dialog-submit"]');
@@ -2858,7 +2886,9 @@ if (group('studio-tools')) {
     await clickOn('[data-ui="switcher-app"][href="/studio/agents"]');
     const oversightReady = await until(`${ui('agents-oversight')} && ${ui('oversight-summary')} && ${ui('emergency-stop')} && (document.querySelector('[data-ui="oversight-approvals-empty"]') || document.querySelector('[data-ui="agent-approval-row"]')) && (document.querySelector('[data-ui="oversight-rules-empty"]') || document.querySelector('[data-ui="agent-rule-row"]'))`, 8000);
     check(s, 'Studio Agents opens on Oversight Workbench with budgets and emergency stop', oversightReady, oversightReady);
-    await oversightListChecks({ js, until, clickOn, pick, check, send, sleep, alone });
+    // Turns reports off, or back (`on`): what every signed-in page may do changes with it.
+    const reports = (on) => api('PUT', '/admin/settings/feature_switches', on ? switches : { ...switches, reports_enabled: false }, admin.token);
+    await oversightListChecks({ js, until, clickOn, pick, check, send, sleep, alone, reports });
     await until(`(() => { const b = document.querySelector('[data-ui="rule-new"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 5000);
     await clickOn('[data-ui="rule-new"]');
     await until(`${ui('rule-create-dialog')}`, 5000);
@@ -4184,6 +4214,17 @@ if (group('notifications')) {
     check(s, 'a switch is named by its kind and its channel, and Space saves it at once with one request; focus stays on it', named[0] === 'switch' && named[1] === `${labelOfKind('social.comment')} / ${words['notify.channel.in_app']}` && named[2] === channel.enabled && saved && nowApi.enabled === !channel.enabled && nowApi.chosen && puts === 1 && (await js(`document.activeElement === document.querySelector('${sel}')`)), { named, saved, api: nowApi, puts });
     await key(' ');
     await until(`document.querySelector('${sel}').checked === ${channel.enabled} && document.querySelector('${sel}').getAttribute('aria-busy') === null`, 8000);
+    // The account's own switches above them: `/me` changes, the profile doesn't.
+    const news = `document.querySelector('[data-ui="setting-email_news"]')`;
+    const newsWas = await js(`(() => { document.querySelector('${sel}').__kept = true; return ${news}.checked; })()`);
+    const newsSaved = [];
+    for (const want of [!newsWas, newsWas]) {
+        await clickOn('[data-ui="setting-email_news"]');
+        newsSaved.push(await until(`${news}.checked === ${want} && ${news}.getAttribute('aria-busy') === null`, 8000));
+    }
+    await sleep(300);
+    const switchKept = await js(`document.querySelector('${sel}')?.__kept === true`);
+    check(s, "an email switch of the account's is saved with the settings under it left as they were drawn", newsSaved.every(Boolean) && switchKept, { newsSaved, switchKept });
     const push = await js(`(() => { const i = document.querySelector('[data-ui="notification-switch"][data-channel="push"]'); return i ? [i.disabled, document.getElementById(i.getAttribute('aria-describedby'))?.textContent.trim()] : null; })()`);
     check(s, 'a channel nothing can go out on is off as a whole and says why (push, with no device registered); with no push column there is nothing to say', push === null || (push[0] === true && push[1] === words['notify.settings.push_none']), push ?? 'no push column');
     await viewport(390, 844);
@@ -4195,7 +4236,7 @@ if (group('notifications')) {
     await viewport(1280, 800);
 
     // Stage 4f, with Nina still signed in: links from these rows, a poll voted in, who reacted (scripts/e2e-links.mjs).
-    await linksChecks({ api, js, until, go, key, clickOn, check, ui, sleep, words, fill, sent, requests, viewport, shot, alone, send, focused, nina, ninaId, other, editor, staff, posts, yuriPost, ninaComment });
+    await linksChecks({ api, js, until, go, key, clickOn, check, ui, sleep, words, fill, sent, requests, viewport, shot, alone, send, focused, nina, ninaId, other, editor, staff, admin, confirmed, posts, yuriPost, ninaComment });
 
     // A guest is asked to sign in, and brought back.
     await clearSession();

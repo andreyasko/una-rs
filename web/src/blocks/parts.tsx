@@ -63,8 +63,11 @@ const BASES: Record<string, string> = {
     event: 'events',
 };
 
-/** Where an item's page is, by its kind. */
-export const itemHref = (kind: string, id: string) => `/${BASES[kind] ?? 'feed-posts'}/${id}`;
+/** Where an item's page is, by its kind; none for a kind a site adds, which has no page here. */
+export const itemPath = (kind: string, id: string) => (BASES[kind] ? `/${BASES[kind]}/${id}` : undefined);
+
+/** The same for a list's own kinds, which all have one. */
+export const itemHref = (kind: string, id: string) => itemPath(kind, id)!;
 
 /** The day of a timestamp, as the server writes it. */
 export const day = (at: string) => at.slice(0, 10);
@@ -303,13 +306,15 @@ export function ItemHeading(props: { top: boolean | undefined; class?: string; c
 
 export function ActivityCard(props: { a: Activity; top?: boolean }): JSX.Element {
     const o = () => props.a.object;
-    const href = () => itemHref(o().kind, o().id);
+    const href = () => itemPath(o().kind, o().id);
     return (
         <article class="item activity" data-id={props.a.id}>
             <Byline p={o().author ?? props.a.actor} at={o().published_at ?? props.a.created_at} href={href()} />
             <Show when={o().card.title}>
                 <ItemHeading top={props.top}>
-                    <a href={href()}>{o().card.title}</a>
+                    <Show when={href()} fallback={o().card.title}>
+                        <a href={href()}>{o().card.title}</a>
+                    </Show>
                 </ItemHeading>
             </Show>
             <Show

@@ -41,6 +41,7 @@
 .comment-thread .social-bar { margin-block-start: var(--space-1); }
 .thread-toggle { margin-block-start: var(--space-1); font-weight: 600; }
 .thread-box { display: grid; gap: var(--space-2); margin-block-start: var(--space-2); }
+.thread-box[hidden] { display: none; }
 .thread-box textarea { resize: vertical; }
 .thread-box .actions { margin: 0; }
 

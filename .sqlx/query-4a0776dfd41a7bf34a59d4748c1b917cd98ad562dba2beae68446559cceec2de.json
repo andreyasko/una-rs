@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.id AS \"id: Id\", g.member_count FROM groups g JOIN profiles p ON p.id = g.id\n           WHERE g.visibility <> 'secret' AND p.status = 'active'\n             AND (NOT $4 OR p.featured_at IS NOT NULL)\n             AND ($5::text IS NULL OR p.display_name ILIKE '%' || $5 || '%' OR p.handle::text ILIKE $5 || '%')\n             AND (g.member_count, g.id) < (COALESCE($1::int, 2147483647), $2)\n           ORDER BY g.member_count DESC, g.id DESC LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "member_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "member_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int8",
+        "Int8",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "4a0776dfd41a7bf34a59d4748c1b917cd98ad562dba2beae68446559cceec2de"
+}

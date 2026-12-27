@@ -43,10 +43,13 @@ function Page(): JSX.Element {
     const asked = new Set<string>();
 
     // The list is the acting profile's: read as the page shows, and again for another profile.
+    let whose: string | null = null;
     createEffect(
         () => me()?.active_profile_id ?? null,
         (profile) => {
-            if (profile) open();
+            if (!profile || profile === whose) return;
+            whose = profile;
+            open();
         },
     );
     // What the page shows is seen: one ask for the unread rows of each page it shows.

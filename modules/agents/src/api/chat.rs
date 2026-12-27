@@ -223,6 +223,15 @@ pub(super) async fn chat(
         )
         .into());
     }
+    // It is kept once the answer has begun, too late to refuse it.
+    if message.contains('\0') {
+        return Err(Error::invalid(
+            "message",
+            "invalid_characters",
+            "Text can't have a NUL character.",
+        )
+        .into());
+    }
     acl.consume(
         state.db(),
         viewer.account_id,

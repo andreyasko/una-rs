@@ -11,6 +11,7 @@ mod modules;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use sqlx::postgres::PgListener;
 use una_testkit::{Auth, Member, TestApp};
 
 fn picture() -> Vec<u8> {
@@ -475,4 +476,72 @@ async fn an_old_invite_only_switch_is_ignored_and_not_read_back(pool: PgPool) {
     let same = Some(group["value"].clone());
     let uri = "/api/v1/admin/settings/feature_switches";
     done(&app, Method::PUT, uri, &boss, same).await;
+}
+
+/// What open clients were told by a broadcast since the last call: the
+/// data of each `config.changed`.
+async fn told(listener: &mut PgListener, pool: &PgPool) -> Vec<Value> {
+    sqlx::query("SELECT pg_notify('told', '')")
+        .execute(pool)
+        .await
+        .unwrap();
+    let mut told = Vec::new();
+    loop {
+        let heard = listener.recv().await.unwrap();
+        if heard.channel() == "told" {
+            return told;
+        }
+        let sent: Value = serde_json::from_str(heard.payload()).unwrap();
+        if sent["type"] == "config.changed" {
+            assert_eq!(sent["broadcast"], true, "{sent}");
+            told.push(sent["data"].clone());
+        }
+    }
+}
+
+/// Saved on its own, outside a revision, a switch reaches the clients that
+/// are open as one published in a revision does.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_change_saved_outside_a_revision_is_told_to_open_clients(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let studio = una_admin::StudioSettings {
+        require_two_factor: false,
+        ..Default::default()
+    };
+    let state = app.state();
+    state.settings().update(state.db(), studio).await.unwrap();
+    let boss = app.member("boss").await;
+    app.grant_studio(&boss, "owner").await;
+    app.confirm(&boss).await;
+    let mut listener = PgListener::connect_with(&pool).await.unwrap();
+    listener.listen_all(["una_realtime", "told"]).await.unwrap();
+
+    let uri = "/api/v1/admin/settings/feature_switches";
+    let off = json!({ "reactions_enabled": false });
+    done(&app, Method::PUT, uri, &boss, Some(off)).await;
+    // No revision: the phone apps skip one they already have.
+    assert_eq!(told(&mut listener, &pool).await, [json!({})]);
+
+    let module = "/api/v1/admin/modules/albums";
+    let toggle = Some(json!({ "enabled": false }));
+    done(&app, Method::PUT, module, &boss, toggle).await;
+    assert_eq!(told(&mut listener, &pool).await, [json!({})]);
+
+    // What a role may do is in `/me` too.
+    let grant = "/api/v1/admin/roles/member/permissions/social.react";
+    let without = Some(json!({ "allowed": false }));
+    done(&app, Method::PUT, grant, &boss, without).await;
+    assert_eq!(told(&mut listener, &pool).await, [json!({})]);
+    done(&app, Method::DELETE, grant, &boss, None).await;
+    assert_eq!(told(&mut listener, &pool).await, [json!({})]);
+
+    // Nothing for what is refused.
+    let wrong = json!({ "reactions_enabled": "no" });
+    let refused = app.call(Method::PUT, uri, &boss.auth, Some(wrong)).await;
+    assert!(refused.status.is_client_error(), "{}", refused.body);
+    let member = app.member("ana").await;
+    app.call(Method::PUT, uri, &member.auth, Some(json!({})))
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
+    assert_eq!(told(&mut listener, &pool).await, [] as [Value; 0]);
 }

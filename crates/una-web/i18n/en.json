@@ -1627,6 +1627,7 @@
     "web.editor.link.add": "Add link",
     "web.editor.link.invalid": "Enter a web address, such as https://example.com.",
     "web.editor.people": "People to mention",
+    "web.editor.no_files": "Files can't be added here.",
     "web.social.actions": "Actions",
     "web.social.react.choose": "Choose a reaction",
     "web.social.reactions": "{count, plural, one {# reaction} other {# reactions}}",

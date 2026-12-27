@@ -511,7 +511,7 @@ async fn my_blocks(
     let (since, last) = bounds(&request)?;
     let rows = sqlx::query!(
         r#"SELECT blocked_id AS "id: Id", created_at FROM blocks
-           WHERE blocker_id = $1 AND ($2::timestamptz IS NULL OR (created_at, blocked_id) < ($2, $3))
+           WHERE blocker_id = $1 AND (created_at, blocked_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
            ORDER BY created_at DESC, blocked_id DESC LIMIT $4"#,
         actor.get(),
         since,
@@ -579,7 +579,7 @@ async fn my_mutes(
     let (since, last) = bounds(&request)?;
     let rows = sqlx::query!(
         r#"SELECT muted_id AS "id: Id", created_at FROM mutes
-           WHERE muter_id = $1 AND ($2::timestamptz IS NULL OR (created_at, muted_id) < ($2, $3))
+           WHERE muter_id = $1 AND (created_at, muted_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
            ORDER BY created_at DESC, muted_id DESC LIMIT $4"#,
         actor.get(),
         since,
@@ -826,7 +826,7 @@ async fn followers(
     let rows = sqlx::query!(
         r#"SELECT f.follower_id AS "id: Id", f.created_at FROM follows f JOIN profiles p ON p.id = f.follower_id
            WHERE f.followee_id = $1 AND p.status = 'active'
-             AND ($2::timestamptz IS NULL OR (f.created_at, f.follower_id) < ($2, $3))
+             AND (f.created_at, f.follower_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.follower_id)
                                                     OR (b.blocker_id = f.follower_id AND b.blocked_id = $5))
            ORDER BY f.created_at DESC, f.follower_id DESC LIMIT $4"#,
@@ -872,7 +872,7 @@ async fn following_list(
     let rows = sqlx::query!(
         r#"SELECT f.followee_id AS "id: Id", f.created_at FROM follows f JOIN profiles p ON p.id = f.followee_id
            WHERE f.follower_id = $1 AND p.status = 'active'
-             AND ($2::timestamptz IS NULL OR (f.created_at, f.followee_id) < ($2, $3))
+             AND (f.created_at, f.followee_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.followee_id)
                                                     OR (b.blocker_id = f.followee_id AND b.blocked_id = $5))
            ORDER BY f.created_at DESC, f.followee_id DESC LIMIT $4"#,
@@ -921,7 +921,7 @@ async fn friends(
                UNION ALL
                SELECT a_id AS other, created_at FROM friendships WHERE b_id = $1
            ) f JOIN profiles p ON p.id = f.other
-           WHERE p.status = 'active' AND ($2::timestamptz IS NULL OR (f.created_at, f.other) < ($2, $3))
+           WHERE p.status = 'active' AND (f.created_at, f.other) < (COALESCE($2::timestamptz, 'infinity'), $3)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.other)
                                                     OR (b.blocker_id = f.other AND b.blocked_id = $5))
            ORDER BY f.created_at DESC, f.other DESC LIMIT $4"#,
@@ -956,7 +956,7 @@ async fn friend_requests(
     let rows = sqlx::query!(
         r#"SELECT r.from_id AS "id: Id", r.created_at FROM friend_requests r JOIN profiles p ON p.id = r.from_id
            WHERE r.to_id = $1 AND p.status = 'active'
-             AND ($2::timestamptz IS NULL OR (r.created_at, r.from_id) < ($2, $3))
+             AND (r.created_at, r.from_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
            ORDER BY r.created_at DESC, r.from_id DESC LIMIT $4"#,
         actor.get(),
         since,

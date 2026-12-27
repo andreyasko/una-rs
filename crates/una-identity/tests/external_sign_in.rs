@@ -15,7 +15,7 @@ use una_core::{Clock, Id};
 use una_identity::external::{ProviderSwitches, SignInSettings};
 use una_identity::{IdentitySettings, SignupAttempt, SignupCheck, SignupChecks};
 use una_kernel::AppState;
-use una_testkit::{Auth, Reply, TestApp};
+use una_testkit::{Auth, Reply, TestApp, racing};
 
 mod idp;
 use idp::*;
@@ -862,6 +862,40 @@ async fn a_provider_that_gives_too_little_finishes_on_a_form(pool: PgPool) {
         "{}",
         reply.body
     );
+}
+
+/// The form sent twice at once makes one account: what it asks is checked
+/// before the token is locked, so both may pass.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_form_sent_twice_at_once_signs_up_once(pool: PgPool) {
+    let (app, idp) = app(&racing(&pool)).await;
+    *idp.userinfo.lock().unwrap() = json!({ "sub": "person-1" });
+    let nameless = json!({ "name": null, "email": null, "email_verified": null });
+    let reply = sign_in(&app, &idp, nameless).await;
+    let token = reply.body["token"].as_str().unwrap();
+    let form = |handle: &str| {
+        let email = format!("{handle}@example.com");
+        let body =
+            json!({ "token": token, "display_name": "Dee", "handle": handle, "email": email });
+        app.post("/api/v1/auth/external/complete", &Auth::None, body)
+    };
+    let (one, other) = tokio::join!(form("dee"), form("dee2"));
+    let (done, refused) = if one.status == StatusCode::OK {
+        (one, other)
+    } else {
+        (other, one)
+    };
+    assert_eq!(done.status, StatusCode::OK, "{}", done.body);
+    assert!(
+        matches!(
+            (refused.status, refused.code()),
+            (StatusCode::UNAUTHORIZED, Some("signup_token_invalid"))
+                | (StatusCode::CONFLICT, Some("contended"))
+        ),
+        "{}",
+        refused.body
+    );
+    assert_eq!(count(&pool, "SELECT count(*) FROM accounts").await, 1);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

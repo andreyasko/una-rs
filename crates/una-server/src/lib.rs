@@ -14,7 +14,10 @@
 //! ```
 
 mod dev_cmd;
+mod dev_watch;
 mod docs_cmd;
+mod generate;
+mod generate_kind;
 mod jobs;
 mod listen;
 mod modules;
@@ -42,7 +45,7 @@ use una_db::{Db, MigrationState, MigrationStatus};
 use una_kernel::{Config, IdSource, Kernel, KernelOptions, Module, Registry, Roles, telemetry};
 
 use listen::Limits;
-pub use modules::{ModuleSet, platform_modules, standard_modules};
+pub use modules::{ModuleSet, PLATFORM_EXPORTS, platform_modules, standard_modules};
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(35);
 
@@ -213,29 +216,15 @@ enum Command<C: Commands> {
         #[arg(long)]
         json: bool,
     },
-    /// Run a local development supervisor (migrations + API + worker + optional Vite dev server).
+    /// Run a local development supervisor (migrations + API + worker + optional Vite dev server),
+    /// which builds and restarts the server when its sources or configuration change.
     /// Refuses non-local database URLs unless `--allow-remote-db` is passed.
-    Dev {
-        /// Path to the web app directory (defaults to `./web` when present).
-        #[arg(long)]
-        web_dir: Option<PathBuf>,
-        /// Port for the Vite web dev server.
-        #[arg(long, default_value_t = 5173)]
-        web_port: u16,
-        /// Do not start the Vite web dev server.
-        #[arg(long)]
-        no_web: bool,
-        /// Skip running pending migrations before starting.
-        #[arg(long)]
-        no_migrate: bool,
-        /// Allow running `una dev` against a non-local database URL.
-        #[arg(long)]
-        allow_remote_db: bool,
-    },
+    Dev(dev_cmd::DevArgs),
     /// Scaffold a new site workspace.
     #[command(subcommand)]
     New(scaffold::NewCommand),
-    /// Generate a new component (e.g. a custom module crate).
+    /// Generate a new component: a custom module crate, or a migration, a job
+    /// or an event of a module.
     #[command(subcommand)]
     Make(scaffold::MakeCommand),
     /// The agent skills and rules this version ships into a site.
@@ -394,28 +383,9 @@ pub async fn main<C: Commands>(site: Site<C>) -> anyhow::Result<()> {
             )
             .await
         }
-        Command::Dev {
-            web_dir,
-            web_port,
-            no_web,
-            no_migrate,
-            allow_remote_db,
-        } => {
-            dev_cmd::run(
-                &modules,
-                dev_cmd::DevArgs {
-                    config: cli.config,
-                    web_dir,
-                    web_port,
-                    no_web,
-                    no_migrate,
-                    allow_remote_db,
-                },
-            )
-            .await
-        }
+        Command::Dev(args) => dev_cmd::run(&modules, cli.config, args).await,
         Command::New(cmd) => scaffold::run_new(cmd),
-        Command::Make(cmd) => scaffold::run_make(cmd),
+        Command::Make(cmd) => scaffold::run_make(&modules, cmd),
         Command::Skills(cmd) => skills_cmd::run(cmd),
         Command::Docs { topic } => docs_cmd::run(topic.as_deref()),
         Command::Admin(command) => run_admin(cli.config.as_deref(), &modules, command).await,
@@ -505,15 +475,18 @@ async fn run(
     migrate: bool,
 ) -> anyhow::Result<()> {
     let config = init(path)?;
-    run_loaded(config, modules, roles, http, migrate).await
+    let shutdown = CancellationToken::new();
+    run_loaded(config, modules, roles, http, migrate, shutdown).await
 }
 
+/// Runs until a signal stops the process or the caller cancels `shutdown`.
 pub(crate) async fn run_loaded(
     config: Config,
     modules: &[Arc<dyn Module>],
     roles: Roles,
     http: bool,
     migrate: bool,
+    shutdown: CancellationToken,
 ) -> anyhow::Result<()> {
     info!(
         version = una_api::VERSION,
@@ -542,7 +515,6 @@ pub(crate) async fn run_loaded(
     // (agents' tools).
     let app = una_api::app(&mut kernel);
 
-    let shutdown = CancellationToken::new();
     cancel_on_signal(shutdown.clone());
     // A process that can't get its configured node id back stops, as it
     // would have refused to start: whatever supervises it then sees why.
@@ -1075,6 +1047,7 @@ async fn password_sign_in(state: &una_kernel::AppState, switch: Switch) -> anyho
         serde_json::json!({ "value": value }),
     )
     .await?;
+    una_admin::revisions::announce_change(&mut tx).await?;
     tx.commit().await?;
     written.committed();
     println!(
@@ -1139,10 +1112,13 @@ async fn unlink_provider(
     Ok(())
 }
 
+/// The API document of a server that runs `modules`.
+fn openapi(modules: &[Arc<dyn Module>]) -> anyhow::Result<impl serde::Serialize + use<>> {
+    Ok(una_api::openapi(Registry::build(modules)?))
+}
+
 fn write_openapi(modules: &[Arc<dyn Module>], out: &std::path::Path) -> anyhow::Result<()> {
-    let registry = Registry::build(modules)?;
-    let doc = una_api::openapi(registry);
-    let mut json = serde_json::to_string_pretty(&doc)?;
+    let mut json = serde_json::to_string_pretty(&openapi(modules)?)?;
     json.push('\n');
     std::fs::write(out, json).with_context(|| format!("writing {}", out.display()))?;
     println!("wrote {}", out.display());
@@ -1262,7 +1238,16 @@ mod tests {
             ])
             .is_ok()
         );
-        assert!(Cli::<NoCommands>::try_parse_from(["una", "make", "module", "notes"]).is_ok());
+        for made in [
+            &["module", "notes"][..],
+            &["migration", "notes", "titles", "--index", "notes (title)"],
+            &["job", "notes", "send_reminder"],
+            &["event", "notes", "item_shared"],
+            &["kind", "recipes", "recipe"],
+        ] {
+            let line = ["una", "make"].iter().chain(made);
+            assert!(Cli::<NoCommands>::try_parse_from(line).is_ok(), "{made:?}");
+        }
         assert!(Cli::<NoCommands>::try_parse_from(["una", "upgrade", "--check"]).is_ok());
         assert!(Cli::<NoCommands>::try_parse_from(["una", "upgrade", "--check", "--json"]).is_ok());
         assert!(Cli::<NoCommands>::try_parse_from(["una", "seed"]).is_err());

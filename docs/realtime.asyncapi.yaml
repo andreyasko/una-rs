@@ -486,11 +486,18 @@ components:
         $ref: '#/components/schemas/FeedNewFrame'
     configChanged:
       name: config.changed
-      title: A site configuration revision was published
+      title: The site's configuration changed
       description: |
-        Broadcast by `admin` to every open connection when a site configuration
-        revision publishes or rolls back, carrying the new revision number so
-        clients can reload branding, navigation and client configuration live.
+        Broadcast to every open connection when what the site is set up as
+        changes, so clients can reload branding, navigation and client
+        configuration live: by `admin` when a configuration revision publishes
+        or rolls back, with its number, and when settings, a module's switch or
+        what a role may do is saved outside a revision, with nothing in `data`; by
+        `types` when a type is published or an app pack installed, with its
+        key and version, and when a type is turned off or on. A client may
+        skip a `revision` it already has. A frame without one says only that
+        something changed: ask again. It isn't repeated for a socket that was
+        closed: ask again too after a `hello` that isn't the first.
       payload:
         $ref: '#/components/schemas/ConfigChangedFrame'
     messagesCreated:
@@ -797,10 +804,22 @@ components:
           const: config.changed
         data:
           type: object
-          required: [revision]
           properties:
             revision:
-              description: The monotonically increasing published configuration revision number.
+              description: The monotonically increasing number of the revision published. Absent when the change wasn't a revision.
+              type: integer
+              format: int32
+            type_key:
+              description: The type that was published, or turned off or on.
+              type: string
+            disabled:
+              description: Whether the type is now off, when that is what changed.
+              type: boolean
+            pack_key:
+              description: The app pack that was installed.
+              type: string
+            version:
+              description: The version of the type or app pack.
               type: integer
               format: int32
     FeedNewFrame:

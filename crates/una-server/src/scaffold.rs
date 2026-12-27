@@ -1,15 +1,22 @@
-//! Developer scaffolding commands: `una new site <dir>` and `una make module <name>`.
+//! Developer scaffolding commands: `una new site <dir>` and `una make module <name>`
+//! (what is added to a module that exists is in [`crate::generate`]).
 //!
 //! Generates standalone site workspaces and external module crates that follow
 //! una-rs conventions (Rust 2024, static checked SQL, non-hour-00 UTC
 //! migrations, typed config, OpenAPI annotations, and `una_testkit` guardrails).
 
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
 
 use anyhow::{Context as _, bail};
-use chrono::{Timelike as _, Utc};
 use clap::Subcommand;
+
+use una_kernel::Module;
+
+use crate::{PLATFORM_EXPORTS, generate, generate_kind};
 
 const DEFAULT_GIT_URL: &str = "https://github.com/andreyasko/una-rs.git";
 
@@ -50,6 +57,16 @@ pub(crate) enum MakeCommand {
         #[arg(long)]
         force: bool,
     },
+    /// Add a migration to a module, or to una-rs's own, with the version it
+    /// must have.
+    Migration(generate::Migration),
+    /// Add a background job to a module.
+    Job(generate::Part),
+    /// Add a domain event to a module.
+    Event(generate::Part),
+    /// Add a module with a content kind: items with an audience, comments,
+    /// reactions, moderation and a card in feeds.
+    Kind(generate_kind::Kind),
 }
 
 pub(crate) fn run_new(cmd: NewCommand) -> anyhow::Result<()> {
@@ -63,6 +80,10 @@ pub(crate) fn run_new(cmd: NewCommand) -> anyhow::Result<()> {
             force,
         } => {
             let tag = una_tag.unwrap_or_else(this_tag);
+            if let Some(module) = &with_module {
+                // Those the new site will run, whatever this one does.
+                refuse_taken(&crate::standard_modules(), module)?;
+            }
             let dep = match una_path {
                 Some(path) => PlatformDep::Path(path),
                 None => PlatformDep::Git { url: una_git, tag },
@@ -72,23 +93,42 @@ pub(crate) fn run_new(cmd: NewCommand) -> anyhow::Result<()> {
     }
 }
 
-pub(crate) fn run_make(cmd: MakeCommand) -> anyhow::Result<()> {
+fn refuse_taken(modules: &[Arc<dyn Module>], name: &str) -> anyhow::Result<()> {
+    let api = module_api_rs(name, &to_pascal_case(name));
+    generate_kind::Taken::by(modules)?.refuse_plain(name, &api)
+}
+
+pub(crate) fn run_make(modules: &[Arc<dyn Module>], cmd: MakeCommand) -> anyhow::Result<()> {
     match cmd {
         MakeCommand::Module { name, dir, force } => {
+            // One that is there is written again only where it was asked for.
+            if !(force && dir.join(&name).exists()) {
+                refuse_taken(modules, &name)?;
+            }
             let created = scaffold_module(&name, &dir, force)?;
             let pascal = to_pascal_case(&name);
             println!("Created module `{name}` at {}", created.display());
             println!("\nNext steps:");
             println!(
-                "  1. Add `{name} = {{ path = \"modules/{name}\" }}` under [workspace.dependencies] in Cargo.toml"
+                "  1. Add `{name} = {{ path = \"modules/{name}\" }}` under [workspace.dependencies] in Cargo.toml, and `futures = \"0.3\"` if it isn't there"
             );
             println!(
                 "  2. Add `{name} = {{ workspace = true }}` under [dependencies] in site/Cargo.toml"
             );
             println!("  3. Register `Arc::new({name}::{pascal}Module)` in site/src/modules.rs");
             println!("  4. Run `scripts/sqlx-prepare.sh` to prepare checked SQL queries");
+            println!(
+                "  5. In site/tests/guardrails.rs give `list{pascal}Items` a budget and items, and tell"
+            );
+            println!(
+                "     `erasure_is_declared` and `export_is_declared` what becomes of `{name}_items.profile_id`"
+            );
             Ok(())
         }
+        MakeCommand::Migration(args) => generate::migration(&args),
+        MakeCommand::Job(args) => generate::job(&args),
+        MakeCommand::Event(args) => generate::event(&args),
+        MakeCommand::Kind(args) => generate_kind::run(modules, &args),
     }
 }
 
@@ -123,11 +163,13 @@ impl PlatformDep {
 }
 
 pub(crate) fn validate_module_name(name: &str) -> anyhow::Result<()> {
+    // Rust's keywords, those it has only reserved too, and una-rs's own.
     const RESERVED: &[&str] = &[
-        "async", "await", "break", "const", "continue", "crate", "else", "enum", "extern", "false",
-        "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
-        "ref", "return", "self", "site", "static", "struct", "super", "trait", "true", "type",
-        "una", "unsafe", "use", "where", "while",
+        "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate",
+        "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl",
+        "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub",
+        "ref", "return", "self", "site", "static", "struct", "super", "trait", "true", "try",
+        "type", "typeof", "una", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
     ];
     let bytes = name.as_bytes();
     let valid = bytes.len() >= 2
@@ -146,6 +188,41 @@ pub(crate) fn validate_module_name(name: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Crates a module's name would hide: Rust's own, and those a generated
+/// module depends on.
+const CRATES: &[&str] = &[
+    "alloc",
+    "anyhow",
+    "axum",
+    "chrono",
+    "core",
+    "futures",
+    "proc_macro",
+    "serde",
+    "serde_json",
+    "sqlx",
+    "std",
+    "test",
+    "tokio",
+    "utoipa",
+    "utoipa_axum",
+];
+
+/// A name a new module's crate can have.
+pub(crate) fn validate_crate_name(name: &str) -> anyhow::Result<()> {
+    validate_module_name(name)?;
+    if PLATFORM_EXPORTS.contains(&name) {
+        bail!("`{name}` is a part of the platform's export already: choose another name");
+    }
+    if name.starts_with("una_") {
+        bail!("`{name}`: names that start with `una_` are the platform's");
+    }
+    if CRATES.contains(&name) {
+        bail!("`{name}` is a crate a module uses: choose another name");
+    }
+    Ok(())
+}
+
 pub(crate) fn to_pascal_case(snake: &str) -> String {
     snake
         .split('_')
@@ -158,19 +235,6 @@ pub(crate) fn to_pascal_case(snake: &str) -> String {
             }
         })
         .collect()
-}
-
-/// UTC migration timestamp guaranteed outside the platform's reserved hour `00`.
-pub(crate) fn migration_timestamp() -> String {
-    let now = Utc::now();
-    let hour = if now.hour() == 0 { 1 } else { now.hour() };
-    format!(
-        "{}{:02}{:02}{:02}",
-        now.format("%Y%m%d"),
-        hour,
-        now.minute(),
-        now.second()
-    )
 }
 
 fn ensure_writable_dir(dir: &Path, force: bool) -> anyhow::Result<()> {
@@ -193,7 +257,32 @@ pub(crate) fn write_file(path: &Path, content: &str) -> anyhow::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     }
-    fs::write(path, content).with_context(|| format!("writing {}", path.display()))
+    let rust = path.extension().is_some_and(|e| e == "rs");
+    let formatted = rust.then(|| rustfmt(content, path.parent()?)).flatten();
+    fs::write(path, formatted.as_deref().unwrap_or(content))
+        .with_context(|| format!("writing {}", path.display()))
+}
+
+/// `source` as `cargo fmt` leaves it: how a template's lines break and sort
+/// depends on the names put in it. By the settings that hold in `dir`, not
+/// where the command is run. `None` where there is no rustfmt.
+fn rustfmt(source: &str, dir: &Path) -> Option<String> {
+    let mut child = Command::new("rustfmt")
+        .current_dir(dir)
+        .args(["--edition", "2024"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut input = child.stdin.take()?;
+    let source = source.to_owned();
+    // On its own, so that a full pipe on either side holds up neither.
+    let writer = std::thread::spawn(move || input.write_all(source.as_bytes()));
+    let output = child.wait_with_output().ok()?;
+    writer.join().ok()?.ok()?;
+    let formatted = String::from_utf8(output.stdout).ok()?;
+    (output.status.success() && !formatted.is_empty()).then_some(formatted)
 }
 
 #[cfg(unix)]
@@ -217,7 +306,7 @@ pub(crate) fn scaffold_site(
     force: bool,
 ) -> anyhow::Result<()> {
     if let Some(m) = with_module {
-        validate_module_name(m)?;
+        validate_crate_name(m)?;
     }
     ensure_writable_dir(dir, force)?;
     write_site_root_files(dir, dep, with_module)?;
@@ -305,7 +394,7 @@ fn write_site_root_files(
     mark_executable(&prepare)?;
     write_file(
         &dir.join("README.md"),
-        "# UNA Site\n\nGenerated with `una new site`.\n\n- Run locally: `cargo run -p site -- dev`\n- Inspect routes: `cargo run -p site -- routes`\n- Add a module: `cargo run -p site -- make module <name>`\n- Run guardrails: `cargo test -p site --test guardrails`\n- Read una-rs's guides offline: `cargo run -p site -- docs`\n- After moving the una-rs tag, refresh the agent skills and rules: `cargo run -p site -- skills sync`\n",
+        "# UNA Site\n\nGenerated with `una new site`.\n\n- Run locally, built and restarted as you edit: `cargo run -p site -- dev`\n- Inspect routes: `cargo run -p site -- routes`\n- Add a module: `cargo run -p site -- make module <name>`, and to one `make migration`, `make job` or `make event`\n- Add a kind of content: `cargo run -p site -- make kind <module> <kind>`, for example `recipes recipe`\n- Run guardrails: `cargo test -p site --test guardrails`\n- Read una-rs's guides offline: `cargo run -p site -- docs`\n- After moving the una-rs tag, refresh the agent skills and rules: `cargo run -p site -- skills sync`\n",
     )
 }
 
@@ -354,12 +443,18 @@ workspace = true
             format!("    modules.push(Arc::new({m}::{pascal}Module));\n")
         })
         .unwrap_or_default();
+    let allow = match with_module {
+        Some(_) => "",
+        None => {
+            "#[allow(unused_mut, clippy::let_and_return, reason = \"until a module is pushed\")]\n"
+        }
+    };
     let modules_rs = format!(
         r#"use std::sync::Arc;
 
 use una_kernel::Module;
 
-pub fn all() -> Vec<Arc<dyn Module>> {{
+{allow}pub fn all() -> Vec<Arc<dyn Module>> {{
     let mut modules = una_server::standard_modules();
 {push_line}    modules
 }}
@@ -401,91 +496,62 @@ fn site_guardrails_rs(with_module: Option<&str>) -> String {
                 ),
             )
         }
-        None => ("Vec::new()".into(), "    let _ = app;".into()),
+        None => ("vec![]".into(), "    let _ = app;".into()),
     };
-    format!(
-        r#"#![allow(clippy::unwrap_used, clippy::expect_used)]
-
-use std::path::{{Path, PathBuf}};
-use std::sync::LazyLock;
-
-use serde_json::json;
-use sqlx::PgPool;
-use sqlx::migrate::Migrator;
-use una_testkit::guardrails::{{self, Budget, Guardrails}};
-use una_testkit::{{Auth, TestApp}};
-
-static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| una_testkit::migrator(&site::modules()));
-
-fn checks() -> Guardrails {{
-    Guardrails::added(&site::modules(), &una_server::standard_modules())
-}}
-
-fn sources() -> Vec<PathBuf> {{
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../modules");
-    if dir.exists() {{ vec![dir] }} else {{ Vec::new() }}
-}}
-
-fn budgets() -> Vec<Budget> {{
-    {budget_entries}
-}}
-
-async fn seed(app: &TestApp) {{
-{seed_body}
-}}
-
-#[test]
-fn every_list_route_has_a_budget() {{
-    checks().list_routes_have_budgets(budgets().iter().map(|b| b.operation));
-}}
-
-#[test]
-fn every_bare_array_route_is_a_known_short_list() {{
-    checks().bare_arrays_are_short_lists(&[]);
-}}
-
-#[test]
-fn problem_codes_are_listed() {{
-    checks().problem_codes_are_listed(&sources());
-}}
-
-#[sqlx::test(migrator = "MIGRATOR")]
-async fn list_routes_cost_a_fixed_number_of_queries(pool: PgPool) {{
-    let app = TestApp::with_modules(&pool, site::modules(), |_| {{}}).await;
-    seed(&app).await;
-    guardrails::budgets_hold(&app, &budgets(), true).await;
-}}
-
-#[sqlx::test(migrator = "MIGRATOR")]
-async fn documented_security_matches_what_routes_require(pool: PgPool) {{
-    let app = TestApp::with_modules(&pool, site::modules(), |_| {{}}).await;
-    checks().documented_security_holds(&app).await;
-}}
-"#
-    )
+    let person = with_module.map(|m| {
+        (
+            format!(r#"("{m}_items.profile_id", Erasure::Kept("an item stays, as what else they wrote does"))"#),
+            format!(r#"("{m}_items.profile_id", Exported::In("{m}"))"#),
+        )
+    });
+    let (erased, exported) = person.unwrap_or_default();
+    // Those a list's budget and items need, for the site's first module.
+    let allow = match with_module {
+        Some(_) => "",
+        None => "#![allow(unused_imports, reason = \"until a module has a list\")]\n",
+    };
+    include_str!("templates/site_guardrails.rs.tmpl")
+        .replace("__ALLOW__", allow)
+        .replace("__BUDGETS__", &budget_entries)
+        .replace("__SEED__", &seed_body)
+        .replace("__ERASED__", &erased)
+        .replace("__EXPORTED__", &exported)
 }
+
+/// Without it, stable Rust leaves a new migration out of the binary.
+pub(crate) const MODULE_BUILD_RS: &str =
+    "fn main() {\n    println!(\"cargo:rerun-if-changed=migrations\");\n}\n";
 
 pub(crate) fn scaffold_module(
     name: &str,
     modules_dir: &Path,
     force: bool,
 ) -> anyhow::Result<PathBuf> {
-    validate_module_name(name)?;
+    validate_crate_name(name)?;
     let root = modules_dir.join(name);
     ensure_writable_dir(&root, force)?;
     let pascal = to_pascal_case(name);
-    let ts = migration_timestamp();
     write_file(&root.join("Cargo.toml"), &module_cargo_toml(name))?;
-    write_file(
-        &root.join("build.rs"),
-        "fn main() {\n    println!(\"cargo:rerun-if-changed=migrations\");\n}\n",
-    )?;
-    write_file(
-        &root.join(format!("migrations/{ts}_{name}_items.sql")),
-        &module_migration_sql(name),
-    )?;
+    write_file(&root.join("build.rs"), MODULE_BUILD_RS)?;
+    // Written again, a module keeps the migration it has, which may have run.
+    let migrations = root.join("migrations");
+    let made = format!("_{name}_items.sql");
+    if !generate::names(&migrations)?
+        .iter()
+        .any(|file| file.ends_with(&made))
+    {
+        let version = generate::next_version(modules_dir)?;
+        write_file(
+            &migrations.join(format!("{version}{made}")),
+            &module_migration_sql(name),
+        )?;
+    }
     write_file(&root.join("src/lib.rs"), &module_lib_rs(name, &pascal))?;
     write_file(&root.join("src/api.rs"), &module_api_rs(name, &pascal))?;
+    write_file(
+        &root.join("src/export.rs"),
+        &include_str!("templates/module_export.rs.tmpl").replace("__NAME__", name),
+    )?;
     write_file(
         &root.join(format!("tests/{name}.rs")),
         &module_test_rs(name, &pascal),
@@ -513,14 +579,15 @@ una-kernel = {{ workspace = true }}
 anyhow = {{ workspace = true }}
 axum = {{ workspace = true }}
 chrono = {{ workspace = true }}
+futures = {{ workspace = true }}
 serde = {{ workspace = true }}
+serde_json = {{ workspace = true }}
 sqlx = {{ workspace = true }}
 utoipa = {{ workspace = true }}
 utoipa-axum = {{ workspace = true }}
 
 [dev-dependencies]
 una-testkit = {{ workspace = true }}
-serde_json = {{ workspace = true }}
 tokio = {{ workspace = true }}
 
 [lints]
@@ -615,6 +682,8 @@ cargo sqlx prepare --workspace "$@" -- --all-targets
 
 #[cfg(test)]
 mod tests {
+    use chrono::Utc;
+
     use super::*;
 
     #[test]
@@ -622,19 +691,14 @@ mod tests {
         assert!(validate_module_name("notes").is_ok());
         assert!(validate_module_name("job_board_2").is_ok());
         assert!(validate_module_name("a").is_err());
+        assert!(validate_module_name("futures").is_ok(), "a job's name");
+        assert!(validate_crate_name("futures").is_err());
         assert!(validate_module_name("BadName").is_err());
         assert!(validate_module_name("bad-name").is_err());
         assert!(validate_module_name("bad__name").is_err());
         assert!(validate_module_name("match").is_err());
         assert!(validate_module_name("site").is_err());
         assert_eq!(to_pascal_case("job_board"), "JobBoard");
-    }
-
-    #[test]
-    fn migration_timestamp_never_uses_reserved_platform_hour_00() {
-        let ts = migration_timestamp();
-        assert_eq!(ts.len(), 14);
-        assert_ne!(&ts[8..10], "00");
     }
 
     #[test]
@@ -678,6 +742,9 @@ mod tests {
         // Second module via `make module`.
         let second = scaffold_module("polls_extra", &dir.join("modules"), false).expect("make");
         assert!(second.join("src/api.rs").is_file());
+        scaffold_module("polls_extra", &dir.join("modules"), true).expect("again");
+        let migrations = fs::read_dir(second.join("migrations")).expect("migrations");
+        assert_eq!(migrations.count(), 1, "the table is made once");
 
         let _ = fs::remove_dir_all(&dir);
     }

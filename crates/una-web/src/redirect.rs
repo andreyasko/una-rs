@@ -249,7 +249,7 @@ pub(crate) async fn target(
             )
             .fetch_optional(state.db().ro())
             .await?
-            .map(|row| item_href(&row.kind, &row.id.to_string()))
+            .and_then(|row| item_href(&row.kind, &row.id.to_string()))
         }
         Asked::Profile(module, id) => sqlx::query!(
             r#"SELECT p.id AS "id: Id", p.kind::text AS "kind!" FROM import_ids i

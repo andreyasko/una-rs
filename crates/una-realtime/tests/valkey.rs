@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 use una_core::Id;
 use una_kernel::Roles;
 use una_realtime::{RealtimeModule, ValkeyStats};
-use una_testkit::TestApp;
+use una_testkit::{TestApp, racing};
 
 const VALKEY: &str = "127.0.0.1:56379";
 /// Longer than any wait between two tries.
@@ -364,7 +364,9 @@ async fn a_server_stops_while_valkey_doesnt_answer(pool: PgPool) {
     let pool = outbox_pool(&pool, &[]).await;
     let proxy = Proxy::closed().await;
     proxy.open().await;
-    let app = server(&pool, &proxy).await;
+    // The app's own relay and the one that stops are two servers, which
+    // don't wait for each other's connection.
+    let app = server(&racing(&pool), &proxy).await;
     relays(&app, &pool).await;
     let shutdown = CancellationToken::new();
     let mut tasks = app.kernel.spawn(Roles { worker: false }, shutdown.clone());

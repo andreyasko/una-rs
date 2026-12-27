@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_graph::events::{Befriended, Followed};
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, racing};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(pool, vec![Arc::new(una_graph::GraphModule)]).await
@@ -283,7 +283,7 @@ async fn until_waiting(pool: &PgPool, n: i64) {
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn follows_each_way_at_once_both_count(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     let (low, high) = if ana.profile_id < bob.profile_id {
         (&ana, &bob)
@@ -374,7 +374,7 @@ async fn a_follow_waits_for_a_block_in_flight(pool: PgPool) {
 /// counts it.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn two_blocks_at_once_keep_to_the_bound(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     app.state()
         .settings()
         .update(app.state().db(), una_graph::GraphSettings { max_blocks: 1 })

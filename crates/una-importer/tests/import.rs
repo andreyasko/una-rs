@@ -1321,6 +1321,24 @@ impl Scratch {
         format!("{}/{}", self.root, self.name)
     }
 
+    /// Adds a page of the site's own, with its blocks, as another of them
+    /// is but for one column.
+    async fn copy_page(&self, object: &str, column: &str, value: &str) {
+        self.alter(&format!(
+            "CREATE TEMPORARY TABLE a_page AS
+                 SELECT p.* FROM sys_objects_page p JOIN sys_pages_blocks b ON b.object = p.object
+                 WHERE p.module = 'custom' ORDER BY p.id LIMIT 1;
+             CREATE TEMPORARY TABLE its_blocks AS
+                 SELECT b.* FROM sys_pages_blocks b JOIN a_page p ON p.object = b.object;
+             UPDATE a_page SET id = 9001, uri = '{object}', object = '{object}', {column} = {value};
+             UPDATE its_blocks SET id = id + 90000, object = '{object}';
+             INSERT INTO sys_objects_page SELECT * FROM a_page;
+             INSERT INTO sys_pages_blocks SELECT * FROM its_blocks;
+             DROP TEMPORARY TABLE a_page, its_blocks"
+        ))
+        .await;
+    }
+
     /// Changes the source's schema, which changes no rows.
     async fn alter(&self, sql: &str) {
         sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_owned()))
@@ -5846,6 +5864,22 @@ const MARKS: [&str; 10] = [
 /// Bans and mutes are read whole on every run; the others once, by id.
 const READ_WHOLE: [&str; 2] = ["mute", "group_ban"];
 
+/// The kinds that once had no number for UNA: a loss of them didn't show.
+const COUNTED: [&str; 12] = [
+    "account_role",
+    "account_studio_role",
+    "field_label",
+    "field_list_value",
+    "field_value",
+    "group_member",
+    "link",
+    "page_block",
+    "poll_vote",
+    "profile_role",
+    "studio_role",
+    "poll",
+];
+
 /// Every row a run read of these kinds was brought or left out for a
 /// reason, on every kind of run.
 #[track_caller]
@@ -6550,6 +6584,11 @@ async fn bans_and_mutes_hold(pool: PgPool) {
     let (walkers, bakers) = (group(WALKERS), group(BAKERS));
     let dana = profile(DANA, DANA_ADDED);
 
+    // Dana's request is a ban here, not a membership.
+    let members = counts(&report, "group_member");
+    assert_eq!(members.skipped.get("banned"), Some(&1), "{members:?}");
+    let accounted = members.imported_total + members.skipped.values().sum::<u64>() as i64;
+    assert_eq!(accounted, members.source_total, "{members:?}");
     let bans = counts(&report, "group_ban");
     assert_eq!((bans.read, bans.imported), (12, 4), "{bans:?}");
     assert_eq!(
@@ -11786,7 +11825,7 @@ async fn a_role_taken_away_here_stays_away(pool: PgPool) {
         let report = import(&app, &source, full).await;
         assert_eq!(
             counts(&report, "account_role")
-                .notes
+                .skipped
                 .get("role_removed_in_una_rs"),
             Some(&1),
             "full: {full}: {report}"
@@ -12104,9 +12143,16 @@ async fn an_account_deleted_here_stays_deleted(pool: PgPool) {
             .await;
         assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
     }
-    // UNA changes both.
+    app.kernel.run_pending().await.unwrap();
+    // UNA changes both, and makes Brook an operator with the editors' role.
     source
         .run("UPDATE sys_accounts SET changed = changed + 1000 WHERE id IN (1, 2)")
+        .await;
+    source
+        .run("UPDATE sys_accounts SET role = role | 2 WHERE id = 2")
+        .await;
+    source
+        .run("INSERT INTO sys_std_roles_members (account_id, role) VALUES (2, 4)")
         .await;
     let state = || async {
         sqlx::query_as::<_, (String, String)>(
@@ -12127,6 +12173,19 @@ async fn an_account_deleted_here_stays_deleted(pool: PgPool) {
             "full: {full}: {report}"
         );
         assert_eq!(state().await, before, "full: {full}");
+        let held = studio_held(&pool).await;
+        assert!(
+            !held.iter().any(|(who, _)| *who == ADA || *who == BROOK),
+            "full: {full}: {held:?}"
+        );
+        // Ada's two, and Brook's.
+        assert_eq!(
+            counts(&report, "account_studio_role")
+                .skipped
+                .get("deleted_in_una_rs"),
+            Some(&3),
+            "full: {full}: {report}"
+        );
         let hidden: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT status::text FROM profiles WHERE account_id = ANY($1) AND kind <> 'group'",
         )
@@ -12563,8 +12622,9 @@ async fn a_wider_role_of_the_same_name_is_not_given(pool: PgPool) {
         ["studio.configuration", "studio.roles"]
     );
     let roles = counts(&report, "studio_role");
-    assert!(
-        notes(roles).contains(&("studio_role_not_ours_not_granted", 1)),
+    assert_eq!(
+        roles.skipped.get("studio_role_not_ours_not_granted"),
+        Some(&1),
         "{roles:?}"
     );
 
@@ -12686,6 +12746,9 @@ async fn imports_without(pool: &PgPool, test: &str, modules: &[&str]) {
         for kind in ["account", "profile", "feed_post"] {
             assert!(counts(&report, kind).imported_total > 0, "{kind}: {report}");
         }
+        // Polls are in a table of each module's: the one a site lacks
+        // doesn't hide the others'.
+        assert!(counts(&report, "poll").source_total > 0, "{report}");
         balanced(&report);
         // As `every_row_is_imported_or_explained` holds a whole site to.
         for (name, c) in report.entities.iter().filter(|(_, c)| c.source_total > 0) {
@@ -12757,4 +12820,318 @@ async fn a_table_that_vanished_deletes_nothing(pool: PgPool) {
     let refused = una_importer::run(app.state(), &options).await.unwrap_err();
     assert!(format!("{refused:#}").contains("`post`"), "{refused:#}");
     assert_eq!(shown().await, before);
+}
+
+/// A source table that can't be read stops the run. Taken for an empty one,
+/// it would delete what was brought from it, make a group's admins members,
+/// and open the categories UNA shows some people alone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_table_that_cannot_be_read_changes_nothing(pool: PgPool) {
+    let Some(fixture) = fixture() else { return };
+    let app = app(&pool).await;
+    let source = Scratch::new(&fixture, "unreadable", None).await;
+    import(&app, &source.url(), false).await;
+    let held = || async {
+        sqlx::query_as::<_, (i64, i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM polls),
+                    (SELECT count(*) FROM group_members WHERE role IN ('admin', 'moderator')),
+                    (SELECT count(*) FROM discussion_categories WHERE visible_to IS NOT NULL),
+                    (SELECT count(*) FROM poll_votes)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = held().await;
+    assert!(
+        before.0 > 0 && before.1 > 0 && before.2 > 0 && before.3 > 0,
+        "{before:?}"
+    );
+    for (table, column) in [
+        ("bx_groups_admins", "role"),
+        ("bx_forum_categories", "visible_for_levels"),
+        ("bx_forum_polls", "text"),
+        ("bx_forum_polls_answers", "title"),
+        ("bx_forum_polls_answers_votes_track", "author_id"),
+        ("bx_forum_links2content", "content_id"),
+        ("sys_seo_links", "uri"),
+    ] {
+        source
+            .alter(&format!(
+                "ALTER TABLE {table} RENAME COLUMN `{column}` TO `was_{column}`"
+            ))
+            .await;
+        for full in [false, true] {
+            let options = Options {
+                source: source.url(),
+                full,
+                files: None,
+            };
+            let refused = una_importer::run(app.state(), &options).await;
+            assert!(refused.is_err(), "{table}, full {full}");
+            assert_eq!(held().await, before, "{table}, full {full}");
+        }
+        source
+            .alter(&format!(
+                "ALTER TABLE {table} RENAME COLUMN `was_{column}` TO `{column}`"
+            ))
+            .await;
+    }
+    // Nor does one that is gone, though polls of it were brought.
+    source.alter("DROP TABLE bx_forum_polls").await;
+    let options = Options {
+        source: source.url(),
+        full: true,
+        files: None,
+    };
+    let refused = una_importer::run(app.state(), &options).await.unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("bx_forum_polls"),
+        "{refused:#}"
+    );
+    assert_eq!(held().await, before);
+}
+
+/// Invitations and requests for one, from the tables UNA had before 15,
+/// which gave a code a `multi`, and since.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn invitations_come_from_every_version(pool: PgPool) {
+    let Some(fixture) = fixture() else { return };
+    let app = app(&pool).await;
+    let source = Scratch::new(&fixture, "invitations", None).await;
+    for table in [
+        "CREATE TABLE bx_inv_invites (
+             id int(11) NOT NULL auto_increment PRIMARY KEY,
+             account_id int(11) NOT NULL,
+             profile_id int(11) NOT NULL,
+             `key` varchar(128) NOT NULL,
+             redirect varchar(255) NOT NULL DEFAULT '',
+             email varchar(128) NOT NULL,
+             date int(11) NOT NULL DEFAULT 0,
+             date_seen int(11) DEFAULT NULL,
+             date_joined int(11) DEFAULT NULL,
+             joined_account_id int(11) DEFAULT NULL,
+             request_id int(11) DEFAULT NULL)",
+        "CREATE TABLE bx_inv_requests (
+             id int(11) NOT NULL auto_increment PRIMARY KEY,
+             name varchar(255) NOT NULL,
+             email varchar(128) NOT NULL,
+             text text NOT NULL,
+             nip int(11) unsigned NOT NULL DEFAULT 0,
+             date int(11) NOT NULL DEFAULT 0,
+             status tinyint(4) DEFAULT 0)",
+    ] {
+        source.alter(table).await;
+    }
+    source
+        .run(
+            "INSERT INTO bx_inv_requests (id, name, email, text, date, status) VALUES
+                 (1, 'Gale', 'gale@una.example', 'Let me in, please.', 1750005000, 1),
+                 (2, 'Hana', 'hana@una.example', '', 1750005100, 0)",
+        )
+        .await;
+    source
+        .run(
+            "INSERT INTO bx_inv_invites (id, account_id, profile_id, `key`, email, date, request_id) VALUES
+                 (1, 1, 1, 'code-one', 'iris@una.example', 1750005000, NULL),
+                 (2, 0, 0, 'code-two', 'gale@una.example', 1750005050, 1),
+                 (3, 1, 1, '', 'nocode@una.example', 1750005060, NULL)",
+        )
+        .await;
+    let held = |report: &Report, invites: i64| {
+        let c = counts(report, "invite");
+        assert_eq!(
+            (c.source_total, c.imported_total),
+            (invites + 1, invites),
+            "{report}"
+        );
+        let c = counts(report, "invite_request");
+        assert_eq!((c.source_total, c.imported_total), (2, 2), "{report}");
+    };
+    let report = import(&app, &source.url(), false).await;
+    held(&report, 2);
+    assert_eq!(counts(&report, "invite").skipped["no_code"], 1, "{report}");
+    let approved: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT status::text, invite_id IS NOT NULL FROM invite_requests ORDER BY created_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        approved,
+        [("approved".to_owned(), true), ("pending".to_owned(), false)]
+    );
+
+    // The site moves to UNA 15 and makes a link anyone may use.
+    source
+        .alter("ALTER TABLE bx_inv_invites ADD multi tinyint(4) DEFAULT 0 AFTER `key`, DROP COLUMN redirect")
+        .await;
+    source
+        .run(
+            "INSERT INTO bx_inv_invites (id, account_id, profile_id, `key`, multi, email, date)
+             VALUES (4, 1, 1, 'code-four', 1, '', 1750005070)",
+        )
+        .await;
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        held(&report, 3);
+        assert_eq!(
+            counts(&report, "invite").notes["shared_link_now_single_use"],
+            1,
+            "{report}"
+        );
+    }
+}
+
+/// What is lost of these kinds shows: here, and left out for a reason, come
+/// to UNA's number on every run that reads everything, a second one too.
+/// UNA's number is what was read for those that aren't rows of its by
+/// themselves (roles in a mask, fields' values and labels, list values).
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_loss_of_any_kind_shows(pool: PgPool) {
+    let Some(fixture) = fixture() else { return };
+    let app = app(&pool).await;
+    let source = Scratch::new(&fixture, "losses", None).await;
+    // A vote and a link given twice, a link without its page, a question a
+    // group asked that nobody has answered, a page of no layout with a
+    // block, and a role with no name an operator holds.
+    for sql in [
+        "INSERT INTO bx_forum_polls_answers_votes_track (object_id, author_id, date)
+         SELECT object_id, author_id, date FROM bx_forum_polls_answers_votes_track LIMIT 1",
+        "INSERT INTO bx_posts_links (id, profile_id, media_id, url, title, text, added)
+         SELECT 901, profile_id, media_id, url, title, text, added FROM bx_posts_links LIMIT 1",
+        "INSERT INTO bx_posts_links2content (id, content_id, link_id)
+         SELECT 901, j.content_id, 901 FROM bx_posts_links2content j
+         JOIN bx_posts_links l ON l.id = j.link_id ORDER BY l.id LIMIT 1",
+        "INSERT INTO bx_posts_links2content (id, content_id, link_id) VALUES (902, 1, 999)",
+        "INSERT INTO bx_groups_fans (initiator, content, mutual, added) VALUES (8, 4, 0, 1750004400)",
+        "INSERT INTO sys_std_roles (id, name, title) VALUES (20, '9', 'Nine')",
+        "UPDATE sys_std_roles_members SET role = role | (1 << 19) | 4",
+    ] {
+        source.run(sql).await;
+    }
+    source
+        .copy_page("custom_nowhere", "layout_id", "9999")
+        .await;
+    // A date no calendar has, which is no value, and a column whose type
+    // isn't read.
+    source
+        .alter(
+            "SET SESSION sql_mode = '';
+             UPDATE bx_persons_data SET birthday = '0000-00-00' WHERE id = 1;
+             ALTER TABLE bx_persons_data MODIFY boat_length DECIMAL(10, 2) NOT NULL DEFAULT 0",
+        )
+        .await;
+    let held = |report: &Report, name: &str| {
+        for kind in COUNTED {
+            let c = counts(report, kind);
+            assert!(c.source_total > 0, "{kind}, {name}: {c:?}");
+            let accounted = c.imported_total + c.skipped.values().sum::<u64>() as i64;
+            assert_eq!(accounted, c.source_total, "{kind}, {name}: {c:?}");
+        }
+    };
+    let report = import(&app, &source.url(), false).await;
+    held(&report, "first");
+    for (kind, reason) in [
+        ("poll_vote", "already_voted"),
+        ("link", "same_link"),
+        ("link", "not_a_web_address"),
+        ("group_member", "invited_by_group"),
+        ("page_block", "page_not_brought"),
+        ("studio_role", "unnamed"),
+        ("account_studio_role", "role_not_brought"),
+        ("field_value", "unreadable"),
+    ] {
+        assert!(
+            counts(&report, kind).skipped.contains_key(reason),
+            "{kind}, {reason}: {report}"
+        );
+    }
+    held(&import(&app, &source.url(), true).await, "full");
+    held(&import(&app, &source.url(), true).await, "full again");
+
+    // A block an admin took off a page here is left out, not here.
+    let blocks: i64 = sqlx::query_scalar(
+        "WITH gone AS (DELETE FROM page_blocks WHERE id = (
+             SELECT b.id FROM page_blocks b JOIN import_ids i ON i.entity = 'page' AND i.id = b.page_id
+             ORDER BY b.id LIMIT 1) RETURNING 1)
+         SELECT count(*) FROM gone",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(blocks, 1);
+    let changed = import(&app, &source.url(), true).await;
+    held(&changed, "a block gone");
+    assert_eq!(
+        counts(&changed, "page_block")
+            .skipped
+            .get("changed_in_una_rs"),
+        Some(&1),
+        "{changed}"
+    );
+
+    // A vote and a link that go missing here come up short on the next run,
+    // which doesn't read them again.
+    let whole = import(&app, &source.url(), false).await;
+    for (kind, table) in [("poll_vote", "poll_votes"), ("link", "content_links")] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE ctid = (SELECT min(ctid) FROM {table})"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let short = import(&app, &source.url(), false).await;
+        assert_eq!(
+            counts(&short, kind).imported_total,
+            counts(&whole, kind).imported_total - 1,
+            "{kind}"
+        );
+    }
+}
+
+/// A member deleted here has no choices of what to be told of: what they
+/// change in UNA afterwards brings none back.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_members_choices_are_not_brought(pool: PgPool) {
+    let Some(fixture) = fixture() else { return };
+    let source = Scratch::new(&fixture, "deleted_choices", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = profile(ADA, 1_750_000_000);
+    let held = || async {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT (SELECT count(*) FROM notification_prefs WHERE profile_id = $1),
+                    (SELECT count(*) FROM import_ids WHERE entity = 'notification_pref' AND id = $1)",
+        )
+        .bind(ada)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = held().await;
+    assert!(before.0 > 0 && before.1 > 0, "{before:?}");
+    // As `POST /me/delete` and its cleanup leave an account.
+    sqlx::query("UPDATE accounts SET status = 'deleted' WHERE id = $1")
+        .bind(account_of(ADA))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM notification_prefs WHERE profile_id = $1")
+        .bind(ada)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Ada switches push about reposts on in UNA, which is off by default.
+    source
+        .run("INSERT INTO bx_notifications_settings2users (user_id, setting_id, active) VALUES (1, 45, 1)")
+        .await;
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        assert_eq!(held().await, (0, 0), "full {full}: {report}");
+        assert_eq!(
+            report.notification_settings.choices_left_out["deleted_in_una_rs"], 5,
+            "full {full}: {report}"
+        );
+    }
 }

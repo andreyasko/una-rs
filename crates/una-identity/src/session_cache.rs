@@ -56,7 +56,9 @@ impl SessionCache {
         !self.ttl.is_zero()
     }
 
-    pub(crate) fn get(&self, token_hash: &[u8]) -> Option<SessionRow> {
+    /// The session, unless it or a role it holds has ended by `now`, the
+    /// database's time.
+    pub(crate) fn get(&self, token_hash: &[u8], now: DateTime<Utc>) -> Option<SessionRow> {
         if !self.enabled() {
             return None;
         }
@@ -64,9 +66,7 @@ impl SessionCache {
         let found = inner
             .by_token
             .get(token_hash)
-            .filter(|cached| {
-                cached.fetched.elapsed() < self.ttl && Utc::now() < cached.row.valid_until
-            })
+            .filter(|cached| cached.fetched.elapsed() < self.ttl && now < cached.row.valid_until)
             .map(|cached| cached.row.clone());
         self.metrics
             .looked_up(usize::from(found.is_some()), usize::from(found.is_none()));
@@ -118,15 +118,15 @@ impl SessionCache {
         self.metrics.holds(inner.by_token.len());
     }
 
-    /// Marks a session last seen at `seen` as seen now, and answers whether
+    /// Marks a session last seen at `seen` as seen `now`, and answers whether
     /// that is for the caller to write down: not when a request that came
     /// with it is doing so. A session that isn't kept is everyone's to write.
-    pub(crate) fn touch(&self, token_hash: &[u8], seen: DateTime<Utc>) -> bool {
+    pub(crate) fn touch(&self, token_hash: &[u8], seen: DateTime<Utc>, now: DateTime<Utc>) -> bool {
         let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
         match inner.by_token.get_mut(token_hash) {
             Some(cached) if cached.row.last_seen_at > seen => false,
             Some(cached) => {
-                cached.row.last_seen_at = Utc::now();
+                cached.row.last_seen_at = now;
                 true
             }
             None => true,
@@ -213,8 +213,8 @@ mod tests {
         put(&cache, b"a2", row(1, 11));
         put(&cache, b"b1", row(2, 20));
         cache.changed(Some("1"));
-        assert!(cache.get(b"a1").is_none() && cache.get(b"a2").is_none());
-        assert!(cache.get(b"b1").is_some());
+        assert!(cache.get(b"a1", Utc::now()).is_none() && cache.get(b"a2", Utc::now()).is_none());
+        assert!(cache.get(b"b1", Utc::now()).is_some());
         cache.changed(None);
         assert_eq!(cache.len(), 0);
     }
@@ -225,7 +225,7 @@ mod tests {
         let before = cache.generation();
         cache.forget_account(Id::from_raw(1));
         cache.insert(b"a1".to_vec(), row(1, 10), before);
-        assert!(cache.get(b"a1").is_none());
+        assert!(cache.get(b"a1", Utc::now()).is_none());
     }
 
     #[test]
@@ -234,7 +234,7 @@ mod tests {
         let mut r = row(1, 10);
         r.valid_until = Utc::now() - chrono::Duration::seconds(1);
         put(&cache, b"a1", r);
-        assert!(cache.get(b"a1").is_none());
+        assert!(cache.get(b"a1", Utc::now()).is_none());
     }
 
     #[test]
@@ -246,22 +246,22 @@ mod tests {
         };
         let seen = old.last_seen_at;
         put(&cache, b"a1", old.clone());
-        assert!(cache.touch(b"a1", seen));
-        assert!(!cache.touch(b"a1", seen));
+        assert!(cache.touch(b"a1", seen, Utc::now()));
+        assert!(!cache.touch(b"a1", seen, Utc::now()));
         // Nor one whose lookup read the row before it was written.
         put(&cache, b"a1", old);
-        assert!(!cache.touch(b"a1", seen));
+        assert!(!cache.touch(b"a1", seen, Utc::now()));
         // One that couldn't be written is tried again.
         cache.untouch(b"a1", seen);
-        assert!(cache.touch(b"a1", seen));
+        assert!(cache.touch(b"a1", seen, Utc::now()));
         // A session that isn't kept can't be told apart here.
-        assert!(cache.touch(b"b1", seen) && cache.touch(b"b1", seen));
+        assert!(cache.touch(b"b1", seen, Utc::now()) && cache.touch(b"b1", seen, Utc::now()));
     }
 
     #[test]
     fn zero_seconds_turns_it_off() {
         let cache = SessionCache::new(Duration::ZERO);
         put(&cache, b"a1", row(1, 10));
-        assert!(cache.get(b"a1").is_none());
+        assert!(cache.get(b"a1", Utc::now()).is_none());
     }
 }

@@ -2109,6 +2109,11 @@ before, and by reading the commits between them.
   invitation, is deleted.
 - Fixed: deleting an account also ends its open links (a password reset, a
   confirmation) and removes its recovery codes.
+- Changed: someone suspended may send the contact form while signed in:
+  `getForm` for `contact.send` says `allowed`, and `sendContactMessage`
+  takes it, where it was `403 account_suspended`. An admin can take
+  `contact.send` from the `suspended` role; no other permission can be given
+  to it.
 
 ## 0.6.0 (16 November 2026)
 

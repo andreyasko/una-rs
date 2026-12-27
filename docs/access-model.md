@@ -146,7 +146,9 @@ account is Master; Master can't be granted and its actions can't be edited.
 - Derived, never granted: `guest`, `account`, `unconfirmed`, `pending`,
   `suspended`, `member`. Account status (suspended, unverified email)
   applies to every profile of the account; profile status (pending,
-  suspended) applies to that profile only.
+  suspended) applies to that profile only. `suspended` holds only what a
+  module declares for it, which is the contact form (`contact.send`): a
+  site can take that away and add nothing.
 - Granted, with optional expiry and a queue for paid renewals: `premium`,
   `moderator`, `administrator`, and roles a site adds. Payments (Phase 4)
   grant and renew them on a profile, which is what UNA's paid levels do and

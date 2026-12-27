@@ -368,13 +368,20 @@ impl Acl {
     /// is granted, whether or not the site has it switched off
     /// ([`Acl::allows`]).
     pub fn grant(&self, roles: &RoleSet, permission: &str) -> Option<Option<Quota>> {
-        if roles.contains(roles::SUSPENDED) || is_studio(permission) {
+        if is_studio(permission) {
             return None;
         }
         let Some(defaults) = self.defaults.get(permission) else {
             tracing::warn!(permission, "checked a permission no module declares");
             return None;
         };
+        // Someone suspended holds only what its module says they do (the
+        // contact form): a site can take that away, and never give more.
+        if roles.contains(roles::SUSPENDED)
+            && !defaults.iter().any(|(role, _)| *role == roles::SUSPENDED)
+        {
+            return None;
+        }
         let overrides = self.overrides.load();
         let mut best: Option<Option<Quota>> = None;
         for role in roles.iter() {

@@ -1297,22 +1297,28 @@ tenths of the way down.
   `friendships_b`, so a friendship costs one more index, not two.
 - For a viewer who blocks 90,000 of the 100,000, with 33,000 other blocks on
   the site, the old statement had not finished under a generic plan after
-  6 minutes 42 seconds. It takes 53 ms now, and 36 ms under a custom plan,
-  where it took 14.
+  6 minutes 42 seconds. It takes 53 ms now. Under a custom plan that viewer
+  waits longer than before: 14 → 36 ms, and 13 → 152 ms when nobody else on
+  the site blocks anyone.
 - "Neither blocks the other" as two `NOT EXISTS` in place of one with an `OR`
   was tried and left: for that viewer a page of followers went from 0.26 s to
   over 15 s under a generic plan.
 
 **Hot scores.** `RankHot` scores 5,000 posts a statement, not the whole window
 in one, which gave up at the statement's 15 seconds with about 850,000 posts
-to score. Two runs each; the one statement ran without its limit, on rows the
-batches had written.
+to score. The statements run from a function in the database, on rows scored
+before; two runs each.
 
-| Posts scored | One statement | In batches |
-|---:|---:|---:|
-| 28,572 | 0.34, 0.35 s | 0.52, 0.37 s |
-| 858,572 | 10.6, 11.0 s | 27.4, 21.2 s |
+| Posts in the window, of 858,572 | A statement | Statements | In all | Longest statement |
+|---:|---:|---:|---:|---:|
+| 28,572 | all | 1 | 0.6, 0.6 s | 0.6 s |
+| 28,572 | **5,000** | 6 | 0.7, 0.6 s | 0.2 s |
+| 28,572 | 50,000 | 1 | 0.6, 0.6 s | 0.6 s |
+| 858,572 | all | 1 | 16, 17 s | 17 s |
+| 858,572 | **5,000** | 172 | 17, 18 s | 0.2 s |
+| 858,572 | 50,000 | 18 | 17, 20 s | 1.3 s |
 
-- The whole takes longer with a window that large, since Postgres reads all of
-  `content_stats` for each batch. No statement takes more than about 0.3 s, so
-  the job finishes and holds its locks briefly.
+- A batch is found first and scored by its range of ids. Joining the found rows
+  themselves was tried: Postgres read all of `content_stats` for each batch (44
+  s in all at 5,000), and on tables it had no statistics of, as after an
+  import, it compared each post with every other: 25 to 80 s for 50,000.

@@ -6506,8 +6506,8 @@ export interface paths {
          *     and more follow as things change. `protocol` is the frames' version the
          *     client speaks, 1 when left out; that first `sync` frame says the version
          *     the connection uses in its own `protocol`, beside `data`, and in `rights`
-         *     what the account may do by now: where `getMe` said another, something
-         *     changed before the connection could tell, so ask it again. A version the
+         *     what the account may do by now; a later one says `rights` again once that
+         *     is another. Where `getMe` answered another, ask it again. A version the
          *     server no longer speaks is answered with an `error` frame,
          *     `unsupported_protocol`, and the socket closes with 4400.
          *
@@ -10017,8 +10017,8 @@ export interface components {
             /**
              * @description Names `roles`, `permissions` and `studio_roles` together: another
              *     value, others. The realtime socket's first `sync` frame says it as it
-             *     is then, in its own `rights`, so a client that got something else
-             *     here asks again.
+             *     is then, in its own `rights`, and a later one once it is another, so a
+             *     client that got something else here asks again.
              */
             rights: string;
             /**

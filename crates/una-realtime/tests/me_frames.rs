@@ -160,6 +160,11 @@ async fn the_first_frame_says_what_the_account_may_do(pool: PgPool) {
     assert_eq!(hello().await, before);
     assert_eq!(me(&bob).await, before, "the same roles are the same rights");
 
+    let mut open = connect(&url, &ana).await;
+    let greeting = json!({ "type": "hello", "protocol": 1 }).to_string();
+    open.send(Message::Text(greeting.into())).await.unwrap();
+    let first = next_of(&mut open, "sync", Duration::from_secs(10)).await;
+    assert_eq!(first.unwrap()["rights"], before);
     // A page has `before`; what a member may do changes; its socket opens.
     sqlx::query("INSERT INTO role_permissions (role, permission, allowed) VALUES ('member', 'identity.profiles.create', false)")
         .execute(app.state().db().rw())
@@ -167,6 +172,17 @@ async fn the_first_frame_says_what_the_account_may_do(pool: PgPool) {
         .unwrap();
     app.sync().await;
     let after = hello().await;
+    // A socket already open says it at its next round, and only once.
+    open.send(Message::Text(r#"{"type":"sync"}"#.into()))
+        .await
+        .unwrap();
+    let said = next_of(&mut open, "sync", Duration::from_secs(10)).await;
+    assert_eq!(said.expect("a frame for the new rights")["rights"], after);
+    open.send(Message::Text(r#"{"type":"sync"}"#.into()))
+        .await
+        .unwrap();
+    let again = next_of(&mut open, "sync", Duration::from_millis(700)).await;
+    assert!(again.is_none(), "{again:?}");
     assert_ne!(after, before);
     assert_eq!(after, me(&ana).await);
 

@@ -17,18 +17,20 @@ before, and by reading the commits between them.
 
 - New: `Me.rights`, a short name for what the account may do (its roles and
   permissions), and `rights` beside `protocol` in the first `sync` frame
-  after a `hello`. Where they differ, something changed between the two:
-  ask `getMe` again.
+  after a `hello`, and in a later one once it is another. Where it isn't
+  what `getMe` answered, ask `getMe` again.
 - Changed: someone suspended, unconfirmed or waiting for approval runs no
   group and no conversation while that lasts, whatever their role in it.
-  `updateGroup`, `deleteGroup`, `transferGroup`, `setMemberRole`, what
+  `updateGroup`, `setMemberRole`, what
   answers requests, removes, bans and invites, a group's pictures and tabs,
   and in a conversation `updateConversation` with a `title`,
   `addConversationMembers`, `removeConversationMember` of another and
   `deleteMessage` of another's are `403` with the standing's code
   (`account_suspended`, `profile_pending`, `email_unverified`).
   `listGroupMembers` shows them the active members alone. `editMessage` of
-  their own is refused as `sendMessage` is. `Group.viewer` and
+  their own is refused as `sendMessage` is, and `openGroupConversation`
+  and `openEventConversation` as `startConversation` is where there is no
+  talk yet. An owner may still give the group away or delete it. `Group.viewer` and
   `Message.viewer` say so.
 - Changed: `config.changed` is also sent when an admin saves settings
   (`updateSettings`), turns a module on or off (`setModule`), changes what a

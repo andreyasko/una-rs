@@ -13,8 +13,8 @@ use super::*;
 /// and more follow as things change. `protocol` is the frames' version the
 /// client speaks, 1 when left out; that first `sync` frame says the version
 /// the connection uses in its own `protocol`, beside `data`, and in `rights`
-/// what the account may do by now: where `getMe` said another, something
-/// changed before the connection could tell, so ask it again. A version the
+/// what the account may do by now; a later one says `rights` again once that
+/// is another. Where `getMe` answered another, ask it again. A version the
 /// server no longer speaks is answered with an `error` frame,
 /// `unsupported_protocol`, and the socket closes with 4400.
 ///
@@ -153,6 +153,8 @@ struct Stream {
     /// The version to say on the next `sync` frame: set by `hello`, taken
     /// when that frame is sent.
     announce: Option<u32>,
+    /// What the account may do as a frame last said it (`Me.rights`).
+    rights: Option<String>,
 }
 
 /// What the next round covers.
@@ -305,6 +307,12 @@ impl Conn {
             || now.email_verified != self.viewer.email_verified;
         self.viewer = now;
         if !changed {
+            // What its roles allow may have changed all the same: the next
+            // round says so.
+            let said = self.stream.as_ref().and_then(|s| s.rights.as_deref());
+            if said.is_some_and(|said| said != una_identity::rights_of(state, &self.viewer)) {
+                self.recheck();
+            }
             return None;
         }
         self.recheck();
@@ -750,9 +758,15 @@ async fn run_round(
         .values()
         .any(|l| !l.entries.is_empty() || l.gap);
     let more = response.more;
+    // Said again only once it is another.
+    let rights = due
+        .lists
+        .then(|| una_identity::rights_of(state, viewer))
+        .filter(|now| stream.rights.as_ref() != Some(now));
     // The frame that answers `hello` is sent even when nothing changed: it
     // says the version.
     if stream.announce.is_none()
+        && rights.is_none()
         && response.changes.is_empty()
         && !lists_changed
         && !badges_changed
@@ -770,7 +784,10 @@ async fn run_round(
     let mut frame = serde_json::json!({ "type": "sync", "data": response });
     if let Some(protocol) = stream.announce.take() {
         frame["protocol"] = protocol.into();
-        frame["rights"] = una_identity::rights_of(state, viewer).into();
+    }
+    if let Some(rights) = rights {
+        frame["rights"] = rights.clone().into();
+        stream.rights = Some(rights);
     }
     Ok(Answered {
         frame: Some(frame.to_string()),

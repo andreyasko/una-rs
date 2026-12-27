@@ -96,7 +96,7 @@ let memory = () => 0;
 /** The outbox's sender (sync/pump.ts), once the store is open. */
 let pump: Pump | null = null;
 const hub = new Hub();
-/** What the account may do, as the socket last said it (`Me.rights`): empty once something may have changed it. */
+/** What the account may do, as the socket last said it (`Me.rights`): a tab that joins compares its own. */
 let rights: string | undefined;
 const watched = new Set<string>();
 
@@ -269,8 +269,6 @@ function frame(text: string) {
     const data = parsed.type === 'sync' ? parsed.data : undefined;
     if (data) rights = parsed.rights ?? rights;
     else if (parsed.type === 'me') rights = parsed.data?.rights;
-    // What it changed isn't said: a tab that joins from here on asks.
-    else if (parsed.type === 'config.changed') rights = '';
     if (data) {
         if (data.badges) badges = { ...badges, ...data.badges };
         hub.changed(data.changes ?? []);

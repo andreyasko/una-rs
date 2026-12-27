@@ -183,8 +183,8 @@ pub struct Me {
     pub csrf_token: Option<String>,
     /// Names `roles`, `permissions` and `studio_roles` together: another
     /// value, others. The realtime socket's first `sync` frame says it as it
-    /// is then, in its own `rights`, so a client that got something else
-    /// here asks again.
+    /// is then, in its own `rights`, and a later one once it is another, so a
+    /// client that got something else here asks again.
     pub rights: String,
     /// Until when this session may make sensitive changes without
     /// confirming again (`confirmIdentity`); `null` when it may not.

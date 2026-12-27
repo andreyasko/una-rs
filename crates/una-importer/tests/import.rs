@@ -12943,6 +12943,21 @@ async fn invitations_come_from_every_version(pool: PgPool) {
         [("approved".to_owned(), true), ("pending".to_owned(), false)]
     );
 
+    // A run that stopped after the invitations, one of which is deleted since,
+    // goes on with the requests.
+    for sql in [
+        "DELETE FROM invites WHERE id = (SELECT invite_id FROM invite_requests WHERE invite_id IS NOT NULL)",
+        "DELETE FROM import_marks WHERE entity = 'bx_inv_requests:id'",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    import(&app, &source.url(), false).await;
+    let led: i64 = sqlx::query_scalar("SELECT count(invite_id) FROM invite_requests")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(led, 0);
+
     // The site moves to UNA 15 and makes a link anyone may use.
     source
         .alter("ALTER TABLE bx_inv_invites ADD multi tinyint(4) DEFAULT 0 AFTER `key`, DROP COLUMN redirect")

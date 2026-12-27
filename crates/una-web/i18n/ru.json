@@ -1627,6 +1627,7 @@
     "web.editor.link.add": "Добавить ссылку",
     "web.editor.link.invalid": "Введите веб-адрес, например https://example.com.",
     "web.editor.people": "Кого упомянуть",
+    "web.editor.no_files": "Сюда нельзя добавить файлы.",
     "web.social.actions": "Действия",
     "web.social.react.choose": "Выбрать реакцию",
     "web.social.reactions": "{count, plural, one {# реакция} few {# реакции} many {# реакций} other {# реакции}}",

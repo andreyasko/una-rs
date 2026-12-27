@@ -1300,7 +1300,11 @@ catch-up for every kept view (at most 60); never while it is shown. Rounds
 over held items are batched for many connections: one holding more than 64
 views of a type there has its first 64 checked, and nobody else's round
 fails for it (a `hello` or `POST /sync` over the cap is refused to that
-client alone). Neither the server's cost of a check nor the catch-up's with
+client alone). A check
+reads attachments and link previews past the copies in memory too, which
+hear of a change a moment after it: two queries more for each list of items
+on the page (a post's page takes 18 where it took 16, a profile's 21 where
+it took 17). Neither the time a check takes the server nor the catch-up's with
 sixty views was measured. `ReadsPrimary` has no test of its own (it needs a
 replica), and Studio's page preview, whose blocks are filled for a POST,
 reads the primary now too.

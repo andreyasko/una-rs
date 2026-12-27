@@ -432,7 +432,7 @@ impl Job for Tick {
         )
         .fetch_all(state.db().rw())
         .await?;
-        let now = chrono::Utc::now();
+        let now = state.clock().database_now();
         let mut tx = state.db().rw().begin().await?;
         for agent in agents {
             let Ok(schedule) = agent.schedule.parse::<cron::Schedule>() else {

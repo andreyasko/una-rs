@@ -297,7 +297,8 @@ impl WorkflowContext {
     /// Non-blocking durable sleep for `duration` from now.
     pub async fn sleep(&mut self, step_key: &str, duration: Duration) -> WorkflowResult<()> {
         let delta = chrono::Duration::from_std(duration).unwrap_or(chrono::Duration::zero());
-        self.wait_until(step_key, Utc::now() + delta).await
+        let wake_at = self.state.clock().database_now() + delta;
+        self.wait_until(step_key, wake_at).await
     }
 
     /// Suspends the workflow until `wake_at` without holding a worker thread.
@@ -309,7 +310,7 @@ impl WorkflowContext {
         if self.completed.contains_key(step_key) {
             return Ok(());
         }
-        if Utc::now() >= wake_at {
+        if self.state.clock().database_now() >= wake_at {
             let value = json!({ "woke_at": wake_at });
             self.record_completed(step_key, &value).await?;
             self.completed.insert(step_key.to_owned(), value);
@@ -360,7 +361,7 @@ impl WorkflowContext {
 
     fn deadline(&self, timeout: Duration) -> DateTime<Utc> {
         let delta = chrono::Duration::from_std(timeout).unwrap_or(chrono::Duration::zero());
-        Utc::now() + delta
+        self.state.clock().database_now() + delta
     }
 
     /// Records what a step came to. Returns the output recorded before, if
@@ -547,7 +548,10 @@ async fn prepare_turn(state: &AppState, id: Id) -> anyhow::Result<Option<Prepare
         return Ok(None);
     }
     if row.status == WorkflowStatus::Waiting {
-        let ready = row.wake_due || row.wake_at.is_some_and(|at| Utc::now() >= at);
+        let ready = row.wake_due
+            || row
+                .wake_at
+                .is_some_and(|at| state.clock().database_now() >= at);
         if !ready {
             // Still waiting on a future sleep, event, or approval: no-op (keeps redelivery idempotent).
             return Ok(None);

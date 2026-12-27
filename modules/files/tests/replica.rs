@@ -64,6 +64,18 @@ async fn upload(app: &TestApp, who: &Member, name: &str, bytes: &[u8]) -> String
     reply.body["id"].as_str().unwrap().to_owned()
 }
 
+/// The path and id of a photo, a video and a file, written before the
+/// replica is held.
+async fn one_of_each(app: &TestApp, who: &Member) -> [(&'static str, String); 3] {
+    let clip = upload(app, who, "clip.mp4", &mp4()).await;
+    let video = app.item_by(who, "/api/v1/videos").set("media_id", clip);
+    [
+        ("photos", app.photo_by(who).create().await.id),
+        ("videos", video.create().await.id),
+        ("files", app.file_by(who).create().await.id),
+    ]
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn new_items_are_answered_with_themselves_while_the_replica_is_behind(pool: PgPool) {
     let (app, replica) = app(&pool).await;
@@ -99,27 +111,7 @@ async fn new_items_are_answered_with_themselves_while_the_replica_is_behind(pool
 async fn edits_answer_with_the_items_as_edited_while_the_replica_is_behind(pool: PgPool) {
     let (app, replica) = app(&pool).await;
     let ana = app.member("ana").await;
-    let photo = upload(&app, &ana, "beach.jpg", &jpeg()).await;
-    let clip = upload(&app, &ana, "clip.mp4", &mp4()).await;
-    let document = upload(&app, &ana, "notes.pdf", &pdf()).await;
-    let photos = app
-        .post("/api/v1/photos", &ana.auth, json!({ "media_ids": [photo] }))
-        .await;
-    let video = app
-        .post("/api/v1/videos", &ana.auth, json!({ "media_id": clip }))
-        .await;
-    let files = app
-        .post(
-            "/api/v1/files",
-            &ana.auth,
-            json!({ "media_ids": [document] }),
-        )
-        .await;
-    let items = [
-        ("photos", photos.body[0]["id"].as_str().unwrap().to_owned()),
-        ("videos", video.body["id"].as_str().unwrap().to_owned()),
-        ("files", files.body[0]["id"].as_str().unwrap().to_owned()),
-    ];
+    let items = one_of_each(&app, &ana).await;
 
     replica.hold().await;
     for (path, id) in &items {
@@ -137,27 +129,7 @@ async fn edits_answer_with_the_items_as_edited_while_the_replica_is_behind(pool:
 async fn two_edits_while_the_replica_is_behind_keep_both(pool: PgPool) {
     let (app, replica) = app(&pool).await;
     let ana = app.member("ana").await;
-    let photo = upload(&app, &ana, "beach.jpg", &jpeg()).await;
-    let clip = upload(&app, &ana, "clip.mp4", &mp4()).await;
-    let document = upload(&app, &ana, "notes.pdf", &pdf()).await;
-    let photos = app
-        .post("/api/v1/photos", &ana.auth, json!({ "media_ids": [photo] }))
-        .await;
-    let video = app
-        .post("/api/v1/videos", &ana.auth, json!({ "media_id": clip }))
-        .await;
-    let files = app
-        .post(
-            "/api/v1/files",
-            &ana.auth,
-            json!({ "media_ids": [document] }),
-        )
-        .await;
-    let items = [
-        ("photos", photos.body[0]["id"].as_str().unwrap().to_owned()),
-        ("videos", video.body["id"].as_str().unwrap().to_owned()),
-        ("files", files.body[0]["id"].as_str().unwrap().to_owned()),
-    ];
+    let items = one_of_each(&app, &ana).await;
 
     replica.hold().await;
     for (path, id) in &items {
@@ -195,29 +167,9 @@ async fn a_friendship_ended_on_the_primary_stops_comments_while_the_replica_is_b
 ) {
     let (app, replica) = app(&pool).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
-    for (from, to) in [(&ana, &bob), (&bob, &ana)] {
-        let asked = app
-            .post(
-                &format!("/api/v1/profiles/{}/friend", to.profile_id),
-                &from.auth,
-                json!({}),
-            )
-            .await;
-        assert!(asked.status.is_success(), "{}", asked.body);
-    }
-    let document = upload(&app, &ana, "notes.pdf", &pdf()).await;
-    let created = app
-        .post(
-            "/api/v1/files",
-            &ana.auth,
-            json!({ "media_ids": [document], "audience": "friends" }),
-        )
-        .await;
-    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
-    let comments = format!(
-        "/api/v1/content/{}/comments",
-        created.body[0]["id"].as_str().unwrap()
-    );
+    app.befriend(&ana, &bob).await;
+    let file = app.file_by(&ana).audience("friends").create().await;
+    let comments = format!("/api/v1/content/{file}/comments");
     let comment = || app.post(&comments, &bob.auth, json!({ "body": "Nice" }));
     assert_eq!(comment().await.status, StatusCode::CREATED);
 

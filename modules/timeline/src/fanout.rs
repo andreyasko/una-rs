@@ -402,7 +402,7 @@ pub(crate) async fn rebuild(
     since: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<()> {
     let days = state.settings().get::<TimelineSettings>().inbox_days;
-    let horizon = chrono::Utc::now() - chrono::Duration::days(i64::from(days));
+    let horizon = state.clock().database_now() - chrono::Duration::days(i64::from(days));
     let since = since.max(horizon);
     let profiles = una_identity::owned_profile_ids(state.db(), account).await?;
     let contexts = state.ext::<Contexts>();

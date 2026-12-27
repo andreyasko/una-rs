@@ -11,29 +11,37 @@
 //! - `Kernel::run_pending` delivers every job and event twice, so a
 //!   handler that isn't idempotent fails its module's tests.
 //!
+//! What a test starts from is made through the routes by `app.post_by(&ana)`
+//! and the like (`builders.rs`).
+//!
 //! [`guardrails`] holds the checks over a whole list of modules: query
 //! budgets, triggers, foreign-key indexes and what the document promises,
 //! for this repository and for a site that adds its own modules.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod builders;
+mod fakes;
 pub mod guardrails;
 mod letters;
 mod recorded;
 mod replica;
 mod reply;
+mod travel;
 
+pub use builders::{Builder, Made};
+pub use fakes::{Answer, Asked, FakeHttp, fake_http};
 pub use letters::mailboxes;
 pub use recorded::Notified;
 pub use replica::Replica;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use chrono::{TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -154,6 +162,8 @@ pub struct TestApp {
     pub kernel: Kernel,
     pub clock: Arc<ManualClock>,
     next_sync: AtomicU64,
+    /// Up to when time has passed for this app: `None` before it travels.
+    travelled: Mutex<Option<DateTime<Utc>>>,
     shutdown: tokio_util::sync::CancellationToken,
     _tasks: tokio::task::JoinSet<()>,
 }
@@ -357,6 +367,7 @@ impl TestApp {
             kernel,
             clock,
             next_sync: AtomicU64::new(0),
+            travelled: Mutex::new(None),
             shutdown,
             _tasks: tasks,
         };

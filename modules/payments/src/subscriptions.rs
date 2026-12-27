@@ -410,7 +410,7 @@ async fn tell(
     if status == "ended" {
         // Stripe may end it a moment before una-rs's clock says so.
         let as_told = before.cancel_at_period_end
-            && before.current_period_end <= Utc::now() + TimeDelta::hours(1);
+            && before.current_period_end <= state.clock().database_now() + TimeDelta::hours(1);
         if !as_told {
             let unpaid = before.status == "past_due" && !remote.ended_on_request();
             let mail = Mail::Ended {

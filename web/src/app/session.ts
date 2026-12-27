@@ -29,6 +29,12 @@ export const standingOf = (m: Me | null | undefined) => m?.standing?.state ?? nu
  */
 export const can = (permission: string): boolean => me()?.permissions.includes(permission) ?? false;
 
+/**
+ * Whether `/me` says the viewer may not. What an item says of them (`viewer.can_react`) was true when it was read;
+ * `/me` is asked again as soon as the site's switches change, so an open page closes with it.
+ */
+export const denied = (permission: string): boolean => !!me() && !can(permission);
+
 function setMe(m: Me | null) {
     const was = me();
     if (was && m && standingSwap && standingOf(was) !== standingOf(m)) standingSwap(() => setMeNow(m));

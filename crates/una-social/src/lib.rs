@@ -553,7 +553,7 @@ impl Job for PruneViewMarks {
             // from its start, past every mark it keeps.
             let done = sqlx::query!(
                 "DELETE FROM view_marks WHERE ctid IN (
-                     SELECT ctid FROM view_marks WHERE day < current_date - 1
+                     SELECT ctid FROM view_marks WHERE day < now()::date - 1
                      ORDER BY day LIMIT $1)",
                 PRUNE_BATCH,
             )

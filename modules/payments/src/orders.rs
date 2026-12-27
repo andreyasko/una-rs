@@ -299,7 +299,8 @@ pub(crate) async fn checkout(
         Term::Lifetime => (None, None),
     };
     let id = state.new_id()?;
-    let expires_at = Utc::now() + TimeDelta::minutes(i64::from(payments.config.checkout_minutes));
+    let expires_at = state.clock().database_now()
+        + TimeDelta::minutes(i64::from(payments.config.checkout_minutes));
     sqlx::query!(
         "INSERT INTO payment_orders
              (id, account_id, profile_id, item_kind, item_id, title, amount, currency,

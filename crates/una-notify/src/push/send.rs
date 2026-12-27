@@ -36,7 +36,6 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use una_core::Id;
@@ -86,7 +85,8 @@ pub(crate) async fn queue(
             group_key: note.group_key.clone(),
         }),
     };
-    let run_at = Utc::now() + chrono::Duration::from_std(delay).map_err(anyhow::Error::from)?;
+    let run_at = state.clock().database_now()
+        + chrono::Duration::from_std(delay).map_err(anyhow::Error::from)?;
     let key = format!("{}:{}:{}", FanOut::KIND, note.recipient, note.group_key);
     queue_after(conn, state, &job, &key, run_at).await
 }
@@ -545,7 +545,7 @@ impl SendPush {
                     let wait = chrono::Duration::from_std(after.max(backoff))?;
                     let mut conn = db.acquire().await?;
                     Enqueue::new(&next)?
-                        .run_at(Utc::now() + wait)
+                        .run_at(state.clock().database_now() + wait)
                         .unique_key(next.key_name())
                         .send(&mut conn, state.ids())
                         .await?;

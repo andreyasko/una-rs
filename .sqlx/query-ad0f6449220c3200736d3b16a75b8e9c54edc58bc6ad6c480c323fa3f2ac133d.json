@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE declared_signals\n         SET fired_today = CASE WHEN budget_day = CURRENT_DATE THEN fired_today + 1 ELSE 1 END,\n             budget_day = CURRENT_DATE,\n             updated_at = now()\n         WHERE enabled\n           AND event_type = 'types.item_created'\n           AND (filter_type_key IS NULL OR filter_type_key = $1)\n           AND (budget_day < CURRENT_DATE OR fired_today < daily_budget)\n         RETURNING signal_key, action_kind",
+  "query": "UPDATE declared_signals\n         SET fired_today = CASE WHEN budget_day = now()::date THEN fired_today + 1 ELSE 1 END,\n             budget_day = now()::date,\n             updated_at = now()\n         WHERE enabled\n           AND event_type = 'types.item_created'\n           AND (filter_type_key IS NULL OR filter_type_key = $1)\n           AND (budget_day < now()::date OR fired_today < daily_budget)\n         RETURNING signal_key, action_kind",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       false
     ]
   },
-  "hash": "0cd5f9e987954b55155f921fa60bc19f18ca53c4b02702935b0c2b92b8afecf5"
+  "hash": "ad0f6449220c3200736d3b16a75b8e9c54edc58bc6ad6c480c323fa3f2ac133d"
 }

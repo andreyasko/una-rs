@@ -262,7 +262,7 @@ pub(crate) async fn index_links(
     )
     .execute(&mut *conn)
     .await?;
-    let stale = Utc::now() - chrono::Duration::days(REFRESH_DAYS);
+    let stale = state.clock().database_now() - chrono::Duration::days(REFRESH_DAYS);
     for row in &rows {
         let due = match row.state {
             LinkPreviewState::Pending => true,
@@ -317,13 +317,17 @@ fn to_preview(row: Row) -> LinkPreview {
 }
 
 /// Ready previews of the links in each of `content_ids`, which the caller
-/// has checked the viewer may see, in text order.
+/// has checked the viewer may see, in text order. A write reads past the
+/// in-memory copies, as it does for media.
 pub async fn links_for(
     state: &AppState,
     content_ids: &[Id],
 ) -> Result<HashMap<Id, Vec<LinkPreview>>> {
     if content_ids.is_empty() {
         return Ok(HashMap::new());
+    }
+    if state.reads_primary() {
+        return load_links(state, content_ids).await;
     }
     let links = state
         .ext::<ContentLinks>()
@@ -740,7 +744,9 @@ async fn preview(
     .fetch_optional(state.db().rw())
     .await?;
     let recent = |at: Option<DateTime<Utc>>| {
-        at.is_some_and(|at| at > Utc::now() - chrono::Duration::days(REFRESH_DAYS))
+        at.is_some_and(|at| {
+            at > state.clock().database_now() - chrono::Duration::days(REFRESH_DAYS)
+        })
     };
     let id = match existing {
         Some(row) if row.state != LinkPreviewState::Pending && recent(row.fetched_at) => row.id,

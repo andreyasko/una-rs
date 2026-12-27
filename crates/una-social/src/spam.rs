@@ -311,7 +311,7 @@ async fn flagged(
         )
         .fetch_one(&mut *conn)
         .await?;
-        let age = state.clock().now() - created;
+        let age = state.clock().database_now() - created;
         if age < chrono::Duration::days(settings.new_account_days.into()) {
             return Ok(Some(Rule::NewAccountLinks));
         }

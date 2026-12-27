@@ -156,7 +156,8 @@ async fn presented(headers: &HeaderMap, state: &AppState) -> Result<Presented> {
 
     let identity = state.ext::<Identity>();
     let token_hash = crypto::hash_token(&token);
-    let row = match identity.sessions.get(&token_hash) {
+    let now = state.clock().database_now();
+    let row = match identity.sessions.get(&token_hash, now) {
         Some(row) => Some(row),
         None => {
             let generation = identity.sessions.generation();
@@ -216,8 +217,9 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
     }
 
     let settings = state.settings().get::<IdentitySettings>();
-    if (Utc::now() - row.last_seen_at).num_seconds() > TOUCH_AFTER_SECS
-        && identity.sessions.touch(&token_hash, row.last_seen_at)
+    let now = state.clock().database_now();
+    if (now - row.last_seen_at).num_seconds() > TOUCH_AFTER_SECS
+        && identity.sessions.touch(&token_hash, row.last_seen_at, now)
         && let Err(e) = mark_seen(state, &row, &settings).await
     {
         identity.sessions.untouch(&token_hash, row.last_seen_at);
@@ -402,7 +404,9 @@ pub(crate) fn session_cookies(
     session: &NewSession,
     csrf: &str,
 ) -> Vec<HeaderValue> {
-    let max_age = (session.expires_at - Utc::now()).num_seconds().max(0);
+    let max_age = (session.expires_at - state.clock().database_now())
+        .num_seconds()
+        .max(0);
     vec![
         set_cookie(state, SESSION_COOKIE, &session.token, max_age, true),
         set_cookie(state, CSRF_COOKIE, csrf, max_age, false),

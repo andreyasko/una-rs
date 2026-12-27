@@ -100,7 +100,7 @@ pub(crate) async fn hold(
         conn,
         state,
         profile,
-        Utc::now() + Duration::seconds(i64::from(hold)),
+        state.clock().database_now() + Duration::seconds(i64::from(hold)),
     )
     .await
 }
@@ -287,7 +287,8 @@ async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
         queue_email(&mut tx, state, recipient, profile, &kept, queued).await?;
     }
     if let Some(seconds) = again_in {
-        let at = Utc::now() + Duration::milliseconds((seconds * 1_000.0).ceil() as i64);
+        let at = state.clock().database_now()
+            + Duration::milliseconds((seconds * 1_000.0).ceil() as i64);
         hold_until(&mut tx, state, profile, at).await?;
     }
     tx.commit().await?;

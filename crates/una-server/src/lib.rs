@@ -1075,6 +1075,7 @@ async fn password_sign_in(state: &una_kernel::AppState, switch: Switch) -> anyho
         serde_json::json!({ "value": value }),
     )
     .await?;
+    una_admin::revisions::announce_change(&mut tx).await?;
     tx.commit().await?;
     written.committed();
     println!(

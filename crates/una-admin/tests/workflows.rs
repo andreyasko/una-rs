@@ -209,20 +209,8 @@ async fn replay_sleep_signal_timeout_and_unique_dedup(pool: PgPool) {
     assert_eq!(sleeping.status, WorkflowStatus::Waiting);
     assert_eq!(sleeping.wait_kind.as_deref(), Some("sleep"));
 
-    // Advance the durable sleep deadline in Postgres and resume -> advances to event wait.
-    sqlx::query!(
-        "UPDATE workflows SET wake_at = now() - interval '1 second' WHERE id = $1",
-        id.get(),
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query!(
-        "UPDATE jobs SET run_at = now() - interval '1 second' WHERE kind = 'kernel.workflow_run'"
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    // Its minute goes by: on to the event wait.
+    app.travel(Duration::from_mins(1)).await;
     app.kernel.run_pending().await.unwrap();
     let waiting_event = workflow::show(state.db(), id).await.unwrap().unwrap();
     assert_eq!(waiting_event.status, WorkflowStatus::Waiting);
@@ -267,19 +255,7 @@ async fn replay_sleep_signal_timeout_and_unique_dedup(pool: PgPool) {
     let waiting = workflow::show(state.db(), timed_id).await.unwrap().unwrap();
     assert_eq!(waiting.status, WorkflowStatus::Waiting);
 
-    sqlx::query!(
-        "UPDATE workflows SET wake_at = now() - interval '1 second' WHERE id = $1",
-        timed_id.get(),
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query!(
-        "UPDATE jobs SET run_at = now() - interval '1 second' WHERE kind = 'kernel.workflow_run'"
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    app.travel(Duration::from_mins(1)).await;
     app.kernel.run_pending().await.unwrap();
     let timed_done = workflow::show(state.db(), timed_id).await.unwrap().unwrap();
     assert_eq!(timed_done.status, WorkflowStatus::Completed);

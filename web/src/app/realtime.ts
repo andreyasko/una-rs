@@ -38,6 +38,7 @@
  * (app/local.ts's pointer) and registers the service worker after the first paint; a session that ends drops both.
  */
 import { csrf, PREFIX, type Me } from './api';
+import { patiently } from './boot';
 import { catalog, languages } from './i18n';
 import { badges, setBadges, setStatus } from './live';
 import { desktop, registerServiceWorker, sessionGone, writePointer } from './local';
@@ -251,6 +252,56 @@ function changed(changes: Change[]) {
     }
 }
 
+/**
+ * Every open page hears `config.changed` at once, and each asks three things for it: they ask at a moment of their
+ * own within this time, once for all that was changed before it.
+ */
+const RECONFIGURE_MS = 2000;
+let reconfiguring = 0;
+/** Not at once: the hint can come before the server has read again what was saved. */
+const RECONFIGURE_AFTER_MS = 250;
+const reconfigureSoon = () => void (reconfiguring ||= window.setTimeout(reconfigure, RECONFIGURE_AFTER_MS + Math.random() * RECONFIGURE_MS));
+/** A `config.changed` came since the last reload, not only a stream that opened again, whose `hello` asks for what is held. */
+let hinted = false;
+/** The page's socket has said hello before. */
+let opened = false;
+
+function keepMe() {
+    const m = me();
+    if (m) current?.shared()?.keep({ doc: 'me', json: JSON.stringify({ ...m, csrf_token: undefined }) });
+}
+
+/** Reloads branding and navigation live, and what the account may do, which a feature switch changes. */
+function reconfigure() {
+    reconfiguring = 0;
+    const ask = hinted;
+    hinted = false;
+    if (me())
+        void patiently((signal) => loadMe(signal))
+            .then(() => {
+                keepMe();
+                // What the page holds may have been answered while less was allowed, whether or not `/me` was: asked
+                // again, for what they may do now.
+                if (ask) current?.now();
+            })
+            .catch(() => {});
+    void loadBranding()
+        .then(() => {
+            const b = branding();
+            if (b) current?.shared()?.keep({ doc: 'branding', json: JSON.stringify(b) });
+        })
+        .catch(() => {});
+    void reloadNavigation()
+        .then(() => {
+            const n = navigation();
+            if (n) current?.shared()?.keep({ doc: 'navigation', json: JSON.stringify(n) });
+        })
+        .catch(() => {});
+}
+
+/** Whether `frame` says something was published (a revision, a type, an app pack), not only that a setting was saved. */
+export const publishes = (frame: Frame): boolean => frame.type === 'config.changed' && Object.keys(frame.data ?? {}).length > 0;
+
 /** A frame as the socket sent it, the page's own or the worker's: badges, held entities' changes, then the listeners. */
 function deliver(text: string): Frame | null {
     let frame: Frame;
@@ -265,30 +316,21 @@ function deliver(text: string): Frame | null {
         if (frame.data.changes?.length) changed(frame.data.changes);
         // The socket opened again while the standing limits the account: a `me` frame sent meanwhile was missed.
         if (frame.protocol && standingOf(me())) void loadMe().catch(() => {});
+        // And so was a `config.changed`, whoever it is.
+        if (frame.protocol && opened) reconfigureSoon();
+        if (frame.protocol) opened = true;
     }
     // What the account may do changed (docs/web-frame.md, "Standing"): the frame's notice follows it, and so does
     // what the store keeps for a page opened offline.
     if (frame.type === 'me' && frame.data) {
         freshMe(frame.data as unknown as Me);
-        const m = me();
-        if (m) current?.shared()?.keep({ doc: 'me', json: JSON.stringify({ ...m, csrf_token: undefined }) });
+        keepMe();
     }
-    // Hot Mode: a site configuration revision published or rolled back; reload branding and navigation live, and what
-    // the account may do, which a feature switch changes.
+    // Hot Mode: a site configuration revision published or rolled back, or settings, a module or a role's grants saved
+    // outside one.
     if (frame.type === 'config.changed') {
-        if (me()) void loadMe().catch(() => {});
-        void loadBranding()
-            .then(() => {
-                const b = branding();
-                if (b) current?.shared()?.keep({ doc: 'branding', json: JSON.stringify(b) });
-            })
-            .catch(() => {});
-        void reloadNavigation()
-            .then(() => {
-                const n = navigation();
-                if (n) current?.shared()?.keep({ doc: 'navigation', json: JSON.stringify(n) });
-            })
-            .catch(() => {});
+        hinted = true;
+        reconfigureSoon();
     }
     each(listeners, frame);
     return frame;
@@ -319,6 +361,7 @@ export function startRealtime(options: Options): (signedOut?: boolean) => void {
     const { who } = options;
     const before = [...early.values()];
     early.clear();
+    opened = false;
     each(whoListeners, `${who.account}/${who.profile}`);
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${PREFIX}/realtime`;
     let stopped = false;

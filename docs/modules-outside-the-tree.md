@@ -246,6 +246,64 @@ async fn members_greet(pool: PgPool) {
 list. Cover the denied paths: a guest, a member without the permission, the
 wrong owner.
 
+What a test starts from is made through the routes, as a member, and not
+with SQL. `item_by` takes a module's own route:
+
+```rust
+let greeting = app.item_by(&ana, "/api/v1/hello/greetings").set("body", "Hi");
+let greeting = greeting.create().await;
+app.delete(&format!("/api/v1/hello/greetings/{greeting}"), &ana.auth).await;
+```
+
+`create` panics unless the route answers `201` with an `id`, saying what it
+answered instead, and gives that id and the body. `create_many(3)` makes
+three, and `attempt` gives whatever was answered, for the denied paths. The
+platform's kinds have names of their own when their modules are in the app,
+each valid as it starts: `app.post_by(&ana)`, `group_by`, `event_by`,
+`comment_by(&bob, &post)`, and `app.join(&bob, &group)`. A setter says what
+matters to the test, as
+`app.post_by(&ana).title("Tides").in_group(&group).with_cover()` does. A
+member's quotas hold, such as 10 groups a day.
+
+What waits, expires or resets is tested by letting time pass, not by
+back-dating rows:
+
+```rust
+app.travel(Duration::from_hours(2)).await;
+app.kernel.run_pending().await.unwrap();
+```
+
+`TestApp::travel` moves the app's clock and the database's `now()` together,
+so delayed jobs come due, quotas reset, and terms and sessions end; it queues
+each cron entry that came due, once. Two travels add up, and there is no way
+back. End transactions before the first one. Take a time to wait for from
+`app.clock.database_now()`, since `app.clock.now()` stands weeks away from
+the database's time until the first travel. For a module's own code to
+follow, it says `now()` in SQL, not `CURRENT_DATE`, `CURRENT_TIMESTAMP` or
+`LOCALTIMESTAMP`, and in Rust compares what the database stamped with
+`state.clock().database_now()`, not `Utc::now()`. Column defaults follow
+however they say it. A view, a `CHECK` constraint, a row policy, a trigger's
+`WHEN` and a function whose body isn't in quotes keep the real time: Postgres
+bound their `now()` when the migration made them.
+
+What a module calls out to is stood in for by a server on this machine:
+
+```rust
+let shop = una_testkit::fake_http().await;
+shop.stub(Method::GET, "/items/{id}", Answer::json(json!({ "price": 5 })));
+// ... the module, set up with `shop.base()` as the shop's address, calls it ...
+let asked = shop.assert_called(Method::GET, "/items/{id}");
+assert_eq!(asked.header("authorization"), Some("Bearer key"));
+```
+
+`stub_each` answers with several in turn and `stub_with` with what a closure
+makes of the request; `Answer::delay` and `Answer::dropped` are for what
+happens when the other side is slow or gone. A request nothing was stubbed
+for is answered `501` and fails the test when the server is dropped, so keep
+it until the calls are made. `una_kernel::outbound` refuses this machine's
+addresses here too: the module's own setting for private networks, off by
+default, is what a test turns on.
+
 ## The guardrails
 
 `una_testkit::guardrails` holds the checks this repository runs over its

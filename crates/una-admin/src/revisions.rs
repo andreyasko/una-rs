@@ -34,6 +34,15 @@ const MAX_SUMMARY_LEN: usize = 500;
 const MAX_OPERATIONS: usize = 32;
 const ADVISORY_LOCK_KEY: &str = "una.config_revisions";
 pub const CONFIG_CHANGED_EVENT: &str = "config.changed";
+
+/// Tells every open client, once `conn`'s transaction commits, that the
+/// site's configuration changed without a new revision. It names none: the
+/// phone apps skip a revision they already have. Whatever writes a settings
+/// group, a module's switch or what a role may do outside a revision calls
+/// it.
+pub async fn announce_change(conn: &mut PgConnection) -> Result<()> {
+    una_realtime::broadcast(conn, CONFIG_CHANGED_EVENT, json!({})).await
+}
 pub(crate) const CHANGE_TOPIC: &str = "admin.revisions";
 
 pub(crate) async fn current_revision(state: &AppState) -> Result<i32> {

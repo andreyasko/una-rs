@@ -152,7 +152,7 @@ impl Job for DeleteGroup {
             }
             let mut tx = state.db().rw().begin().await?;
             Enqueue::new(&next)?
-                .run_at(chrono::Utc::now() + DEPENDENTS_WAIT)
+                .run_at(state.clock().database_now() + DEPENDENTS_WAIT)
                 .unique_key(format!("{}:{}:{}", Self::KIND, self.group_id, next.waited))
                 .send(&mut tx, state.ids())
                 .await?;

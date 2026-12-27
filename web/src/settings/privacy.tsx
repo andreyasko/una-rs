@@ -23,10 +23,10 @@ import { Failed } from './parts';
 import { Wait } from '../ui/wait';
 
 export function PrivacySection(props: { me: Me }): JSX.Element {
-    // The acting profile's: switching profile shows the other's.
+    // The acting profile's: switching profile shows the other's; `/me` read again doesn't start it over.
     return (
-        <Show when={activeProfile(props.me)} keyed>
-            {(p) => <Privacy profile={p.id} />}
+        <Show when={activeProfile(props.me)?.id} keyed>
+            {(id) => <Privacy profile={id} />}
         </Show>
     );
 }

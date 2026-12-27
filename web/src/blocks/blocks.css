@@ -128,9 +128,7 @@ img.avatar.large { inline-size: var(--avatar-xl); block-size: var(--avatar-xl); 
 /* Choosing a category crossfades the rows' fills in place, as the sidebar and a section's tabs do, with no pill sliding
    to the chosen row (`data-vt-indicator="none"`, /ui/tabs's lab, "Crossfade, no slide"); the pointer's highlight does
    slide (app/glider.ts). */
-@media (prefers-reduced-motion: no-preference) {
-    :root:not([data-motion='reduce']) .categories-nav .categories-item { transition: color 200ms ease, background 200ms ease; }
-}
+:root[data-motion='full'] .categories-nav .categories-item { transition: color 200ms ease, background 200ms ease; }
 @media (max-width: 960px) {
     /* In a row they are the capsules alone, whatever frame the block has: no card, and its title only for screen readers.
        On a page with no padding of its own the row's room for a focus ring stays on the screen. */

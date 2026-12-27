@@ -10,7 +10,7 @@
 @keyframes ui-wait-in { from { opacity: 0; } }
 :root[data-motion='reduce'] .ui-wait { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-    .ui-wait { animation: none; }
+    :where(:root:not([data-motion='full'])) .ui-wait { animation: none; }
 }
 
 /* Words that say something is loading, the orb before them. */

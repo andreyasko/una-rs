@@ -723,10 +723,16 @@ The display tools live in the footer and the account menu, as UNA's and
 NEO's (since 15 December; the top bar's and the sidebar's Display button
 is gone, and Studio, which has no footer, keeps its popover). After the
 copyright line come the language (while the site serves two or more), the
-theme, its button showing the one in use, and the accessibility choices
-(Increase contrast, Reduce motion and Compact mode, as UNA's
-`getAccessibilityMenu`), each a menu that opens above its button
-(`frame/display-tools.tsx`). The account menu's foot holds the same three
+theme (Light, Dark and System, each with its icon and the chosen one marked;
+the button shows the one in use), and the accessibility switches (Increase
+contrast, Reduce motion and Compact mode, as UNA's `getAccessibilityMenu`),
+each a menu that opens above its button (`frame/display-tools.tsx`). An
+accessibility switch shows what applies now, the viewer's choice or the
+device's setting until they make one, and turning it keeps the opposite and
+leaves the menu open, so Off wins over a device that asks for more contrast or
+less motion; one nobody has turned follows the device as it changes, and a
+choice made in another tab applies at once (`app/access.ts`, `index.html`'s
+inline script). The account menu's foot holds the same three
 as submenus, as UNA's account popup repeats its footer, so a member
 reaches them on a feed, where the footer is out of the way; a guest there
 has the palette's theme commands. A member whose navigation runs

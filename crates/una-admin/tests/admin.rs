@@ -134,6 +134,62 @@ async fn settings_come_with_schemas_and_are_validated(pool: PgPool) {
     assert_eq!(audit["items"][0]["details"]["value"]["session_days"], 7);
 }
 
+/// Every open page asks again when settings change, and only then.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn settings_saved_as_they_were_tell_no_pages(pool: PgPool) {
+    let (app, boss) = app(&pool).await;
+    app.state()
+        .settings()
+        .update(
+            app.state().db(),
+            StudioSettings {
+                require_two_factor: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let mut listener = sqlx::postgres::PgListener::connect_with(&pool)
+        .await
+        .unwrap();
+    listener.listen("una_realtime").await.unwrap();
+    // The first one stored, the same again, and another.
+    for days in [30, 30, 7, 7] {
+        let saved = app
+            .put(
+                "/api/v1/admin/settings/identity",
+                &boss.auth,
+                json!({ "session_days": days }),
+            )
+            .await;
+        assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+        sqlx::query("SELECT pg_notify('una_realtime', '{\"type\": \"saved\"}')")
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let mut heard = Vec::new();
+    while heard.iter().filter(|kind| *kind == "saved").count() < 4 {
+        let sent = tokio::time::timeout(std::time::Duration::from_secs(5), listener.recv())
+            .await
+            .expect("a save wasn't followed by its mark")
+            .unwrap();
+        let sent: serde_json::Value = serde_json::from_str(sent.payload()).unwrap();
+        heard.push(sent["type"].as_str().unwrap().to_owned());
+    }
+    assert_eq!(
+        heard,
+        [
+            "config.changed",
+            "saved",
+            "saved",
+            "config.changed",
+            "saved",
+            "saved"
+        ]
+    );
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn modules_and_permissions(pool: PgPool) {
     let (app, boss) = app(&pool).await;

@@ -669,7 +669,10 @@ async fn update_settings(
         json!({ "value": written.value() }),
     )
     .await?;
-    revisions::announce_change(&mut tx).await?;
+    // Every open page asks again when told: not for a form saved as it was.
+    if written.changed() || taken.is_some() {
+        revisions::announce_change(&mut tx).await?;
+    }
     tx.commit().await?;
     written.committed();
     if taken.is_some() {

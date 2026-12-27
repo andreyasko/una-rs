@@ -15,8 +15,8 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
-- Changed: `config.changed` is also sent when an admin saves settings
-  (`updateSettings`), turns a module on or off (`setModule`), changes what a
+- Changed: `config.changed` is also sent when an admin changes settings
+  (`updateSettings`; not for a group saved as it was), turns a module on or off (`setModule`), changes what a
   role may do (`setGrant`, `resetGrant`) or stops the agents, not only when
   a revision, a type or an app pack is published. Its `data` is then empty:
   with no `revision` in it, ask for the configuration again.

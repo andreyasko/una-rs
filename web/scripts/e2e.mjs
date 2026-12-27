@@ -3906,6 +3906,8 @@ if (providers && offeredHere) {
     const expired = await settled('failed');
     await send('Fetch.disable');
     off('Fetch.requestPaused', spent);
+    // Its button's name comes with what the site offers, an answer of its own.
+    await until(`document.querySelector('${button}')`, 8000);
     const stale = await js(`[document.querySelector('[data-ui="external"] [role=alert]')?.textContent.trim(), document.querySelector('${button}')?.textContent.trim(), location.search, sessionStorage.getItem('una.external')]`);
     check(s, "an expired or spent sign-in (external_state_invalid) is said in the catalog's words, with the provider's button to start again", expired && stale[0] === words['problem.external_state_invalid'] && stale[1] === fill('web.external.again', { name: offeredHere.name }) && stale[2] === '' && stale[3] === null, stale);
 

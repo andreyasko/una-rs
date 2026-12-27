@@ -92,7 +92,8 @@ on the app's own pages: `/sign-in`, `/auth/callback/…`, `/recover-account`,
   `/settings/account`, `/settings/security` and `/confirm`
   ([web-member-settings.md](web-member-settings.md)), and `/invite`,
   `/request-invite`, `/contact` and `/unsubscribe`
-  ([web-member-forms.md](web-member-forms.md), "Forms with an outcome").
+  ([web-member-forms.md](web-member-forms.md), "Forms with an outcome"),
+  and `/about`, `/terms` and `/privacy`.
   `neo_url`: empty. So
   out of the box a member on a page the site has and the app hasn't built sees "Not here yet";
   a site that runs NEO web sets `neo_url`. A slice adds its routes to

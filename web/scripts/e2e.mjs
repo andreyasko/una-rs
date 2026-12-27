@@ -823,6 +823,16 @@ await media();
  * for paused requests are set aside meanwhile (some are never removed, and one letting a request go on would let
  * through the request this holds). It ends signed out.
  */
+let unbuiltPages;
+/** Three addresses the site has a page at and the app doesn't answer (`[web] member_routes` lacks them), made once a run. */
+async function unbuilt() {
+    if (unbuiltPages) return unbuiltPages;
+    const tag = Date.now().toString(36);
+    const uris = ['one', 'two', 'three'].map((n) => `/unbuilt-${n}-${tag}`);
+    await confirmed(admin);
+    for (const uri of uris) await api('POST', '/admin/layout/pages', { uri, layout: 'single', title: 'Unbuilt', blocks: [{ cell: 'main', kind: 'layout.text', params: { body_html: '<p>Not in the app.</p>' } }] }, admin.token);
+    return (unbuiltPages = uris);
+}
 async function memberScenarios() {
     const others = handlers.get('Fetch.requestPaused') ?? [];
     handlers.set('Fetch.requestPaused', []);
@@ -830,7 +840,7 @@ async function memberScenarios() {
     handlers.set('Fetch.requestPaused', [...others, ...(handlers.get('Fetch.requestPaused') ?? [])]);
     await clearSession();
 }
-const memberCtx = { API, api, reader: other, author: member, js, until, go, key, clickOn, check, signInAs, clearSession, viewport, hold, shot, sent, sleep, ui, words };
+const memberCtx = { API, api, reader: other, author: member, js, until, go, key, clickOn, check, signInAs, clearSession, viewport, hold, shot, sent, sleep, ui, words, unbuilt };
 /** Stage 4c's scenarios (scripts/e2e-compose.mjs). They start from no session and end with none. */
 const composeScenarios = () => composeChecks({ api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other, writer, admin, confirmed });
 /** Stage 4e's scenarios (scripts/e2e-groups.mjs). They end in the session they started in. */
@@ -854,7 +864,7 @@ const searchScenarios = (me) => searchChecks({ api, go, js, until, key, typeText
 /** Layout shift on a member's pages (scripts/e2e-layout.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const layoutScenarios = (me) => layoutChecks({ api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, sent, me, other: me === other ? member : other });
 /** View transitions on a member's pages (scripts/e2e-transitions.mjs), as whoever the browser's session is (`me`); they stay in it. */
-const transitionScenarios = (me) => transitionChecks({ API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, hold, key, typeText, nextCode, media, errors, logs, alone, me, other: me === other ? member : other, transitionChunk: chunkOf('src/app/transition.ts') });
+const transitionScenarios = (me) => transitionChecks({ API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, hold, key, typeText, nextCode, media, errors, logs, alone, me, other: me === other ? member : other, transitionChunk: chunkOf('src/app/transition.ts'), unbuilt });
 /** The hover highlight (scripts/e2e-hover.mjs), in the owner's session, whose tabs have menus of their own; they stay in it. */
 const hoverScenarios = () => hoverChecks({ js, until, go, check, send, sleep, key, clickOn, staff: true });
 /** A list's rows in every frame its block may have (scripts/e2e-frames.mjs), in the owner's session; they stay in it. */

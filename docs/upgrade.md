@@ -643,3 +643,7 @@ This is for sites with modules of their own; nothing changes in the database or 
 - `Kernel::cron_entries`: nothing takes its place. A module's test queues the job itself and runs it with `run_pending`.
 
 `una_importer::php::Value::to_map` is gone as well (the importer's Rust API was never promised), and so are four that came after 0.6.0 and were in no release: `una_acl::assign_role_in` (`grant_role_in` with `Grantee::Account`), `una_acl::keep_a_permanent_admin` (`keep_a_permanent_admin_of`), `una_acl::revoke_profile_role` (`take_role_in` with `Grantee::Profile`) and `I18n::is_builtin_key`.
+
+## From 0.6: About, Terms and Privacy for members
+
+- **A site that sets `[web] member_routes`** in its `una.toml` adds `/about`, `/terms` and `/privacy` (`una.example.toml` has the list). Left as it was, a member opening one is sent to `neo_url`, or told the page isn't here yet; guests have them either way. A site that doesn't set the list has nothing to do: signed-in members now read the three pages in the web app, also where `neo_url` is set.

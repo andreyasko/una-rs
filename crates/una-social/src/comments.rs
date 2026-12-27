@@ -605,8 +605,8 @@ async fn edit_comment(
 }
 
 /// Deletes a comment: its author, the author of the item it's on, a
-/// moderator of the group that is in, or staff. One with replies stays as a placeholder (`Comment.deleted`),
-/// so that they can still be read.
+/// moderator of the group the item is in, or staff. One with replies stays
+/// as a placeholder (`Comment.deleted`), so that they can still be read.
 #[utoipa::path(
     delete, path = "/comments/{id}", tag = "social", operation_id = "deleteComment",
     params(("id" = Id, Path)),

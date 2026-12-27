@@ -473,8 +473,7 @@ pub(crate) async fn require_handler(state: &AppState, viewer: &Viewer, change: b
 }
 
 /// Requests for invitations, newest first. One is deleted 90 days after it
-/// was decided. Staff with `invites.manage`, or
-/// Studio's extensions part.
+/// was decided. Staff with `invites.manage`, or Studio's extensions part.
 #[utoipa::path(
     get, path = "/invites/requests", tag = "invites", operation_id = "listInviteRequests",
     extensions(("x-una-permission" = json!(REQUEST_HANDLERS))),

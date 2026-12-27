@@ -2749,9 +2749,9 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Deletes a comment: its author, the author of the item it's on, or a
-         *     moderator. One with replies stays as a placeholder (`Comment.deleted`),
-         *     so that they can still be read.
+         * Deletes a comment: its author, the author of the item it's on, a
+         *     moderator of the group the item is in, or staff. One with replies stays
+         *     as a placeholder (`Comment.deleted`), so that they can still be read.
          */
         delete: operations["deleteComment"];
         options?: never;
@@ -4207,7 +4207,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The invitations the viewer sent, newest first. */
+        /**
+         * The invitations the viewer sent, newest first. One is deleted 90 days
+         *     after `expires_at`, used or not.
+         */
         get: operations["listMyInvites"];
         put?: never;
         /** Invites someone: emails them the sign-up link, or returns it to share. */
@@ -4246,8 +4249,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Requests for invitations, newest first. Staff with `invites.manage`, or
-         *     Studio's extensions part.
+         * Requests for invitations, newest first. One is deleted 90 days after it
+         *     was decided. Staff with `invites.manage`, or Studio's extensions part.
          */
         get: operations["listInviteRequests"];
         put?: never;

@@ -15831,7 +15831,7 @@
         "tags": [
           "social"
         ],
-        "summary": "Deletes a comment: its author, the author of the item it's on, or a\nmoderator. One with replies stays as a placeholder (`Comment.deleted`),\nso that they can still be read.",
+        "summary": "Deletes a comment: its author, the author of the item it's on, a\nmoderator of the group the item is in, or staff. One with replies stays\nas a placeholder (`Comment.deleted`), so that they can still be read.",
         "operationId": "deleteComment",
         "parameters": [
           {
@@ -24113,7 +24113,7 @@
         "tags": [
           "invites"
         ],
-        "summary": "The invitations the viewer sent, newest first.",
+        "summary": "The invitations the viewer sent, newest first. One is deleted 90 days\nafter `expires_at`, used or not.",
         "operationId": "listMyInvites",
         "parameters": [
           {
@@ -24347,7 +24347,7 @@
         "tags": [
           "invites"
         ],
-        "summary": "Requests for invitations, newest first. Staff with `invites.manage`, or\nStudio's extensions part.",
+        "summary": "Requests for invitations, newest first. One is deleted 90 days after it\nwas decided. Staff with `invites.manage`, or Studio's extensions part.",
         "operationId": "listInviteRequests",
         "parameters": [
           {

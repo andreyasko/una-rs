@@ -943,6 +943,31 @@ async fn a_groups_moderators_delete_the_comments_in_it(pool: PgPool) {
             .assert_problem(StatusCode::FORBIDDEN, "permission_denied");
     }
     assert_eq!(offered(&cyd).await, true);
+    // Suspended, they moderate nothing, neither the comment nor the post.
+    let stand = async |status: &'static str| {
+        sqlx::query("UPDATE accounts SET status = $2::text::account_status WHERE id = $1")
+            .bind(cyd.account_id.get())
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.sync().await;
+    };
+    stand("suspended").await;
+    assert_eq!(offered(&cyd).await, false);
+    let whole = format!("/api/v1/posts/{}", posted["id"].as_str().unwrap());
+    for uri in [&uri, &whole] {
+        let refused = app.delete(uri, &cyd.auth).await;
+        assert_eq!(
+            refused.status,
+            StatusCode::FORBIDDEN,
+            "{uri}: {}",
+            refused.body
+        );
+    }
+    let read = app.get(&whole, &cyd.auth).await;
+    assert_eq!(read.body["viewer"]["can_delete"], false, "{}", read.body);
+    stand("active").await;
     app.delete(&uri, &cyd.auth)
         .await
         .assert_status(StatusCode::NO_CONTENT);

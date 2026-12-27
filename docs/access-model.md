@@ -149,8 +149,11 @@ account is Master; Master can't be granted and its actions can't be edited.
   suspended) applies to that profile only. `suspended` holds only what a
   module declares for it, which is the contact form (`contact.send`): a
   site can take that away and add nothing. Whoever is limited this way
-  changes what they wrote only where they could write it now, and may
-  always delete it (`Acl::check_change_own`).
+  changes what they wrote only where they could write it now, whichever of
+  their profiles they act as (`Acl::check_change_own`,
+  `una_social::kind::check_author`). They may always delete it, or take a
+  poll or a link's preview out of it. A role in a group lets them moderate
+  no content there while it lasts (`Contexts::moderates`).
 - Granted, with optional expiry and a queue for paid renewals: `premium`,
   `moderator`, `administrator`, and roles a site adds. Payments (Phase 4)
   grant and renew them on a profile, which is what UNA's paid levels do and

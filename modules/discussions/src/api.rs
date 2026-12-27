@@ -138,14 +138,14 @@ pub(crate) async fn moderates(
     {
         return Ok(true);
     }
-    match (item.context_id, viewer.profile_id) {
-        (Some(context), Some(profile)) => {
+    match item.context_id {
+        Some(context) => {
             state
                 .ext::<Contexts>()
-                .moderates(state, profile, context)
+                .moderates(state, viewer, context)
                 .await
         }
-        _ => Ok(false),
+        None => Ok(false),
     }
 }
 
@@ -594,7 +594,7 @@ async fn may_resolve(
     item: &ContentMeta,
 ) -> Result<()> {
     if ctx.owns(item.author_id) {
-        Ok(())
+        kind::check_standing(state, viewer, item.author_id, permissions::CREATE).await
     } else {
         require_moderator(state, viewer, item).await
     }

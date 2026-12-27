@@ -145,6 +145,7 @@ async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Ve
             permissions::COMMENT,
         );
     let max_depth = i16::from(state.settings().get::<SocialSettings>().max_comment_depth);
+    let stands = |author: i64| crate::kind::author_stands(ctx, authors.get(&Id::from_raw(author)));
     Ok(rows
         .into_iter()
         .map(|r| Comment {
@@ -170,7 +171,7 @@ async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Ve
                 marks.viewer(
                     Id::from_raw(r.id),
                     open && r.depth < max_depth,
-                    own && editable,
+                    own && editable && stands(r.author_id),
                     !r.erased && (own || item_owner || moderator),
                 )
             },
@@ -562,6 +563,7 @@ async fn edit_comment(
     {
         return Err(Error::not_found("comment").into());
     }
+    crate::kind::check_standing(&state, &viewer, comment.author_id, permissions::COMMENT).await?;
     let mut tx = state.db().rw().begin().await?;
     // Its own row and then its shared one, as a delete takes them, both
     // before the words are written: that notes the item's page to be purged,
@@ -665,14 +667,14 @@ async fn moderates_group(
     viewer: &Viewer,
     item: &una_content::ContentMeta,
 ) -> Result<bool> {
-    match (item.context_id, viewer.profile_id) {
-        (Some(context), Some(profile)) => {
+    match item.context_id {
+        Some(context) => {
             state
                 .ext::<una_content::Contexts>()
-                .moderates(state, profile, context)
+                .moderates(state, viewer, context)
                 .await
         }
-        _ => Ok(false),
+        None => Ok(false),
     }
 }
 

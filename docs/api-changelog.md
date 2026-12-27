@@ -2112,8 +2112,8 @@ before, and by reading the commits between them.
 - Changed: someone suspended may send the contact form while signed in:
   `getForm` for `contact.send` says `allowed`, and `sendContactMessage`
   takes it, where it was `403 account_suspended`. An admin can take
-  `contact.send` from the `suspended` role; no other permission can be given
-  to it.
+  `contact.send` from the `suspended` role; a grant of any other permission
+  to it has no effect.
 - Changed: a group's owner, admins and moderators may delete the comments on
   what is in it (`deleteComment`), as they may the items, and
   `Comment.viewer.can_delete` says so to them.
@@ -2121,13 +2121,14 @@ before, and by reading the commits between them.
   change what they wrote, as they can't write anything new. `updatePost`,
   `updateDiscussion`, `updateEvent`, `updateAlbum`, `addToAlbum`,
   `updateFeedPost`, `updatePhoto`, `updateVideo`, `updateFileItem`,
-  `updateTypeItem`, `editComment` and `addPoll` are `403` with what
-  creating one answers (`account_suspended`, `profile_pending`, ...), and
-  `viewer.can_edit` is `false`. They may still delete it.
+  `updateTypeItem`, `editComment`, `addPoll`, `resolveDiscussion` and
+  `unresolveDiscussion` are `403` with what creating one answers
+  (`account_suspended`, `profile_pending`, ...), and `viewer.can_edit` is
+  `false`. They may still delete it. Nor do they delete, lock or pin what
+  others wrote in a group they moderate.
 - Changed: a text the spam check refuses (`403 spam`) costs no use of the
   quota for writing one, for posts, discussions, events, albums, feed posts
-  and comments, as for the other kinds. An account has 30 such refusals an
-  hour; past them a text that would be refused is `429 rate_limited`.
+  and comments, as for the other kinds.
 - Changed: `listMyInvites` and `listInviteRequests` no longer have an
   invitation 90 days after its `expires_at`, nor a request 90 days after it
   was decided: both are deleted then. A request that waits for an answer
@@ -2135,7 +2136,8 @@ before, and by reading the commits between them.
 - Module API (sites built outside this repository): `KindSpec` has `create`,
   the permission to write one of the kind. `una_social::kind::check_author`
   takes the place of `still_posts_in`: it also refuses an author who is
-  suspended or waits for approval. A module that counts a use of its quota
+  suspended or waits for approval. `una_content::Contexts::moderates` takes
+  the viewer, not a profile. A module that counts a use of its quota
   before the spam check should count it in the same transaction
   (`Acl::consume_in`), as the modules here do.
 

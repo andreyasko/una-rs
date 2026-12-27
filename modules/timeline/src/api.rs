@@ -411,14 +411,14 @@ async fn moderates(state: &AppState, viewer: &Viewer, context: Option<Id>) -> Re
     {
         return Ok(true);
     }
-    match (context, viewer.profile_id) {
-        (Some(context), Some(profile)) => {
+    match context {
+        Some(context) => {
             state
                 .ext::<Contexts>()
-                .moderates(state, profile, context)
+                .moderates(state, viewer, context)
                 .await
         }
-        _ => Ok(false),
+        None => Ok(false),
     }
 }
 
@@ -668,18 +668,7 @@ async fn set_mark(
             let Some(owner) = activity.owner_id else {
                 return Err(Error::forbidden("permission_denied"));
             };
-            let allowed = staff
-                || ctx.owns(owner)
-                || match viewer.profile_id {
-                    Some(profile) => {
-                        state
-                            .ext::<Contexts>()
-                            .moderates(state, profile, owner)
-                            .await?
-                    }
-                    None => false,
-                };
-            if !allowed {
+            if !ctx.owns(owner) && !moderates(state, viewer, Some(owner)).await? {
                 return Err(Error::forbidden("permission_denied"));
             }
             if on {

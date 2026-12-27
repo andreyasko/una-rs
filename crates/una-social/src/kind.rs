@@ -17,7 +17,7 @@ use sqlx::{PgConnection, Postgres, QueryBuilder};
 use una_acl::{Acl, RoleSet};
 use una_content::{Audience, ContentMeta, ContentState, Contexts, Moderation, Picks, ViewerCtx};
 use una_core::{Error, Id, Page, PageRequest, Result};
-use una_identity::{MaybeViewer, Profile, Viewer};
+use una_identity::{MaybeViewer, Profile, ProfileStatus, Viewer};
 use una_kernel::AppState;
 use una_media::Media;
 
@@ -437,18 +437,17 @@ pub async fn require_edit(
 /// Whether the item's author, who is asking, may still change it: someone
 /// suspended or waiting for approval may delete what they wrote and not
 /// change it, unless the site lets them write ([`Acl::check_change_own`]).
-/// Nor may someone who left the item's group or was banned from it: they
-/// must still be allowed to post there, as a member, and as an admin where
-/// only admins post.
+/// That is asked of the profile that wrote it too, or acting as another of
+/// one's profiles would get around it. Nor may someone who left the item's
+/// group or was banned from it: they must still be allowed to post there, as
+/// a member, and as an admin where only admins post.
 pub async fn check_author(
     state: &AppState,
     viewer: &Viewer,
     spec: &KindSpec,
     item: &ContentMeta,
 ) -> Result<()> {
-    state
-        .ext::<Acl>()
-        .check_change_own(&viewer.roles, spec.create)?;
+    check_standing(state, viewer, item.author_id, spec.create).await?;
     if let Some(context) = item.context_id {
         state
             .ext::<Contexts>()
@@ -456,6 +455,29 @@ pub async fn check_author(
             .await?;
     }
     Ok(())
+}
+
+/// Whether neither the viewer nor `author`, one of their profiles, is kept
+/// from changing what was written under `permission`.
+pub async fn check_standing(
+    state: &AppState,
+    viewer: &Viewer,
+    author: Id,
+    permission: &str,
+) -> Result<()> {
+    let acl = state.ext::<Acl>();
+    acl.check_change_own(&viewer.roles, permission)?;
+    if viewer.profile_id == Some(author) {
+        return Ok(());
+    }
+    let roles = una_identity::profile_roles(state, author).await?;
+    acl.check_change_own(&roles, permission)
+}
+
+/// Whether the standing of `author`, one of the viewer's profiles, lets
+/// them change what it wrote. The acting profile's is in the viewer's roles.
+pub fn author_stands(ctx: &ViewerCtx, author: Option<&Profile>) -> bool {
+    author.is_none_or(|p| ctx.acting == Some(p.id) || p.status == ProfileStatus::Active)
 }
 
 /// Lets the item's author delete it, a moderator of the group it is in,
@@ -470,10 +492,10 @@ pub async fn require_delete(
     if ctx.owns(item.author_id) {
         return Ok(());
     }
-    if let (Some(context), Some(profile)) = (item.context_id, viewer.profile_id)
+    if let Some(context) = item.context_id
         && state
             .ext::<Contexts>()
-            .moderates(state, profile, context)
+            .moderates(state, viewer, context)
             .await?
     {
         return Ok(());
@@ -1040,6 +1062,13 @@ impl Loaded<'_> {
         self.ctx.owns(subject.author_id)
     }
 
+    /// Whether the viewer, who wrote the item, may still change it by their
+    /// standing, as [`check_author`] asks.
+    pub fn may_change(&self, spec: &KindSpec, subject: &Subject) -> bool {
+        self.acl.may_change_own(&self.roles, spec.create)
+            && author_stands(self.ctx, self.profiles.get(&subject.author_id))
+    }
+
     /// Whether the viewer holds `permission`.
     pub fn allows(&self, permission: &str) -> bool {
         self.acl.allows(&self.roles, permission)
@@ -1067,8 +1096,7 @@ impl Loaded<'_> {
         self.marks.viewer(
             subject.id,
             comments_open,
-            owner && self.acl.may_change_own(&self.roles, spec.create)
-                || self.allows(spec.edit_any),
+            owner && self.may_change(spec, subject) || self.allows(spec.edit_any),
             owner || self.moderates(spec, subject),
         )
     }

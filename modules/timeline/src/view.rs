@@ -506,7 +506,13 @@ async fn seen_by<'a>(
 /// managed here, as `viewer` says; another kind's edit and delete are
 /// decided as its own module decides them (`require_edit`,
 /// `require_delete`), and a kind whose rules aren't known offers neither.
-fn row_actions(seen: &Seen<'_>, r: &Row, viewer: Option<&ItemViewer>, own: bool) -> Vec<RowAction> {
+fn row_actions(
+    seen: &Seen<'_>,
+    r: &Row,
+    viewer: Option<&ItemViewer>,
+    own: bool,
+    stands: bool,
+) -> Vec<RowAction> {
     let Some(viewer) = viewer else {
         return Vec::new();
     };
@@ -521,7 +527,10 @@ fn row_actions(seen: &Seen<'_>, r: &Row, viewer: Option<&ItemViewer>, own: bool)
             viewer,
             &r.kind,
             own,
-            seen.rights.get(&r.kind).copied(),
+            seen.rights.get(&r.kind).map(|may| Rights {
+                change_own: may.change_own && stands,
+                ..*may
+            }),
             moderates,
         )
     };
@@ -532,8 +541,7 @@ fn row_actions(seen: &Seen<'_>, r: &Row, viewer: Option<&ItemViewer>, own: bool)
 /// `viewer` with editing and deleting an item of another kind than a feed
 /// post decided by that kind's rules: `rights` says what the viewer may do
 /// with its items (`None` for a kind whose rules aren't known, which offers
-/// neither), and `moderates` that they moderate the
-/// group it is in.
+/// neither), and `moderates` that they moderate the group it is in.
 fn managed(
     viewer: &ItemViewer,
     kind: &str,
@@ -571,6 +579,7 @@ fn render_row(page: &Shared<'_>, seen: &Seen<'_>, r: Row) -> Activity {
     // Feed posts are edited here; other kinds in their own module.
     let feed_post = r.kind == crate::KIND;
     let own = seen.ctx.owns(r.author_id);
+    let stands = una_social::kind::author_stands(seen.ctx, page.profiles.get(&r.author_id));
     let poll = doc.and_then(|d| d.poll.as_ref()).map(|def| {
         def.to_poll(
             r.object_id,
@@ -584,14 +593,14 @@ fn render_row(page: &Shared<'_>, seen: &Seen<'_>, r: Row) -> Activity {
     let viewer = seen.marks.viewer(
         r.object_id,
         r.comments_enabled,
-        feed_post && own && seen.changes_own,
+        feed_post && own && seen.changes_own && stands,
         // Group moderators delete feed posts in their group.
         feed_post
             && (own
                 || seen.moderates_all
                 || r.context_id.is_some_and(|c| seen.moderated.contains(&c))),
     );
-    let actions = row_actions(seen, &r, viewer.as_ref(), own);
+    let actions = row_actions(seen, &r, viewer.as_ref(), own, stands);
     let mut activity = Activity {
         id: r.id,
         verb: r.verb,

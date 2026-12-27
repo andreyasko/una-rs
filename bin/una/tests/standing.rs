@@ -48,7 +48,7 @@ fn new_items(text: &str, on: &str) -> Vec<(&'static str, String, Value)> {
         (
             "discussions.create",
             "/api/v1/discussions".into(),
-            json!({ "title": "A title", "body_html": html }),
+            json!({ "title": "A title", "body_html": html, "resolvable": true }),
         ),
         (
             "events.create",
@@ -74,7 +74,7 @@ fn new_items(text: &str, on: &str) -> Vec<(&'static str, String, Value)> {
 }
 
 /// Whichever kind it is, a text the spam check refuses leaves the author's
-/// limit as it was. The refusals have their own.
+/// limit as it was.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_text_refused_as_spam_costs_no_use_of_the_quota(pool: PgPool) {
     let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
@@ -128,16 +128,12 @@ async fn a_text_refused_as_spam_costs_no_use_of_the_quota(pool: PgPool) {
         assert_eq!(past.code(), Some("quota_used_up"), "{uri}: {}", past.body);
     }
 
-    // 30 refusals an hour, whatever was written; those past it aren't logged.
+    // 30 refusals an hour are logged; those past it are answered alike.
     let bob = app.member("bob").await;
     let (_, uri, spam) = &kinds[5];
-    for _ in 0..30 {
+    for _ in 0..32 {
         let refused = app.post(uri, &bob.auth, spam.clone()).await;
         assert_eq!(refused.code(), Some("spam"));
-    }
-    for _ in 0..2 {
-        let past = app.post(uri, &bob.auth, spam.clone()).await;
-        assert_eq!(past.status, StatusCode::TOO_MANY_REQUESTS, "{}", past.body);
     }
     make(&app, uri, &bob, json!({ "body": "Fair words" })).await;
     let logged: i64 = sqlx::query_scalar("SELECT count(*) FROM spam_log WHERE account_id = $1")
@@ -181,6 +177,10 @@ async fn own_items(app: &TestApp, ana: &Member) -> Vec<Own> {
             let picture = json!({ "media_ids": [upload(app, ana).await] });
             changes.push((Method::POST, format!("{path}/items"), picture));
         }
+        if permission == "discussions.create" {
+            let resolution = format!("{path}/resolution");
+            changes.push((Method::POST, resolution, json!({ "answer_id": null })));
+        }
         if permission == "posts.create" {
             let poll = json!({ "question": "Where?", "options": ["Here", "There"] });
             changes.push((Method::POST, format!("/api/v1/content/{id}/poll"), poll));
@@ -206,6 +206,13 @@ async fn own_items(app: &TestApp, ana: &Member) -> Vec<Own> {
     all
 }
 
+/// Another profile of the account's, which acts as the first still.
+async fn another_profile(app: &TestApp, who: &Member) -> String {
+    let body =
+        json!({ "kind": "organization", "display_name": "The other", "handle": "the_other" });
+    id(&make(app, "/api/v1/profiles", who, body).await)
+}
+
 /// Whether the answer offers its author the change.
 fn offered(read: &Value) -> &Value {
     let item = read["items"].get(0).unwrap_or(read);
@@ -223,6 +230,24 @@ async fn a_limited_author_changes_nothing_they_wrote(pool: PgPool) {
     let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
     let ana = app.member("ana").await;
     let own = own_items(&app, &ana).await;
+    let other = another_profile(&app, &ana).await;
+    let act_as = async |profile: String| {
+        let uri = "/api/v1/me/active-profile";
+        let body = json!({ "profile_id": profile });
+        let reply = app.call(Method::PUT, uri, &ana.auth, Some(body)).await;
+        assert!(reply.status.is_success(), "{}", reply.body);
+    };
+    let confirmed = async |yes: bool| {
+        sqlx::query(
+            "UPDATE accounts SET email_verified_at = CASE WHEN $2 THEN now() END WHERE id = $1",
+        )
+        .bind(ana.account_id.get())
+        .bind(yes)
+        .execute(&pool)
+        .await
+        .unwrap();
+        app.sync().await;
+    };
     let stand = async |account: &'static str, profile: &'static str| {
         sqlx::query("UPDATE accounts SET status = $2::text::account_status WHERE id = $1")
             .bind(ana.account_id.get())
@@ -238,24 +263,36 @@ async fn a_limited_author_changes_nothing_they_wrote(pool: PgPool) {
             .unwrap();
         app.sync().await;
     };
-    for (account, profile, code) in [
-        ("suspended", "active", "account_suspended"),
-        ("active", "suspended", "account_suspended"),
-        ("active", "pending", "profile_pending"),
+    for (account, profile, as_other, code) in [
+        ("suspended", "active", false, "account_suspended"),
+        ("active", "suspended", false, "account_suspended"),
+        ("active", "pending", false, "profile_pending"),
+        // Acting as another profile in good standing doesn't get around it.
+        ("active", "suspended", true, "account_suspended"),
+        ("active", "active", false, "email_unverified"),
     ] {
         stand(account, profile).await;
+        confirmed(code != "email_unverified").await;
+        if as_other {
+            act_as(other.clone()).await;
+        }
         for item in &own {
             for (method, uri, change) in &item.changes {
                 let reply = app
                     .call(method.clone(), uri, &ana.auth, Some(change.clone()))
                     .await;
+                // An album takes pictures from the profile that made it alone.
+                let albums = as_other && uri.ends_with("/items");
+                let code = if albums { "not_album_author" } else { code };
                 assert_eq!(reply.code(), Some(code), "{method} {uri}: {}", reply.body);
             }
             let read = app.get(&item.read, &ana.auth).await;
             assert_eq!(read.status, StatusCode::OK, "{}: {}", item.read, read.body);
             assert_eq!(offered(&read.body), false, "{}: {}", item.read, read.body);
         }
+        act_as(ana.profile_id.to_string()).await;
     }
+    confirmed(true).await;
     stand("active", "active").await;
     for item in &own {
         let read = app.get(&item.read, &ana.auth).await;

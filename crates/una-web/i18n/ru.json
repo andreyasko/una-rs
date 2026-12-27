@@ -888,6 +888,7 @@
     "web.studio.jobs.forget_dead_kind_sure": "Это безвозвратно удалит все невыполненные задачи вида «{kind}». Действие нельзя отменить.",
     "web.studio.jobs.forget_dead_title": "Удалить невыполненные задачи?",
     "web.studio.jobs.forget_done": "Задача удалена.",
+    "web.studio.jobs.forget_failed_workflow": "Процесс, завершившийся ошибкой, нельзя повторить, если его задача удалена.",
     "web.studio.jobs.forget_one_sure": "Это безвозвратно удалит задачу {id} ({kind}). Действие нельзя отменить.",
     "web.studio.jobs.forget_one_title": "Удалить эту задачу?",
     "web.studio.jobs.forget_one_workflow": "Процесс, который продолжила бы эта задача, тоже будет отменён.",

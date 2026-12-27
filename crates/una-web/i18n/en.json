@@ -888,6 +888,7 @@
     "web.studio.jobs.forget_dead_kind_sure": "This permanently deletes every dead {kind} job and can't be undone.",
     "web.studio.jobs.forget_dead_title": "Forget dead jobs?",
     "web.studio.jobs.forget_done": "Job removed.",
+    "web.studio.jobs.forget_failed_workflow": "A failed workflow can't be retried once its job is gone.",
     "web.studio.jobs.forget_one_sure": "This permanently deletes job {id} ({kind}) and can't be undone.",
     "web.studio.jobs.forget_one_title": "Forget this job?",
     "web.studio.jobs.forget_one_workflow": "The workflow this job would go on with is cancelled too.",

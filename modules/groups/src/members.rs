@@ -583,7 +583,8 @@ async fn list_members(
     let status = query.status.unwrap_or(Status::Active);
     let insider = membership.and_then(Membership::active_role);
     let runs = rights(&state, viewer.0.as_ref()).runs;
-    let moderator = looker.staff || (runs && insider.is_some_and(|r| r.at_least(Role::Moderator)));
+    let moderates = runs && insider.is_some_and(|r| r.at_least(Role::Moderator));
+    let moderator = looker.staff || moderates;
     if status != Status::Active && !moderator {
         return Err(Error::forbidden("permission_denied").into());
     }
@@ -591,7 +592,7 @@ async fn list_members(
     // to join, was invited or banned where they don't moderate: the
     // permission is the reason, and the read is recorded first.
     if looker.staff
-        && !insider.is_some_and(|r| r.at_least(Role::Moderator))
+        && !moderates
         && (status != Status::Active
             || (group.visibility == Visibility::Secret && insider.is_none()))
         && let Some(staff) = &viewer.0

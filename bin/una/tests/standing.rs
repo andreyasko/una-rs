@@ -631,11 +631,17 @@ async fn grants_to_a_limited_role_hold_in_a_group(pool: PgPool) {
     let out = format!("{one}/members/{}", dee.profile_id);
     let removed = app.call(Method::DELETE, &out, &bob.auth, None).await;
     assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
-    let staff: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM admin_audit WHERE action IN ('group.edit', 'group.remove')",
+    let banned = format!("{one}/members?status=banned");
+    app.get(&banned, &bob.auth).await.assert_ok();
+    let staff: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM admin_audit WHERE action LIKE 'group.%' ORDER BY action",
     )
-    .fetch_one(&pool)
+    .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(staff, 2, "their own role is out of use: they act as staff");
+    let acted = ["group.edit", "group.members_read", "group.remove"];
+    assert_eq!(
+        staff, acted,
+        "their own role is out of use: they act as staff"
+    );
 }

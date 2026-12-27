@@ -9,7 +9,12 @@ import { createSignal } from 'solid-js';
 import { csrfCookie, get, onCsrfFailed, onSessionLost, Problem, setCsrf, type Me } from './api';
 import { takeMe } from './embedded';
 
-const [me, setMeNow] = createSignal<Me | null | undefined>(undefined);
+/**
+ * What `/me` said, but the token, which `api.ts` holds. Every open page asks again when anything of the site's settings
+ * is saved: an answer that says the same is no change, and nothing that reads `me()` is drawn or asked for again.
+ */
+const said = (m: Me | null | undefined) => JSON.stringify(m, (key, value) => (key === 'csrf_token' ? undefined : value));
+const [me, setMeNow] = createSignal<Me | null | undefined>(undefined, { equals: (a, b) => said(a) === said(b) });
 export { me };
 
 /**

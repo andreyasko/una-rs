@@ -2150,20 +2150,22 @@ before, and by reading the commits between them.
   others wrote in a group they moderate.
 - Changed: someone suspended (their account, or the profile they act as)
   shows nothing new of themselves: `updateProfile` with a new
-  `display_name`, `handle`, `about` or value of a field,
+  `display_name`, `handle` or `about`, or with a value for a field,
   `setProfileAvatar`, `setProfileCover`, `createProfileTab`,
-  `updateProfileTab`, `joinGroup` and `rsvpEvent` are `403
-  account_suspended`. What changes a profile is refused for a suspended
+  `updateProfileTab`, `joinGroup`, `rsvpEvent` and `typingInConversation`
+  are `403 account_suspended`, as is putting oneself back in a group's or
+  an event's conversation (`openGroupConversation`,
+  `openEventConversation`). What changes a profile is refused for a suspended
   profile too when its account acts as another. They may still clear a text,
   a picture or a tab, choose who may see or write to the profile, order its
   tabs, leave a group and take an answer back; someone waiting for approval
   completes their profile, joins and answers as before. `getProfile`,
-  `getProfileByHandle` and `getProfileInfo` answer an account its own
-  profiles whatever its standing.
-  `typingInConversation` is `403` for whoever `sendMessage` refuses.
+  `getProfileByHandle`, `getProfileInfo`, `getConnections`,
+  `listFollowers`, `listFollowing` and `listFriends` answer an account its
+  own profiles whatever its standing.
 - Fixed: rows offer `graph.follow` and `graph.friend` only to those who may
   connect, and `groups.join` and `events.rsvp` to nobody suspended, but for
-  taking one back.
+  taking back a follow, a request or an answer of `going`.
 - Changed: a text the spam check refuses (`403 spam`) costs no use of the
   quota for writing one, for posts, discussions, events, albums, feed posts
   and comments, as for the other kinds.

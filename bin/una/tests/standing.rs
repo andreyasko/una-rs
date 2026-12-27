@@ -857,6 +857,23 @@ async fn someone_suspended_shows_nothing_new_and_may_still_leave(pool: PgPool) {
         act_as(ana.profile_id.to_string()).await;
     }
 
+    // Out of a group's talk, they don't get back in it; in it, they open it.
+    let group_talk = format!("/api/v1/groups/{group}/conversation");
+    let opened = app.put(&group_talk, &bob.auth, json!({})).await;
+    opened.assert_status(StatusCode::CREATED);
+    let in_it = format!(
+        "/api/v1/conversations/{}/members/{}",
+        opened.body["id"].as_str().unwrap(),
+        ana.profile_id
+    );
+    stand("accounts", "suspended").await;
+    app.put(&group_talk, &ana.auth, json!({})).await.assert_ok();
+    app.delete(&in_it, &ana.auth)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    refused(&Method::PUT, &group_talk, &json!({})).await;
+    stand("accounts", "active").await;
+
     // Staff put right what a suspended profile says.
     stand("profiles", "suspended").await;
     app.patch(&profile, &staff.auth, named("Ana R."))
@@ -865,12 +882,24 @@ async fn someone_suspended_shows_nothing_new_and_may_still_leave(pool: PgPool) {
 
     // They see their own page to do it, and nobody else's.
     let theirs = format!("/api/v1/profiles/{}", bob.profile_id);
-    for path in ["", "/info"] {
+    let ties = ["/connections", "/followers", "/following", "/friends"];
+    for path in ["", "/info"].into_iter().chain(ties) {
         app.get(&format!("{profile}{path}"), &ana.auth)
             .await
             .assert_ok();
+    }
+    for path in ["", "/info"] {
         let another = app.get(&format!("{theirs}{path}"), &ana.auth).await;
         assert_eq!(another.code(), Some("account_suspended"));
+    }
+    // Nobody else learns whom a suspended profile is tied to.
+    for path in ties {
+        let uri = format!("{profile}{path}");
+        assert_eq!(
+            app.get(&uri, &bob.auth).await.code(),
+            Some("not_found"),
+            "{uri}"
+        );
     }
     // A field left as it is isn't new: only the text is cleared.
     let cleared =

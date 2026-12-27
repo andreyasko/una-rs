@@ -302,8 +302,8 @@ async fn has_category(
 /// Refuses a viewer who may not add to the page or change what it says
 /// (nobody suspended, `una_identity::check_shows`) before anything is said of
 /// what they sent: whether a tab is there isn't theirs to learn. The change
-/// asks again in its own transaction, which isn't held while a list's
-/// categories are read.
+/// asks again who may edit the page in its own transaction, which isn't held
+/// while a list's categories are read.
 async fn may_change(state: &AppState, viewer: &Viewer, profile: Id) -> Result<()> {
     let (tx, page) = page_to_change(state, viewer, profile).await?;
     tx.rollback().await?;
@@ -334,7 +334,7 @@ fn shown(state: &AppState, ty: &ProfileType, profile: Id, row: TabRow) -> Result
     params(("id" = Id, Path)), request_body = NewProfileTab,
     responses(
         (status = 201, body = ProfileTab),
-        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`permission_denied`, or `account_suspended`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`profile_tabs_full`: the page has as many as it may.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -394,7 +394,7 @@ async fn create_profile_tab(
     params(("id" = Id, Path), ("tab" = Id, Path)), request_body = ProfileTabChange,
     responses(
         (status = 200, body = ProfileTab),
-        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`permission_denied`, or `account_suspended`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
     ),
 )]

@@ -757,20 +757,35 @@ export async function groupChecks(t) {
     const active = await entries(theirRow);
     // A group they aren't in, and their own page: what each offers before and while suspended.
     const another = await api('POST', '/groups', { display_name: `Another circle ${tag}` }, joiner.token);
+    // And one they asked to join, which they may still take back.
+    const askedFor = await api('POST', '/groups', { display_name: `Waiting circle ${tag}`, join_policy: 'approval' }, joiner.token);
+    await api('POST', `/groups/${askedFor.id}/membership`, {}, owner.token);
     const ownPage = `/people/${(await api('GET', '/me', undefined, owner.token)).active_profile_id}`;
     const showing = async () => {
         await go(`/groups/${another.id}`);
-        await until(q(`${header} [data-ui="menu-trigger"]`), 8000);
+        const drawn = await until(q(`${header} [data-ui="menu-trigger"]`), 8000);
         const join = await js(`!!${ui('group-join')}`);
         await go(ownPage);
         await until(ui('profile-edit'), 8000);
-        return { join, tab: await js(`!!${ui('profile-tab-add')}`), edit: await js(`!!${ui('profile-edit')}`) };
+        return { drawn, join, tab: await js(`!!${ui('profile-tab-add')}`), edit: await js(`!!${ui('profile-edit')}`) };
     };
     const standing = await showing();
     stand(owner, 'suspended');
     try {
         const limited = await showing();
-        check(s, 'someone suspended is offered no group to join and no tab to add to their page, which they may still open to clear', standing.join && standing.tab && standing.edit && !limited.join && !limited.tab && limited.edit, { standing, limited });
+        check(s, 'someone suspended is offered no group to join and no tab to add to their page, which they may still open to clear', standing.join && standing.tab && standing.edit && limited.drawn && !limited.join && !limited.tab && limited.edit, { standing, limited });
+        // The page they are left on is their own: its editor opens, with nothing new to choose for a picture.
+        await js(`${ui('profile-edit')}.click()`);
+        const editor = (await until(q('[data-ui="profile-editor"] textarea'), 8000)) && (await js(`${ui('profile-avatar-pick')}.getAttribute('aria-disabled') === 'true' && ${ui('profile-cover-pick')}.getAttribute('aria-disabled') === 'true'`));
+        check(s, 'someone suspended opens the editor of their page and is offered no new picture or cover', editor, editor);
+        await go('/groups');
+        const row = `[...document.querySelectorAll('li')].find((li) => li.querySelector('a[href="/groups/${askedFor.id}"]'))`;
+        const press = `${row}?.querySelector('[data-action="groups.join"]')`;
+        const asked = (await until(`${press}?.dataset.state === 'requested'`, 8000)) && (await js(`(${press}.click(), true)`));
+        const gone = asked && (await until(`${row} && !${press}`, 8000));
+        await sleep(300);
+        const left = await api('GET', `/groups/${askedFor.id}`, undefined, owner.token).then((g) => g.viewer?.status ?? null);
+        check(s, 'a request to join taken back in the list while suspended leaves nothing to ask again', asked && gone && left === null && !(await js(`!!${press}`)), { asked, gone, left });
         await go(`/groups/${open.id}/members`);
         await until(q(theirRow), 8000);
         const offered = await entries(theirRow);

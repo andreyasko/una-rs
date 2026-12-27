@@ -90,6 +90,16 @@ pub enum FieldValue {
 }
 
 impl FieldValue {
+    /// Whether it says nothing, which clears the field as `null` does.
+    pub(crate) fn is_blank(&self) -> bool {
+        match self {
+            Self::Text { value } | Self::Textarea { value } => value.trim().is_empty(),
+            Self::RichText { value_html } => value_html.trim().is_empty(),
+            Self::MultiSelect { values } | Self::Checkboxes { values } => values.is_empty(),
+            _ => false,
+        }
+    }
+
     /// The type it is tagged with, as field definitions name types.
     pub fn type_name(&self) -> &'static str {
         match self {

@@ -64,6 +64,20 @@ async fn connectable(state: &AppState, id: Id, acting: Option<Id>) -> Result<(Pr
         .ok_or(Error::not_found("profile"))
 }
 
+/// [`connectable`], or the viewer's own profile while it waits for
+/// approval or is suspended: its owner still reads whom it is tied to.
+async fn readable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<(Profile, Blocking)> {
+    let acting = viewer.0.as_ref().and_then(|v| v.profile_id);
+    una_identity::load_profile_facing(state.db(), id, acting)
+        .await?
+        .filter(|(p, _)| {
+            let own = viewer.account_id() == Some(p.account_id);
+            p.kind != ProfileKind::Group
+                && (p.status == ProfileStatus::Active || own && p.status != ProfileStatus::Deleted)
+        })
+        .ok_or(Error::not_found("profile"))
+}
+
 /// Whether blocks bind the viewer as to this profile: not its owner, nor
 /// staff with an open elevation of `identity.profiles.view_restricted`,
 /// who see past them, recorded.
@@ -82,7 +96,7 @@ fn bound(looker: &Looker, profile: &Profile) -> bool {
 /// guests and for whom blocks don't bind.
 async fn listable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<Option<Id>> {
     let acting = viewer.0.as_ref().and_then(|v| v.profile_id);
-    let (profile, blocking) = connectable(state, id, acting).await?;
+    let (profile, blocking) = readable(state, viewer, id).await?;
     let looker = Looker::of(state, viewer).await?;
     if blocking.either() && looker.account != Some(profile.account_id) {
         if !looker.staff {
@@ -667,7 +681,7 @@ async fn connections(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Connections>> {
     let signed_in_as = viewer.0.as_ref().and_then(|v| v.profile_id);
-    let (profile, blocking) = connectable(&state, id, signed_in_as).await?;
+    let (profile, blocking) = readable(&state, &viewer, id).await?;
     let looker = Looker::of(&state, &viewer).await?;
     let acting = signed_in_as.filter(|actor| *actor != profile.id);
     let relation = match acting {
@@ -708,6 +722,7 @@ async fn connections(
         Looker::signed_in(&state, v).relation_from(profile.account_id, ties)
     });
     let can_contact = acting.is_some()
+        && profile.status == ProfileStatus::Active
         && !ties.is_some_and(|t| t.blocked)
         && (profile.contactable_by == FieldAudience::Public
             || contacting.sees(profile.contactable_by));

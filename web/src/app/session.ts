@@ -31,6 +31,9 @@ export const standingOf = (m: Me | null | undefined) => m?.standing?.state ?? nu
 /** Whether the viewer is suspended: they show nothing new of themselves, and join and answer nothing; they may leave, and clear what is there. */
 export const suspended = (): boolean => standingOf(me()) === 'suspended';
 
+/** Whether a profile's page may say or show anything new: not while it or who acts is suspended, but by staff. */
+export const mayShow = (of: { status?: string }): boolean => !suspended() && (of.status !== 'suspended' || can('identity.profiles.edit_any'));
+
 /**
  * Whether the viewer may use `permission` now, as `/me` says: a role of theirs holds it and the site hasn't switched
  * off what it allows (Studio's feature switches). Otherwise what it does isn't offered; una-rs refuses it anyway.

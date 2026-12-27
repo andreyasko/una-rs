@@ -156,7 +156,7 @@ function JoinByLink(props: { id: string }): JSX.Element {
                         </Show>
                     </Show>
                 </Show>
-                <Show when={error()}>
+                <Show when={error() && !suspended()}>
                     <p class="form-error" role="alert" data-ui="group-join-link-error">
                         {problemText(error())}
                     </p>

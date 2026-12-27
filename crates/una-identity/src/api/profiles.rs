@@ -342,7 +342,10 @@ impl UpdateProfileRequest {
         new(self.display_name.as_deref(), &now.display_name)
             || new(handle, now.handle.as_deref().unwrap_or_default())
             || new(self.about.as_deref(), &now.about)
-            || self.fields.iter().any(|f| matches!(f.value, Some(Some(_))))
+            || self
+                .fields
+                .iter()
+                .any(|f| matches!(&f.value, Some(Some(v)) if !v.is_blank()))
     }
 }
 

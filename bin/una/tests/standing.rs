@@ -1,12 +1,203 @@
-//! What an account's standing comes to across the modules.
+//! What an account's standing comes to across the modules: someone
+//! suspended or waiting for approval changes nothing they wrote.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[path = "../src/modules.rs"]
 mod modules;
 
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_testkit::TestApp;
+use una_testkit::{Member, TestApp};
+
+fn picture() -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(8, 8)
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+    out.into_inner()
+}
+
+async fn upload(app: &TestApp, who: &Member) -> String {
+    let sent = app.upload(&who.auth, "a.png", &picture()).await;
+    assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
+    id(&sent.body)
+}
+
+fn id(body: &Value) -> String {
+    body["id"].as_str().unwrap().to_owned()
+}
+
+async fn make(app: &TestApp, uri: &str, who: &Member, body: Value) -> Value {
+    let reply = app.post(uri, &who.auth, body).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{uri}: {}", reply.body);
+    reply.body
+}
+
+/// A new item of each kind saying `text`, with the permission it takes.
+fn new_items(text: &str, on: &str) -> Vec<(&'static str, String, Value)> {
+    let html = format!("<p>{text}</p>");
+    vec![
+        (
+            "posts.create",
+            "/api/v1/posts".into(),
+            json!({ "title": "A title", "body_html": html }),
+        ),
+        (
+            "discussions.create",
+            "/api/v1/discussions".into(),
+            json!({ "title": "A title", "body_html": html }),
+        ),
+        (
+            "events.create",
+            "/api/v1/events".into(),
+            json!({ "title": "A title", "body_html": html, "starts_at": "2030-05-01T10:00:00Z", "timezone": "Europe/Berlin" }),
+        ),
+        (
+            "albums.create",
+            "/api/v1/albums".into(),
+            json!({ "title": "A title", "text_html": html }),
+        ),
+        (
+            "timeline.post",
+            "/api/v1/feed-posts".into(),
+            json!({ "body_html": html }),
+        ),
+        (
+            "social.comment",
+            format!("/api/v1/content/{on}/comments"),
+            json!({ "body": text }),
+        ),
+    ]
+}
+
+/// Everything of an author's that they could change, and how: where it is
+/// read, the change, and its delete.
+struct Own {
+    read: String,
+    changes: Vec<(Method, String, Value)>,
+    delete: String,
+}
+
+async fn own_items(app: &TestApp, ana: &Member) -> Vec<Own> {
+    let host = app.member("host").await;
+    let html = json!({ "title": "Theirs", "body_html": "<p>Words</p>" });
+    let on = id(&make(app, "/api/v1/posts", &host, html).await);
+    let mut all = Vec::new();
+    for (permission, uri, body) in new_items("Some words", &on) {
+        let made = make(app, &uri, ana, body).await;
+        let feed = permission == "timeline.post";
+        let id = id(if feed { &made["object"] } else { &made });
+        let comment = permission == "social.comment";
+        let path = if comment {
+            format!("/api/v1/comments/{id}")
+        } else {
+            format!("{uri}/{id}")
+        };
+        let change = match permission {
+            "timeline.post" => json!({ "body_html": "<p>Other words</p>" }),
+            "social.comment" => json!({ "body": "Other words" }),
+            _ => json!({ "title": "Another title" }),
+        };
+        let mut changes = vec![(Method::PATCH, path.clone(), change)];
+        if permission == "albums.create" {
+            let picture = json!({ "media_ids": [upload(app, ana).await] });
+            changes.push((Method::POST, format!("{path}/items"), picture));
+        }
+        if permission == "posts.create" {
+            let poll = json!({ "question": "Where?", "options": ["Here", "There"] });
+            changes.push((Method::POST, format!("/api/v1/content/{id}/poll"), poll));
+        }
+        all.push(Own {
+            read: if comment { uri } else { path.clone() },
+            changes,
+            delete: path,
+        });
+    }
+    let photo = json!({ "media_ids": [upload(app, ana).await] });
+    let photos = make(app, "/api/v1/photos", ana, photo).await;
+    let photo = format!("/api/v1/photos/{}", photos[0]["id"].as_str().unwrap());
+    all.push(Own {
+        read: photo.clone(),
+        changes: vec![(
+            Method::PATCH,
+            photo.clone(),
+            json!({ "title": "Another title" }),
+        )],
+        delete: photo,
+    });
+    all
+}
+
+/// Whether the answer offers its author the change.
+fn offered(read: &Value) -> &Value {
+    let item = read["items"].get(0).unwrap_or(read);
+    item["viewer"]
+        .get("can_edit")
+        .unwrap_or(&item["object"]["viewer"]["can_edit"])
+}
+
+/// Someone suspended, or whose profile waits for approval, changes nothing
+/// they wrote and is offered no change, as they write nothing new; it
+/// is theirs to delete all the same. Once in good standing again, they
+/// change it as before.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_limited_author_changes_nothing_they_wrote(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let ana = app.member("ana").await;
+    let own = own_items(&app, &ana).await;
+    let stand = async |account: &'static str, profile: &'static str| {
+        sqlx::query("UPDATE accounts SET status = $2::text::account_status WHERE id = $1")
+            .bind(ana.account_id.get())
+            .bind(account)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE profiles SET status = $2::text::profile_status WHERE id = $1")
+            .bind(ana.profile_id.get())
+            .bind(profile)
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.sync().await;
+    };
+    for (account, profile, code) in [
+        ("suspended", "active", "account_suspended"),
+        ("active", "suspended", "account_suspended"),
+        ("active", "pending", "profile_pending"),
+    ] {
+        stand(account, profile).await;
+        for item in &own {
+            for (method, uri, change) in &item.changes {
+                let reply = app
+                    .call(method.clone(), uri, &ana.auth, Some(change.clone()))
+                    .await;
+                assert_eq!(reply.code(), Some(code), "{method} {uri}: {}", reply.body);
+            }
+            let read = app.get(&item.read, &ana.auth).await;
+            assert_eq!(read.status, StatusCode::OK, "{}: {}", item.read, read.body);
+            assert_eq!(offered(&read.body), false, "{}: {}", item.read, read.body);
+        }
+    }
+    stand("active", "active").await;
+    for item in &own {
+        let read = app.get(&item.read, &ana.auth).await;
+        assert_eq!(offered(&read.body), true, "{}: {}", item.read, read.body);
+        for (method, uri, change) in &item.changes {
+            let reply = app
+                .call(method.clone(), uri, &ana.auth, Some(change.clone()))
+                .await;
+            assert!(reply.status.is_success(), "{method} {uri}: {}", reply.body);
+        }
+    }
+    stand("suspended", "active").await;
+    for item in &own {
+        app.delete(&item.delete, &ana.auth)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+    }
+}
 
 /// The contact form is all a suspended account may use, whatever a site
 /// grants it.

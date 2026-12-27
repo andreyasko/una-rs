@@ -32,6 +32,8 @@ pub struct KindSpec {
     pub noun: &'static str,
     /// What several are called in messages: `posts`.
     pub plural: &'static str,
+    /// The permission to write one.
+    pub create: &'static str,
     /// The permission to edit someone else's.
     pub edit_any: &'static str,
     /// The permission to delete someone else's.
@@ -417,9 +419,8 @@ pub fn edits_any(state: &AppState, viewer: &Viewer, spec: &KindSpec) -> bool {
     state.ext::<Acl>().allows(&viewer.roles, spec.edit_any)
 }
 
-/// Lets the item's author edit it, and whoever holds the kind's
-/// edit-any permission. An author editing an item in a group must still be
-/// allowed to post there ([`still_posts_in`]).
+/// Lets the item's author edit it while they may ([`check_author`]), and
+/// whoever holds the kind's edit-any permission.
 pub async fn require_edit(
     state: &AppState,
     viewer: &Viewer,
@@ -428,15 +429,26 @@ pub async fn require_edit(
     item: &ContentMeta,
 ) -> Result<()> {
     if ctx.owns(item.author_id) {
-        return still_posts_in(state, item).await;
+        return check_author(state, viewer, spec, item).await;
     }
     state.ext::<Acl>().check(&viewer.roles, spec.edit_any)
 }
 
-/// For an item in a group: its author may still post there, as a member,
-/// and as an admin where only admins post. Someone who left or was banned
-/// can delete what they posted but no longer change it.
-pub async fn still_posts_in(state: &AppState, item: &ContentMeta) -> Result<()> {
+/// Whether the item's author, who is asking, may still change it: someone
+/// suspended or waiting for approval may delete what they wrote and not
+/// change it, unless the site lets them write ([`Acl::check_change_own`]).
+/// Nor may someone who left the item's group or was banned from it: they
+/// must still be allowed to post there, as a member, and as an admin where
+/// only admins post.
+pub async fn check_author(
+    state: &AppState,
+    viewer: &Viewer,
+    spec: &KindSpec,
+    item: &ContentMeta,
+) -> Result<()> {
+    state
+        .ext::<Acl>()
+        .check_change_own(&viewer.roles, spec.create)?;
     if let Some(context) = item.context_id {
         state
             .ext::<Contexts>()
@@ -1055,7 +1067,8 @@ impl Loaded<'_> {
         self.marks.viewer(
             subject.id,
             comments_open,
-            owner || self.allows(spec.edit_any),
+            owner && self.acl.may_change_own(&self.roles, spec.create)
+                || self.allows(spec.edit_any),
             owner || self.moderates(spec, subject),
         )
     }

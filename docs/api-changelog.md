@@ -2117,6 +2117,17 @@ before, and by reading the commits between them.
 - Changed: a group's owner, admins and moderators may delete the comments on
   what is in it (`deleteComment`), as they may the items, and
   `Comment.viewer.can_delete` says so to them.
+- Changed: someone suspended, unconfirmed or waiting for approval can't
+  change what they wrote, as they can't write anything new. `updatePost`,
+  `updateDiscussion`, `updateEvent`, `updateAlbum`, `addToAlbum`,
+  `updateFeedPost`, `updatePhoto`, `updateVideo`, `updateFileItem`,
+  `updateTypeItem`, `editComment` and `addPoll` are `403` with what
+  creating one answers (`account_suspended`, `profile_pending`, ...), and
+  `viewer.can_edit` is `false`. They may still delete it.
+- Module API (sites built outside this repository): `KindSpec` has `create`,
+  the permission to write one of the kind. `una_social::kind::check_author`
+  takes the place of `still_posts_in`: it also refuses an author who is
+  suspended or waits for approval.
 
 ## 0.6.0 (16 November 2026)
 

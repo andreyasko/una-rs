@@ -139,7 +139,11 @@ async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Ve
             .as_ref()
             .and_then(|t| t.context_id)
             .is_some_and(|c| ctx.moderates.contains(&c)));
-    let editable = !acl.is_off(permissions::COMMENT);
+    let editable = !acl.is_off(permissions::COMMENT)
+        && acl.may_change_own(
+            &RoleSet::from_names(ctx.roles.iter().cloned()),
+            permissions::COMMENT,
+        );
     let max_depth = i16::from(state.settings().get::<SocialSettings>().max_comment_depth);
     Ok(rows
         .into_iter()
@@ -549,6 +553,7 @@ async fn edit_comment(
     Valid(body): Valid<EditComment>,
 ) -> ApiResult<Json<Comment>> {
     acl.check_on(permissions::COMMENT)?;
+    acl.check_change_own(&viewer.roles, permissions::COMMENT)?;
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let comment = crate::visible_item(&state, &ctx, id).await?;
     if comment.kind != "comment"

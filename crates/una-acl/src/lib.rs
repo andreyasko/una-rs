@@ -430,6 +430,22 @@ impl Acl {
         self.check_on(permission)
     }
 
+    /// Whether `roles` may go on changing what they wrote under
+    /// `permission`: someone suspended, unconfirmed or waiting for approval
+    /// may only where they could write it now. Anyone else may, also once
+    /// the site no longer lets them write more, or anyone.
+    pub fn may_change_own(&self, roles: &RoleSet, permission: &str) -> bool {
+        roles.limited().is_none() || self.allows(roles, permission)
+    }
+
+    /// [`Acl::may_change_own`] as a check, refused as writing it is.
+    pub fn check_change_own(&self, roles: &RoleSet, permission: &str) -> Result<()> {
+        if roles.limited().is_none() {
+            return Ok(());
+        }
+        self.check(roles, permission)
+    }
+
     /// Checks the permission and, if it carries a quota, counts one use
     /// against the account. Call it as the action happens. Uses are the
     /// account's whichever of its profiles acts (callers pass the viewer's

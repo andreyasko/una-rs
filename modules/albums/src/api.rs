@@ -443,7 +443,7 @@ async fn add_items(
     if viewer.profile_id != Some(item.author_id) {
         return Err(Error::forbidden("not_album_author").into());
     }
-    kind::still_posts_in(&state, &item).await?;
+    kind::check_author(&state, &viewer, &SPEC, &item).await?;
     let settings = state.settings().get::<AlbumsSettings>();
     let mut tx = state.db().rw().begin().await?;
     // So concurrent additions take distinct positions, and an album taken

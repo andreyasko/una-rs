@@ -1,0 +1,129 @@
+//! Items as clients see them, a page of them in a fixed number of queries.
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use una_content::{Audience, ContentState, Moderation, ViewerCtx};
+use una_core::{Id, Result};
+use una_identity::Profile;
+use una_kernel::AppState;
+use una_social::ItemViewer;
+use una_social::kind::{self, Needs, Selected, Subject};
+use utoipa::ToSchema;
+
+use crate::SPEC;
+
+const EXCERPT_LENGTH: usize = 280;
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct __KIND_PASCAL__ {
+    pub id: Id,
+    pub title: String,
+    /// The start of the text, plain.
+    pub excerpt: String,
+    /// Sanitized HTML. Only on single-item responses.
+    pub text_html: Option<String>,
+    pub author: Option<Profile>,
+    pub audience: Audience,
+    /// With the audience `selected`, who it is shown to: for its author
+    /// and staff alone, `null` for everyone else.
+    pub selected: Option<Selected>,
+    /// The group it is in.
+    pub context_id: Option<Id>,
+    pub state: ContentState,
+    pub moderation: Moderation,
+    pub comments_enabled: bool,
+    pub comments: i32,
+    pub reactions: i32,
+    pub views: i64,
+    /// What the viewer did with it and may do; `null` for guests.
+    pub viewer: Option<ItemViewer>,
+    pub published_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+struct Row {
+    id: Id,
+    title: String,
+    text_html: String,
+    text: String,
+    author_id: Id,
+    audience: Audience,
+    context_id: Option<Id>,
+    state: ContentState,
+    moderation: Moderation,
+    comments_enabled: bool,
+    comments: i32,
+    reactions: i32,
+    views: i64,
+    published_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+impl Row {
+    fn subject(&self) -> Subject {
+        Subject {
+            id: self.id,
+            author_id: self.author_id,
+            context_id: self.context_id,
+            audience: self.audience,
+        }
+    }
+}
+
+pub(crate) fn excerpt(text: &str) -> String {
+    kind::excerpt(text, EXCERPT_LENGTH)
+}
+
+/// The items `ids`, in that order. The caller has checked that the viewer
+/// may see them.
+pub(crate) async fn items(
+    state: &AppState,
+    ctx: &ViewerCtx,
+    ids: &[Id],
+    with_text: bool,
+) -> Result<Vec<__KIND_PASCAL__>> {
+    let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    let mut rows = sqlx::query_as!(
+        Row,
+        r#"SELECT i.id AS "id: Id", i.title, i.text_html, i.text,
+                  c.author_id AS "author_id: Id", c.audience AS "audience: Audience",
+                  c.context_id AS "context_id: Id", c.state AS "state: ContentState",
+                  c.moderation AS "moderation: Moderation", c.comments_enabled,
+                  s.comments, s.reactions, s.views, c.published_at, c.created_at, c.updated_at
+           FROM __MODULE___items i JOIN content c ON c.id = i.id
+           JOIN content_stats s ON s.content_id = i.id
+           WHERE i.id = ANY($1)"#,
+        &raw,
+    )
+    .fetch_all(state.db().ro())
+    .await?;
+    kind::in_order(&mut rows, ids, |r| r.id);
+    let subjects: Vec<Subject> = rows.iter().map(Row::subject).collect();
+    // One query for the page for each thing it needs, never one per item.
+    let mut loaded = kind::load(state, ctx, &subjects, &[], Needs::default()).await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| __KIND_PASCAL__ {
+            excerpt: excerpt(&r.text),
+            author: loaded.profile(r.author_id),
+            selected: loaded.selected(r.id),
+            viewer: loaded.viewer(&SPEC, &r.subject(), r.comments_enabled),
+            id: r.id,
+            title: r.title,
+            text_html: with_text.then_some(r.text_html),
+            audience: r.audience,
+            context_id: r.context_id,
+            state: r.state,
+            moderation: r.moderation,
+            comments_enabled: r.comments_enabled,
+            comments: r.comments,
+            reactions: r.reactions,
+            views: r.views,
+            published_at: r.published_at,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+        })
+        .collect())
+}

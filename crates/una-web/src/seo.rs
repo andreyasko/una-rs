@@ -614,12 +614,12 @@ async fn make_sitemap(
     if rows.is_empty() {
         return Ok(None);
     }
-    let urls = rows.into_iter().map(|(id, kind, updated)| {
+    let urls = rows.into_iter().filter_map(|(id, kind, updated)| {
         let path = match section {
-            Section::Content => item_href(&kind, &id.to_string()),
+            Section::Content => item_href(&kind, &id.to_string())?,
             Section::Profiles => state.profile_types().path(&kind, id),
         };
-        (path, Some(updated))
+        Some((path, Some(updated)))
     });
     Ok(Some(urlset(origin, urls)))
 }

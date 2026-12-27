@@ -93,6 +93,19 @@ impl Error {
         }
     }
 
+    /// Whether Postgres refused a value for the NUL in it, which no text or
+    /// JSON of its can hold. In answer to a request that is the sender's
+    /// fault and not the server's; in a job it's an error like any other,
+    /// with its cause.
+    pub fn refused_a_nul(&self) -> bool {
+        let Self::Internal(e) = self else {
+            return false;
+        };
+        e.chain()
+            .filter_map(|cause| cause.downcast_ref::<sqlx::Error>()?.as_database_error())
+            .any(|e| matches!(e.code().as_deref(), Some("22021" | "22P05")))
+    }
+
     /// Every database connection stayed busy for as long as the pool
     /// waits: the server has more work than it can do.
     fn overloaded() -> Self {

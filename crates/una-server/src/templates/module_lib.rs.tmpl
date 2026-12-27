@@ -1,9 +1,13 @@
 //! Custom una-rs module `__NAME__`.
 
 mod api;
+mod export;
+
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use sqlx::migrate::Migrator;
+use una_identity::export::ExportSources;
 use una_kernel::{AppState, Manifest, Module, PermissionSpec, Registrar, roles};
 
 pub use api::{New__PASCAL__Item, __PASCAL__Item};
@@ -42,6 +46,7 @@ impl Module for __PASCAL__Module {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.requires::<una_acl::Acl>();
+        r.requires::<ExportSources>();
         r.config::<__PASCAL__Config>("__NAME__");
         r.permission(PermissionSpec {
             key: permissions::CREATE,
@@ -52,6 +57,11 @@ impl Module for __PASCAL__Module {
         });
         r.extension(|state: AppState| async move {
             Ok(Limits(state.config().section::<__PASCAL__Config>("__NAME__")?))
+        });
+        r.install(|state: AppState| async move {
+            state
+                .ext::<ExportSources>()
+                .install(Arc::new(export::ItemsExport))
         });
         r.routes(api::routes());
     }

@@ -1,0 +1,39 @@
+//! `__NAME__.json` in a member's export: the items their profiles made.
+//! What a module keeps of a member goes in the copy they can ask for, or is
+//! left out on purpose: `exported` in the site's guardrails says which.
+
+use futures::future::BoxFuture;
+use una_core::Result;
+use una_identity::export::{ExportPart, ExportScope, ExportSource};
+use una_kernel::AppState;
+
+pub(crate) struct ItemsExport;
+
+impl ExportSource for ItemsExport {
+    fn name(&self) -> &'static str {
+        "__NAME__"
+    }
+
+    fn export<'a>(
+        &'a self,
+        state: &'a AppState,
+        scope: &'a ExportScope,
+    ) -> BoxFuture<'a, Result<ExportPart>> {
+        Box::pin(async move {
+            let items = sqlx::query_scalar!(
+                r#"SELECT coalesce(jsonb_agg(jsonb_build_object(
+                       'id', id::text, 'profile', profile_id::text, 'title', title,
+                       'created_at', created_at
+                   ) ORDER BY id), '[]') AS "rows!"
+                   FROM __NAME___items WHERE profile_id = ANY($1)"#,
+                &scope.profile_ids(),
+            )
+            .fetch_one(state.db().rw())
+            .await?;
+            Ok(ExportPart {
+                data: serde_json::json!({ "items": items }),
+                ..ExportPart::default()
+            })
+        })
+    }
+}

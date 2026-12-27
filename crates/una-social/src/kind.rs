@@ -43,7 +43,8 @@ pub struct KindSpec {
     pub review_exempt: &'static str,
     /// The item's page in the web app, `{id}` standing for its id:
     /// `/posts/{id}`. Emails link to it, after `http.app_url`. Installed
-    /// with [`install_path`].
+    /// with [`install_path`]. Empty for a kind that has no page, which
+    /// nothing links to then.
     pub path: &'static str,
 }
 
@@ -100,7 +101,9 @@ impl Specs {
 /// Says where the kind's items have their page ([`KindSpec::path`]) and
 /// what its rules are ([`Specs`]); for `Registrar::install`.
 pub fn install_path(state: &AppState, spec: &KindSpec) {
-    state.ext::<Paths>().install_item(spec.kind, spec.path);
+    if !spec.path.is_empty() {
+        state.ext::<Paths>().install_item(spec.kind, spec.path);
+    }
     state.ext::<Specs>().install(spec);
 }
 

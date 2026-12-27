@@ -4,6 +4,33 @@ use std::sync::Arc;
 use anyhow::bail;
 use una_kernel::Module;
 
+/// The parts of a member's export that the standard modules make, and the
+/// names the archive keeps: a site's module can't have one of these.
+pub const PLATFORM_EXPORTS: &[&str] = &[
+    "account",
+    "agents",
+    "albums",
+    "audit",
+    "contact",
+    "content",
+    "discussions",
+    "events",
+    "file_items",
+    "files",
+    "graph",
+    "groups",
+    "manifest",
+    "media",
+    "messages",
+    "notifications",
+    "payments",
+    "people",
+    "posts",
+    "studio",
+    "type_items",
+    "views",
+];
+
 /// The modules every site runs and the others build on, in registration
 /// order: the API's system routes, accounts, permissions, content, profile
 /// fields, media, members' data exports, realtime, notifications, search,

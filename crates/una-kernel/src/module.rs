@@ -274,6 +274,18 @@ impl Registry {
         &self.sync_types
     }
 
+    /// The keys of the settings groups modules declared.
+    pub fn settings_keys(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.settings.iter().map(|entry| entry.key)
+    }
+
+    /// The built-in catalogs, as `(locale, json)`.
+    pub fn catalogs(&self) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
+        self.translations
+            .iter()
+            .map(|(_, locale, json)| (*locale, *json))
+    }
+
     /// The problem codes modules declared, in the order they declared them.
     pub fn problem_codes(&self) -> &[&'static str] {
         &self.problem_codes

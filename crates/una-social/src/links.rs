@@ -503,7 +503,8 @@ async fn read_page(guard: Guard, url: &str) -> anyhow::Result<PageMeta> {
     {
         anyhow::bail!("not a web page: {}", fetched.content_type);
     }
-    let html = String::from_utf8_lossy(&fetched.body);
+    // As browsers read it; the database can't hold the character.
+    let html = String::from_utf8_lossy(&fetched.body).replace('\0', "\u{fffd}");
     let meta = parse_meta(&html, &fetched.url);
     if meta.title.is_empty() && meta.description.is_empty() {
         anyhow::bail!("nothing to show");
@@ -681,7 +682,8 @@ fn decode(text: &str) -> String {
                 .or_else(|| entity.strip_prefix("#X"))
                 .and_then(|hex| u32::from_str_radix(hex, 16).ok())
                 .or_else(|| entity.strip_prefix('#').and_then(|d| d.parse().ok()))
-                .and_then(char::from_u32),
+                .and_then(char::from_u32)
+                .map(|c| if c == '\0' { '\u{fffd}' } else { c }),
         };
         match decoded {
             Some(c) => {
@@ -932,5 +934,11 @@ mod tests {
             .image,
             None
         );
+    }
+
+    /// A page's NUL would make its preview a fault of the server's.
+    #[test]
+    fn an_entity_for_a_nul_is_the_replacement_character() {
+        assert_eq!(decode("Hi&#0;there&#x0;"), "Hi\u{fffd}there\u{fffd}");
     }
 }

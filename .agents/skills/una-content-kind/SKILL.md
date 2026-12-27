@@ -15,6 +15,8 @@ description: Choose between zero-DDL Runtime Types / App Packs (una-types) and c
 
 ## 2. Wiring a Compiled Content Kind
 
+In a site, start with `una make kind <module> <kind>` (`una make kind recipes recipe`): it writes the module below with its tests, and prints what adds it to the site. In una-rs itself, whose migrations and budgets are shared, start from `modules/posts`.
+
 Never copy visibility, attachment, or listing boilerplate from another module. Describe the kind once as a `KindSpec` and call `una_social::kind`:
 
 - Audience & access: `resolve_audience`, `visible`, `require_edit`, `require_delete`.

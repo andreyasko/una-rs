@@ -260,18 +260,13 @@ async fn create_feed_post(
         },
     )
     .await?;
-    acl.consume(
-        state.db(),
-        viewer.account_id,
-        &viewer.roles,
-        permissions::POST,
-    )
-    .await?;
     let (_, ctx) = ctx_of(&state, &viewer).await?;
 
     let id = state.new_id()?;
     let activity = state.new_id()?;
     let mut tx = state.db().rw().begin().await?;
+    acl.consume_in(&mut tx, viewer.account_id, &viewer.roles, permissions::POST)
+        .await?;
     let checked = una_social::Checked {
         viewer: &viewer,
         text: &body.text,

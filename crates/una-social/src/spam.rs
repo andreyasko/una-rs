@@ -213,6 +213,10 @@ impl Rule {
     }
 }
 
+/// Texts refused as spam that one account may try in [`REFUSALS_PERIOD`].
+const REFUSALS: u32 = 30;
+const REFUSALS_PERIOD: Duration = Duration::from_hours(1);
+
 /// A text being checked: a new item about to be written as `content_id`,
 /// or an edit of it.
 pub struct Checked<'a> {
@@ -233,8 +237,10 @@ pub struct Checked<'a> {
 ///
 /// `conn` is the caller's transaction, not a savepoint in it. A refusal
 /// ends it, so that the log of the refusal, which outlives it, needs no
-/// second connection: nothing the caller wrote stays, and the error goes
-/// up as it is.
+/// second connection: nothing the caller wrote stays, a use of a quota
+/// counted in it neither ([`una_acl::Acl::consume_in`]), and the error goes
+/// up as it is. Refusals have a limit of their own instead, past which a
+/// text that would be refused is `429` and isn't logged.
 pub async fn check_content(
     conn: &mut PgConnection,
     state: &AppState,
@@ -290,6 +296,8 @@ pub async fn check_content(
             sqlx::query!("ROLLBACK AND CHAIN")
                 .execute(&mut *conn)
                 .await?;
+            let key = format!("social.spam_refused:{}", checked.viewer.account_id);
+            una_kernel::rate::hit_in(&mut *conn, &key, REFUSALS, REFUSALS_PERIOD).await?;
             log.execute(&mut *conn).await?;
             sqlx::query!("COMMIT AND CHAIN").execute(&mut *conn).await?;
             Err(Error::forbidden("spam"))

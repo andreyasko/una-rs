@@ -181,8 +181,6 @@ async fn create_item(
     let shared =
         kind::resolve_audience(&state, &SPEC, author, context, input.audience, requested).await?;
     let (account, roles) = (viewer.account_id, &viewer.roles);
-    acl.consume(state.db(), account, roles, permissions::CREATE)
-        .await?;
     let settings = state.settings().get::<__MODULE_PASCAL__Settings>();
     let text = written.document();
     let id = state.new_id()?;
@@ -193,6 +191,9 @@ async fn create_item(
         review_new: settings.moderate_new,
     };
     let mut tx = state.db().rw().begin().await?;
+    // Goes with the rest when the spam check refuses the text.
+    acl.consume_in(&mut tx, account, roles, permissions::CREATE)
+        .await?;
     let new = NewContent {
         kind: KIND,
         author_id: author,

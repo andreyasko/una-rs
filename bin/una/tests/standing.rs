@@ -1,5 +1,6 @@
-//! What an account's standing comes to across the modules: someone
-//! suspended or waiting for approval changes nothing they wrote.
+//! What an account's standing and its refused writes come to across the
+//! modules: someone suspended or waiting for approval changes nothing they
+//! wrote, and a text refused as spam costs no use of a quota.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -70,6 +71,81 @@ fn new_items(text: &str, on: &str) -> Vec<(&'static str, String, Value)> {
             json!({ "body": text }),
         ),
     ]
+}
+
+/// Whichever kind it is, a text the spam check refuses leaves the author's
+/// limit as it was. The refusals have their own.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_text_refused_as_spam_costs_no_use_of_the_quota(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let ana = app.member("ana").await;
+    let html = json!({ "title": "First", "body_html": "<p>Words</p>" });
+    let on = id(&make(&app, "/api/v1/posts", &ana, html).await);
+    app.state()
+        .settings()
+        .update_json(
+            app.state().db(),
+            "spam",
+            json!({ "action": "refuse", "blocked_words": ["casino"] }),
+        )
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM permission_usage")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let used = async |permission: &str| -> Option<i32> {
+        sqlx::query_scalar("SELECT used FROM permission_usage WHERE permission = $1")
+            .bind(permission)
+            .fetch_optional(&pool)
+            .await
+            .unwrap()
+    };
+    let kinds = new_items("Come to the casino", &on);
+    let clean = new_items("Come to the park", &on);
+    for ((permission, uri, spam), (_, _, fine)) in kinds.iter().zip(clean) {
+        let one = una_acl::Grant {
+            allowed: true,
+            quota: Some(una_kernel::Quota {
+                count: 1,
+                period_secs: 0,
+            }),
+        };
+        app.state()
+            .ext::<una_acl::Acl>()
+            .set_grant(app.state().db(), "member", permission, Some(one))
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            let refused = app.post(uri, &ana.auth, spam.clone()).await;
+            assert_eq!(refused.code(), Some("spam"), "{uri}: {}", refused.body);
+        }
+        assert_eq!(used(permission).await, None, "{permission}");
+        make(&app, uri, &ana, fine.clone()).await;
+        assert_eq!(used(permission).await, Some(1), "{permission}");
+        let past = app.post(uri, &ana.auth, fine).await;
+        assert_eq!(past.code(), Some("quota_used_up"), "{uri}: {}", past.body);
+    }
+
+    // 30 refusals an hour, whatever was written; those past it aren't logged.
+    let bob = app.member("bob").await;
+    let (_, uri, spam) = &kinds[5];
+    for _ in 0..30 {
+        let refused = app.post(uri, &bob.auth, spam.clone()).await;
+        assert_eq!(refused.code(), Some("spam"));
+    }
+    for _ in 0..2 {
+        let past = app.post(uri, &bob.auth, spam.clone()).await;
+        assert_eq!(past.status, StatusCode::TOO_MANY_REQUESTS, "{}", past.body);
+    }
+    make(&app, uri, &bob, json!({ "body": "Fair words" })).await;
+    let logged: i64 = sqlx::query_scalar("SELECT count(*) FROM spam_log WHERE account_id = $1")
+        .bind(bob.account_id.get())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(logged, 30);
 }
 
 /// Everything of an author's that they could change, and how: where it is

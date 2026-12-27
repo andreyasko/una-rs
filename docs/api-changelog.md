@@ -2124,10 +2124,16 @@ before, and by reading the commits between them.
   `updateTypeItem`, `editComment` and `addPoll` are `403` with what
   creating one answers (`account_suspended`, `profile_pending`, ...), and
   `viewer.can_edit` is `false`. They may still delete it.
+- Changed: a text the spam check refuses (`403 spam`) costs no use of the
+  quota for writing one, for posts, discussions, events, albums, feed posts
+  and comments, as for the other kinds. An account has 30 such refusals an
+  hour; past them a text that would be refused is `429 rate_limited`.
 - Module API (sites built outside this repository): `KindSpec` has `create`,
   the permission to write one of the kind. `una_social::kind::check_author`
   takes the place of `still_posts_in`: it also refuses an author who is
-  suspended or waits for approval.
+  suspended or waits for approval. A module that counts a use of its quota
+  before the spam check should count it in the same transaction
+  (`Acl::consume_in`), as the modules here do.
 
 ## 0.6.0 (16 November 2026)
 

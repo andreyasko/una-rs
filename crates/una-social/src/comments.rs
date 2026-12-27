@@ -326,17 +326,17 @@ pub(crate) async fn create(
     let author = viewer.require_profile()?;
     let placement = place(state, ctx, target, request.parent_id).await?;
     let body = request.body;
+    let comment_id = state.new_id()?;
+    let mut tx = state.db().rw().begin().await?;
     state
         .ext::<Acl>()
-        .consume(
-            state.db(),
+        .consume_in(
+            &mut tx,
             viewer.account_id,
             &viewer.roles,
             permissions::COMMENT,
         )
         .await?;
-    let comment_id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await?;
     let checked = crate::Checked {
         viewer,
         text: &body,

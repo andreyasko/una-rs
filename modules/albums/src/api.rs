@@ -216,15 +216,15 @@ async fn create_album(
         },
     )
     .await?;
-    acl.consume(
-        state.db(),
+    let id = state.new_id()?;
+    let mut tx = state.db().rw().begin().await?;
+    acl.consume_in(
+        &mut tx,
         viewer.account_id,
         &viewer.roles,
         permissions::CREATE,
     )
     .await?;
-    let id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await?;
     let moderation = kind::check_new(
         &mut tx,
         &state,

@@ -208,17 +208,18 @@ async fn create_discussion(
     )
     .await?;
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
-    acl.consume(
-        state.db(),
+    acl.check(&viewer.roles, permissions::CREATE)?;
+
+    let id = state.new_id()?;
+    let mut tx = state.db().rw().begin().await?;
+    let limit = categories::check_target(&mut tx, &ctx, input.category_id).await?;
+    acl.consume_in(
+        &mut tx,
         viewer.account_id,
         &viewer.roles,
         permissions::CREATE,
     )
     .await?;
-
-    let id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await?;
-    let limit = categories::check_target(&mut tx, &ctx, input.category_id).await?;
     // Sites don't review new discussions; only the spam check can hold one.
     let moderation = kind::check_new(
         &mut tx,

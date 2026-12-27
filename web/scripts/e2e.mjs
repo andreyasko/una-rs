@@ -969,8 +969,10 @@ async function guestScenarios() {
     check(s, "the footer's theme menu opens above its button by keyboard, chooses Dark, closes and gives focus back", themeMenu && above && darkened && back, { above, darkened, back: await focused() });
     await key('Enter');
     await until(`document.activeElement?.closest('[role=menu]')`, 5000);
+    // The footer centres its words on a phone; a popup in it doesn't take that on.
+    const aligned = await js(`getComputedStyle(document.querySelector('[role=menu]')).textAlign`);
     const themes = await js(`[...document.querySelectorAll('[role=menu] [role=menuitemradio]')].map((e) => ({ value: e.dataset.value, checked: e.getAttribute('aria-checked'), current: 'current' in e.dataset, icon: !!e.querySelector('.u-menu-row-chip > svg') }))`);
-    check(s, 'the theme menu lists Light, Dark and System, each with its icon, the one chosen marked', themes.map((r) => r.value).join() === 'light,dark,system' && themes.every((r) => r.icon && r.current === (r.value === 'dark') && r.checked === String(r.value === 'dark')), themes);
+    check(s, 'the theme menu lists Light, Dark and System, each with its icon, the one chosen marked', aligned === 'start' && themes.map((r) => r.value).join() === 'light,dark,system' && themes.every((r) => r.icon && r.current === (r.value === 'dark') && r.checked === String(r.value === 'dark')), themes);
     await key('Escape');
     await until(`!document.querySelector('[role=menu]')`, 3000);
     await js(`localStorage.removeItem('una.theme'); delete document.documentElement.dataset.theme`);

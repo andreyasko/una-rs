@@ -10,7 +10,7 @@
 /* Popups: combobox lists, menus, popovers. Shadow-only 20 px corners (16 px compact), 8 px (6 px) inside, no CSS border; forced-colors gets an outline. */
 .ui-popup {
     min-inline-size: 224px; max-block-size: min(360px, var(--available-height, 360px)); overflow: auto; overscroll-behavior: contain;
-    background: var(--surface); color: var(--text); border: 0; border-radius: var(--radius-popup);
+    background: var(--surface); color: var(--text); text-align: start; border: 0; border-radius: var(--radius-popup);
     padding: var(--popup-pad); box-shadow: var(--shadow-2);
     transition: opacity var(--dur-fast), translate var(--dur) var(--ease), scale var(--dur) var(--ease);
     transform-origin: var(--transform-origin, top);

@@ -975,6 +975,7 @@
     "web.studio.permissions.back": "Назад к таблице",
     "web.studio.permissions.by_default": "по умолчанию",
     "web.studio.permissions.cell": "{permission} для роли «{role}»: {state}, {source}",
+    "web.studio.permissions.cell_fixed": "{permission} для роли «{role}»: не разрешено, изменить нельзя",
     "web.studio.permissions.default_quota": "По умолчанию: {quota}.",
     "web.studio.permissions.denied": "не разрешено",
     "web.studio.permissions.filter": "Фильтр разрешений",

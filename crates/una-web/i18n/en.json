@@ -975,6 +975,7 @@
     "web.studio.permissions.back": "Back to the grid",
     "web.studio.permissions.by_default": "by default",
     "web.studio.permissions.cell": "{permission} for {role}: {state}, {source}",
+    "web.studio.permissions.cell_fixed": "{permission} for {role}: not allowed, and can't be",
     "web.studio.permissions.default_quota": "Default: {quota}.",
     "web.studio.permissions.denied": "not allowed",
     "web.studio.permissions.filter": "Filter permissions",

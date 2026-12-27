@@ -1598,7 +1598,13 @@ if (group('studio-areas')) {
     await go('/studio/permissions');
     await until(`${ui('permission-grid')} && document.querySelector('[data-ui="permission-cell"]')`, 8000);
     const grid = await js(`(() => { const g = ${ui('permission-grid')}; return { role: g.getAttribute('role'), label: g.getAttribute('aria-label'), roles: [...g.querySelectorAll('thead th[data-role]')].map((t) => t.dataset.role), modules: g.querySelectorAll('tbody[data-module]').length, tabbable: g.querySelectorAll('[data-r][tabindex="0"]').length }; })()`);
-    check(s, 'permissions: a named grid, roles as columns (none for suspended), permissions grouped by module, one cell in the Tab order', grid.role === 'grid' && grid.roles.includes('member') && !grid.roles.includes('suspended') && grid.modules > 3 && grid.tabbable === 1, grid);
+    check(s, 'permissions: a named grid, roles as columns, permissions grouped by module, one cell in the Tab order', grid.role === 'grid' && grid.roles.includes('member') && grid.roles.includes('suspended') && grid.modules > 3 && grid.tabbable === 1, grid);
+    // Of what a suspended account may do, only what a module declares for it is the site's to change.
+    const cells = await js(`[...document.querySelectorAll('[data-ui="permission-cell"][data-role="suspended"]')].map((c) => [c.closest('tr').dataset.permission, c.dataset.state, c.getAttribute('aria-disabled')])`);
+    const open = cells.filter(([, state]) => state !== 'fixed');
+    await clickOn('tr[data-permission="posts.create"] [data-role="suspended"]');
+    const unmoved = await js(`document.querySelector('tr[data-permission="posts.create"] [data-role="suspended"]').dataset.state`);
+    check(s, 'permissions: a suspended account holds the contact form alone, and no other cell of it can be pressed', open.length === 1 && open[0][0] === 'contact.send' && open[0][1] === 'allowed' && cells.every(([, state, off]) => (state === 'fixed') === (off === 'true')) && unmoved === 'fixed', { open, unmoved });
     await js(`document.querySelector('[data-ui="permission-grid"] [data-r="0"][data-c="0"]').focus()`);
     await key('ArrowRight');
     const right = await js(`[document.activeElement?.dataset.r, document.activeElement?.dataset.c]`);

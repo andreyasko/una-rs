@@ -214,6 +214,7 @@
 .perm-cell.override, .perm-mark.override { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
 .perm-cell:hover { background: var(--surface-2); }
 .perm-cell[aria-disabled='true'] { cursor: default; }
+.perm-cell[data-state='fixed'] { opacity: 0.5; }
 .perm-mark { cursor: default; inline-size: 24px; block-size: 20px; }
 .quota-form { display: flex; flex-wrap: wrap; align-items: end; gap: 0 var(--space-3); inline-size: 100%; }
 .quota-form > .button { margin-block-end: var(--space-4); }

@@ -13,7 +13,7 @@
  * `<nav>` with the same classes (`.u-tabs`, controls.css) and no UI SDK
  * (docs/web-controls.md, "Tabs and segmented controls").
  */
-import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Tabs as Root, TabsList, TabsPanel, TabsTab } from '@ui-sdk/solid/tabs';
 import { attachIndicator, type IndicatorHandle } from '../app/indicator';
@@ -111,15 +111,17 @@ export function Tabs(props: {
                 data-shape={props.shape === 'rounded' ? 'rounded' : undefined}
                 data-orientation={vertical() ? 'vertical' : undefined}
                 aria-label={props.label} ref={mountList}>
-                <For each={props.tabs}>
+                {/* By value, here and below: a list made anew, as when `me()` is asked again, keeps each tab and its panel as they
+                 * are, with what is open or typed in them. */}
+                <For each={props.tabs} keyed={(tab) => tab.value}>
                     {(tab) => (
-                        <TabsTab class="u-tab" data-ui="tab" data-value={tab.value} value={tab.value}>
-                            {tab.icon?.()}
-                            <span>{tab.label}</span>
-                            <Show when={tab.count !== undefined}>
+                        <TabsTab class="u-tab" data-ui="tab" data-value={tab().value} value={tab().value}>
+                            {untrack(() => tab().icon)?.()}
+                            <span>{tab().label}</span>
+                            <Show when={tab().count !== undefined}>
                                 <span class="u-tab-count">
                                     <span class="visually-hidden"> (</span>
-                                    {tab.count}
+                                    {tab().count}
                                     <span class="visually-hidden">)</span>
                                 </span>
                             </Show>
@@ -127,10 +129,10 @@ export function Tabs(props: {
                     )}
                 </For>
             </TabsList>
-            <For each={props.tabs}>
+            <For each={props.tabs} keyed={(tab) => tab.value}>
                 {(tab) => (
-                    <TabsPanel class="ui-tab-panel" data-ui="tab-panel" value={tab.value}>
-                        {tab.panel()}
+                    <TabsPanel class="ui-tab-panel" data-ui="tab-panel" value={tab().value}>
+                        {untrack(() => tab().panel)()}
                     </TabsPanel>
                 )}
             </For>

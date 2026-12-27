@@ -113,7 +113,7 @@ async fn apply_change(state: &AppState, what: &str) {
     }
 }
 
-async fn catch_up(state: &AppState, signals: &Signals) {
+pub(crate) async fn catch_up(state: &AppState, signals: &Signals) {
     extension::run_hooks(state, None, None).await;
     if let Err(e) = state.modules().reload(state.db()).await {
         warn!(error = %e, "failed to reload modules");

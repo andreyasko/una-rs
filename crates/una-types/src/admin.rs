@@ -185,7 +185,7 @@ async fn list_manifests(
            FROM type_manifests
            WHERE ($1::type_manifest_status IS NULL OR status = $1)
              AND ($2::text IS NULL OR type_key = $2)
-             AND ($3::bigint IS NULL OR id < $3)
+             AND id < COALESCE($3::bigint, 9223372036854775807)
            ORDER BY id DESC
            LIMIT $4"#,
         query.status as Option<TypeManifestStatus>,

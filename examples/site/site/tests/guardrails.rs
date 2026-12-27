@@ -42,14 +42,10 @@ fn budgets() -> Vec<Budget> {
 async fn seed(app: &TestApp) {
     for name in ["ana", "bob", "cyd"] {
         let member = app.member(name).await;
-        let reply = app
-            .post(
-                "/api/v1/hello/greetings",
-                &member.auth,
-                json!({ "body": format!("Hi from {name}") }),
-            )
+        app.item_by(&member, "/api/v1/hello/greetings")
+            .set("body", format!("Hi from {name}"))
+            .create()
             .await;
-        assert_eq!(reply.status, 201, "{}", reply.body);
     }
 }
 

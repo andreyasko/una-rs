@@ -59,11 +59,14 @@ export function NotificationSettings(): JSX.Element {
             if (mine === round && !shown) setFailure(e);
         }
     };
-    // The settings are the acting profile's.
+    // The settings are the acting profile's: read again for another one, not each time `/me` is asked again, as after
+    // the email switches above and whenever the site's settings are saved.
+    let whose: string | null = null;
     createEffect(
         () => me()?.active_profile_id ?? null,
         (profile) => {
-            if (!profile) return;
+            if (!profile || profile === whose) return;
+            whose = profile;
             put(null);
             void load();
         },

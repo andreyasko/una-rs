@@ -305,7 +305,7 @@ impl EraseProfile {
         };
         let mut tx = state.db().rw().begin().await?;
         Enqueue::new(&next)?
-            .run_at(chrono::Utc::now() + HOLD_WAIT)
+            .run_at(state.clock().database_now() + HOLD_WAIT)
             .unique_key(format!(
                 "{}:{}:{}",
                 Self::KIND,

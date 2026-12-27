@@ -424,7 +424,7 @@ function Writing(props: Parameters<typeof Composer>[0] & { account: string; prof
                             queueMicrotask(() => h.focus());
                         }}
                         onInput={input}
-                        onFiles={editing ? undefined : attach}
+                        onFiles={editing || !can('media.upload') ? undefined : attach}
                         onSubmit={() => void submit()}
                     />
                     <Show when={bodyError()}>

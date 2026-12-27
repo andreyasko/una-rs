@@ -521,7 +521,7 @@ async fn queue_subscribers(state: &AppState, e: Envelope<CommentCreated>) -> any
             &skip,
             FAN_OUT_BATCH,
         )
-        .fetch_all(state.db().ro())
+        .fetch_all(&mut *tx)
         .await?;
         let (Some(first), Some(last)) = (batch.first().copied(), batch.last()) else {
             break;

@@ -7,7 +7,6 @@ use std::collections::BTreeSet;
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use una_acl::{Acl, Granted, OWNER, OwnerChange, StudioRoleProps};
@@ -427,7 +426,10 @@ async fn grant_studio_role(
             return Err(Error::forbidden("owners_only").into());
         }
     }
-    if grant.expires_at.is_some_and(|at| at <= Utc::now()) {
+    if grant
+        .expires_at
+        .is_some_and(|at| at <= state.clock().database_now())
+    {
         return Err(
             Error::invalid("expires_at", "invalid_expiry", "Pick a time in the future.").into(),
         );

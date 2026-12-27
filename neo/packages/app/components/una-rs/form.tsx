@@ -266,6 +266,7 @@ const MESSAGES: Record<string, string> = {
     invalid_code: 'That code didn\'t work. Check it and try again.',
     invalid_token: 'This sign-in took too long. Start again.',
     account_suspended: 'This account is suspended.',
+    feature_off: 'This is switched off on this site.',
     registration_closed: 'New accounts aren\'t open right now.',
     invite_required: 'Joining needs an invitation.',
     invite_invalid: 'This invitation has expired or was already used.',

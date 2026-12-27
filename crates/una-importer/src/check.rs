@@ -241,15 +241,14 @@ async fn read_site(source: &MySqlPool) -> anyhow::Result<SiteSummary> {
         confirmation_type: read_option(source, "sys_account_confirmation_type").await?,
         ..SiteSummary::default()
     };
-    if site.una_version.is_none()
-        && let Ok(Some(row)) = sqlx::query("SELECT version FROM sys_modules WHERE name = 'system'")
-            .fetch_optional(source)
-            .await
-    {
-        let v = source::text(&row, "version");
-        if !v.is_empty() {
-            site.una_version = Some(v);
-        }
+    if site.una_version.is_none() {
+        let rows = sqlx::query("SELECT version FROM sys_modules WHERE name = 'system'")
+            .fetch_all(source)
+            .await;
+        site.una_version = source::rows_if_there(rows)?
+            .first()
+            .map(|row| source::text(row, "version"))
+            .filter(|v| !v.is_empty());
     }
     match sqlx::query("SELECT Name FROM sys_localization_languages WHERE Enabled = 1 ORDER BY Name")
         .fetch_all(source)
@@ -725,43 +724,38 @@ async fn count_not_imported(source: &MySqlPool) -> anyhow::Result<BTreeMap<Strin
     .into_iter()
     .collect();
 
-    if let Ok(rows) =
-        sqlx::query("SELECT type, COUNT(*) AS n FROM bx_timeline_events GROUP BY type")
-            .fetch_all(source)
-            .await
-    {
-        for row in rows {
-            let kind = source::text(&row, "type");
-            let n = source::int(&row, "n").max(0) as u64;
-            let module = kind.split('_').take(2).collect::<Vec<_>>().join("_");
-            if n > 0
-                && !kind.is_empty()
-                && kind != "timeline_common_post"
-                && kind != "timeline_common_repost"
-                && !known_modules.contains(kind.as_str())
-                && !known_modules.contains(module.as_str())
-            {
-                out.insert(format!("timeline_events:{kind}"), n);
-            }
+    let events = sqlx::query("SELECT type, COUNT(*) AS n FROM bx_timeline_events GROUP BY type")
+        .fetch_all(source)
+        .await;
+    for row in source::rows_if_there(events)? {
+        let kind = source::text(&row, "type");
+        let n = source::int(&row, "n").max(0) as u64;
+        let module = kind.split('_').take(2).collect::<Vec<_>>().join("_");
+        if n > 0
+            && !kind.is_empty()
+            && kind != "timeline_common_post"
+            && kind != "timeline_common_repost"
+            && !known_modules.contains(kind.as_str())
+            && !known_modules.contains(module.as_str())
+        {
+            out.insert(format!("timeline_events:{kind}"), n);
         }
     }
 
-    if let Ok(rows) = sqlx::query(
+    let pages = sqlx::query(
         "SELECT module, COUNT(*) AS n FROM sys_objects_page WHERE deletable = 1 GROUP BY module",
     )
     .fetch_all(source)
-    .await
-    {
-        for row in rows {
-            let module = source::text(&row, "module");
-            let n = source::int(&row, "n").max(0) as u64;
-            if n > 0
-                && !module.is_empty()
-                && module != "custom"
-                && !known_modules.contains(module.as_str())
-            {
-                out.insert(format!("module_pages:{module}"), n);
-            }
+    .await;
+    for row in source::rows_if_there(pages)? {
+        let module = source::text(&row, "module");
+        let n = source::int(&row, "n").max(0) as u64;
+        if n > 0
+            && !module.is_empty()
+            && module != "custom"
+            && !known_modules.contains(module.as_str())
+        {
+            out.insert(format!("module_pages:{module}"), n);
         }
     }
 

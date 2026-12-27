@@ -23974,7 +23974,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `revision_not_published`, `core_module`, `required_by`, or `missing_dependency`. */
+            /** @description `revision_not_published`, `revision_conflict` (another revision was published meanwhile: try again), `core_module`, `required_by`, or `missing_dependency`. */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];

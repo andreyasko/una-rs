@@ -87,6 +87,11 @@ async fn the_marks_to_keep_arent_read_to_find_the_old_ones(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
+    // What the deletes read is counted from here.
+    sqlx::query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+        .execute(&pool)
+        .await
+        .expect("pg_stat_statements must be preloaded (see docker-compose.yml)");
     let deletes = deletes(&app, &pool, "social.prune_view_marks", "view_marks").await;
     assert_eq!(deletes, 2, "one batch, and the repeat that found nothing");
     let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM view_marks")
@@ -94,7 +99,6 @@ async fn the_marks_to_keep_arent_read_to_find_the_old_ones(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(kept, 99_900);
-    // As `TestApp::statements` left the statistics.
     let pages: i64 = sqlx::query_scalar(
         "SELECT sum(shared_blks_hit + shared_blks_read)::bigint FROM pg_stat_statements
          WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())

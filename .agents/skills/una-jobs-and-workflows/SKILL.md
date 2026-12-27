@@ -9,6 +9,8 @@ description: Write una-rs background jobs, cron entries and durable multi-step w
 
 ## 1. A Job
 
+`una make job <module> <name>` writes this file and says how to register and queue it.
+
 ```rust
 #[derive(Serialize, Deserialize)]
 pub struct SendReminder { pub note: Id }

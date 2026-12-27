@@ -137,7 +137,7 @@ pub async fn list(db: &Db, filter: &WorkflowListFilter) -> sqlx::Result<Vec<Work
            WHERE ($1::workflow_status IS NULL OR status = $1)
              AND ($2::text IS NULL OR kind = $2)
              AND ($3::text IS NULL OR (status = 'waiting' AND wait_kind = $3))
-             AND ($4::bigint IS NULL OR id < $4)
+             AND id < COALESCE($4::bigint, 9223372036854775807)
            ORDER BY id DESC
            LIMIT $5"#,
         filter.status as Option<WorkflowStatus>,

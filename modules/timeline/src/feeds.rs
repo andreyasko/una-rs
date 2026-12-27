@@ -146,19 +146,69 @@ enum Scope {
     Timeline(Id),
 }
 
-fn push_scope(sql: &mut QueryBuilder<Postgres>, scope: Scope) {
-    match scope {
-        Scope::Public => {
-            sql.push("a.verb = 'posted' AND c.audience = 'public' AND ");
-        }
-        Scope::Timeline(owner) => {
-            sql.push("(a.owner_id = ")
-                .push_bind(owner.get())
-                .push(" OR (a.actor_id = ")
-                .push_bind(owner.get())
-                .push(" AND NOT a.actor_hidden)) AND ");
+/// What one part of a feed reads. A timeline is two, each in the order of
+/// its own index: as one `OR` neither index gives the order, and a page read
+/// every activity of the profile, or every newer one of the site.
+#[derive(Clone, Copy)]
+enum Source {
+    Public,
+    /// What is on the profile's timeline, whoever did it.
+    OwnedBy(Id),
+    /// What the profile did elsewhere: `activities_actor_elsewhere`.
+    ElsewhereBy(Id),
+}
+
+impl Scope {
+    fn sources(self) -> Vec<Source> {
+        match self {
+            Self::Public => vec![Source::Public],
+            Self::Timeline(owner) => vec![Source::OwnedBy(owner), Source::ElsewhereBy(owner)],
         }
     }
+}
+
+impl Source {
+    /// Newest first, in the words of the source's index. The planner leaves
+    /// a column an `=` holds out of the order; given the range of
+    /// [`push_source`] it keeps it, so only that index has the order. By the
+    /// id alone it may walk the site's newest activities instead, which for
+    /// a profile gone quiet are all somebody else's.
+    fn newest_first(self) -> &'static str {
+        match self {
+            Self::Public => "a.id DESC",
+            Self::OwnedBy(_) => "a.owner_id, a.id DESC",
+            Self::ElsewhereBy(_) => "a.actor_id, a.id DESC",
+        }
+    }
+
+    /// Leaves out what the first page shows above the rest.
+    fn not_on_top(self) -> &'static str {
+        match self {
+            Self::Public => " AND a.sticky_at IS NULL",
+            Self::OwnedBy(_) => " AND a.pinned_at IS NULL",
+            Self::ElsewhereBy(_) => "",
+        }
+    }
+}
+
+fn push_source(sql: &mut QueryBuilder<Postgres>, source: Source) {
+    let (column, id) = match source {
+        Source::Public => {
+            sql.push("a.verb = 'posted' AND c.audience = 'public' AND ");
+            return;
+        }
+        Source::OwnedBy(owner) => ("a.owner_id", owner),
+        Source::ElsewhereBy(actor) => {
+            sql.push("NOT a.actor_hidden AND a.owner_id IS DISTINCT FROM a.actor_id AND ");
+            ("a.actor_id", actor)
+        }
+    };
+    sql.push(column)
+        .push(" BETWEEN ")
+        .push_bind(id.get())
+        .push(" AND ")
+        .push_bind(id.get())
+        .push(" AND ");
 }
 
 /// Appends the activities shown above the first page: sticky ones in
@@ -169,21 +219,46 @@ fn push_tops(sql: &mut QueryBuilder<Postgres>, state: &AppState, ctx: &ViewerCtx
         Scope::Timeline(_) => "a.pinned_at",
     };
     push_part(sql, 0, top_at);
-    push_scope(sql, scope);
+    push_source(
+        sql,
+        match scope {
+            Scope::Public => Source::Public,
+            Scope::Timeline(owner) => Source::OwnedBy(owner),
+        },
+    );
     push_filter(sql, ctx, matches!(scope, Scope::Public));
     match scope {
         Scope::Public => sql
             .push(" AND a.sticky_at IS NOT NULL ORDER BY a.sticky_at DESC LIMIT ")
             .push_bind(MAX_STICKY),
-        Scope::Timeline(owner) => sql
-            .push(" AND a.owner_id = ")
-            .push_bind(owner.get())
+        Scope::Timeline(_) => sql
             .push(" AND a.pinned_at IS NOT NULL ORDER BY a.pinned_at DESC LIMIT ")
             .push_bind(i64::from(
                 state.settings().get::<TimelineSettings>().max_pinned,
             )),
     };
     sql.push(")");
+}
+
+/// Appends the newest activities of one source, below `after`.
+fn push_page(
+    sql: &mut QueryBuilder<Postgres>,
+    ctx: &ViewerCtx,
+    scope: Scope,
+    source: Source,
+    after: Option<Before>,
+    limit: i64,
+) {
+    push_part(sql, 1, "NULL::timestamptz");
+    push_source(sql, source);
+    push_filter(sql, ctx, matches!(scope, Scope::Public));
+    sql.push(source.not_on_top());
+    if let Some(Before(before)) = after {
+        sql.push(" AND a.id < ").push_bind(before.get());
+    }
+    sql.push(format!(" ORDER BY {} LIMIT ", source.newest_first()))
+        .push_bind(limit)
+        .push(")");
 }
 
 /// A chronological feed in one query, with its tops on the first page.
@@ -199,22 +274,12 @@ async fn chronological(
         push_tops(&mut sql, state, ctx, scope);
         sql.push(" UNION ALL ");
     }
-    push_part(&mut sql, 1, "NULL::timestamptz");
-    push_scope(&mut sql, scope);
-    push_filter(&mut sql, ctx, matches!(scope, Scope::Public));
-    match scope {
-        Scope::Public => sql.push(" AND a.sticky_at IS NULL"),
-        Scope::Timeline(owner) => sql
-            .push(" AND NOT (a.pinned_at IS NOT NULL AND a.owner_id IS NOT DISTINCT FROM ")
-            .push_bind(owner.get())
-            .push(")"),
-    };
-    if let Some(Before(before)) = after {
-        sql.push(" AND a.id < ").push_bind(before.get());
+    for (n, source) in scope.sources().into_iter().enumerate() {
+        if n > 0 {
+            sql.push(" UNION ALL ");
+        }
+        push_page(&mut sql, ctx, scope, source, after, request.fetch_limit());
     }
-    sql.push(" ORDER BY a.id DESC LIMIT ")
-        .push_bind(request.fetch_limit())
-        .push(")");
     let (mut rows, page) = fetch_parts(state, sql).await?;
     let page = Page::from_overfetch(page, request.limit(), |r| Before(r.id));
     rows.extend(page.items);
@@ -576,4 +641,56 @@ async fn timeline(
         items,
         next_cursor: window.next,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// How Postgres reads one source's page when it may neither sort nor
+    /// scan the table, so that a plan which has the order from its index is
+    /// taken however few rows there are.
+    async fn plan(pool: &sqlx::PgPool, source: Source) -> String {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::raw_sql(
+            "SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off;
+             SET LOCAL enable_sort = off; SET LOCAL enable_incremental_sort = off",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let mut sql = QueryBuilder::new("EXPLAIN SELECT * FROM (");
+        let (ctx, after) = (ViewerCtx::guest(), Some(Before(Id::from_raw(9))));
+        push_page(
+            &mut sql,
+            &ctx,
+            Scope::Timeline(Id::from_raw(1)),
+            source,
+            after,
+            21,
+        );
+        sql.push(") u");
+        let lines: Vec<String> = sql.build_query_scalar().fetch_all(&mut *tx).await.unwrap();
+        lines.join("\n")
+    }
+
+    /// Any other plan reads every activity of the profile, or the site's.
+    #[sqlx::test(migrator = "una_db::MIGRATOR")]
+    async fn a_timeline_is_read_in_the_order_of_its_indexes(pool: sqlx::PgPool) {
+        for (source, index) in [
+            (Source::OwnedBy(Id::from_raw(1)), "activities_owner"),
+            (
+                Source::ElsewhereBy(Id::from_raw(1)),
+                "activities_actor_elsewhere",
+            ),
+        ] {
+            let plan = plan(&pool, source).await;
+            assert!(
+                plan.contains(&format!("using {index} on activities")) && !plan.contains("Sort"),
+                "{plan}"
+            );
+        }
+    }
 }

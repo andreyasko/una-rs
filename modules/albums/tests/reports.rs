@@ -10,11 +10,11 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::json;
 use sqlx::PgPool;
-use una_testkit::{Auth, Member, TestApp, blocked};
+use una_testkit::{Auth, Member, TestApp, blocked, racing};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
-        pool,
+        &racing(pool),
         vec![
             Arc::new(una_graph::GraphModule),
             Arc::new(una_content::ContentModule),

@@ -202,11 +202,11 @@ async fn list_signals(
     let rows = sqlx::query!(
         r#"SELECT id, signal_key, pack_key, label_en, label_ru, event_type,
                   filter_type_key, action_kind, action_config, daily_budget,
-                  CASE WHEN budget_day = CURRENT_DATE THEN fired_today ELSE 0 END AS "fired_today!",
+                  CASE WHEN budget_day = now()::date THEN fired_today ELSE 0 END AS "fired_today!",
                   enabled, created_by, created_at, updated_at
            FROM declared_signals
            WHERE ($1::text IS NULL OR event_type = $1)
-             AND ($2::bigint IS NULL OR id < $2)
+             AND id < COALESCE($2::bigint, 9223372036854775807)
            ORDER BY id DESC
            LIMIT $3"#,
         query.event_type.as_deref(),
@@ -341,7 +341,7 @@ async fn set_signal_enabled(
            WHERE id = $1
            RETURNING id, signal_key, pack_key, label_en, label_ru, event_type,
                      filter_type_key, action_kind, action_config, daily_budget,
-                     CASE WHEN budget_day = CURRENT_DATE THEN fired_today ELSE 0 END AS "fired_today!",
+                     CASE WHEN budget_day = now()::date THEN fired_today ELSE 0 END AS "fired_today!",
                      enabled, created_by, created_at, updated_at"#,
         id.get(),
         req.enabled,
@@ -473,13 +473,13 @@ pub(crate) async fn fire_item_created(
 ) -> una_core::Result<usize> {
     let fired = sqlx::query!(
         "UPDATE declared_signals
-         SET fired_today = CASE WHEN budget_day = CURRENT_DATE THEN fired_today + 1 ELSE 1 END,
-             budget_day = CURRENT_DATE,
+         SET fired_today = CASE WHEN budget_day = now()::date THEN fired_today + 1 ELSE 1 END,
+             budget_day = now()::date,
              updated_at = now()
          WHERE enabled
            AND event_type = 'types.item_created'
            AND (filter_type_key IS NULL OR filter_type_key = $1)
-           AND (budget_day < CURRENT_DATE OR fired_today < daily_budget)
+           AND (budget_day < now()::date OR fired_today < daily_budget)
          RETURNING signal_key, action_kind",
         type_key,
     )

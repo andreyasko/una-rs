@@ -335,7 +335,7 @@ export function Writer(props: {
                                 setEmpty(!h.value());
                             }}
                             onInput={changed}
-                            onFiles={attach}
+                            onFiles={can('media.upload') ? attach : undefined}
                             onKey={onKey}
                             people={props.people}
                         />

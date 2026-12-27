@@ -2214,6 +2214,15 @@ async fn what_the_site_holds_of_a_person_is_in_their_export(pool: PgPool) {
     assert!(refused(kind, vec![("planted.id", Exported::In("planted"))]).await);
 }
 
+/// A site that leaves a module out isn't asked for the module's part.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_left_out_modules_part_of_the_export_is_not_missed(pool: PgPool) {
+    let mut fewer = modules::all();
+    fewer.retain(|m| m.manifest().name != "agents");
+    let app = TestApp::with_modules(&pool, fewer, |_| {}).await;
+    guardrails::export_is_declared(&app, &[]).await;
+}
+
 /// Discovery states the limits the socket enforces, from the same constants,
 /// and the ping interval the server is configured with.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -2701,6 +2710,28 @@ fn calls_out_have_spans() {
             1,
             "`outbound::send` itself",
         )],
+    );
+}
+
+/// Deep pages cost what first ones do under a generic plan too.
+#[test]
+fn cursors_stay_index_conditions() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    guardrails::cursors_stay_index_conditions(
+        &root,
+        &["crates", "modules", "bin"],
+        &[
+            (
+                "crates/una-admin/src/audit_log.rs",
+                2,
+                "`until` is a filter; the page's bound is on the id",
+            ),
+            (
+                "crates/una-search/src/lib.rs",
+                1,
+                "people found are ordered by how well they match, which no index holds",
+            ),
+        ],
     );
 }
 

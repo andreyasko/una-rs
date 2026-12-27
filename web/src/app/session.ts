@@ -9,7 +9,12 @@ import { createSignal } from 'solid-js';
 import { csrfCookie, get, onCsrfFailed, onSessionLost, Problem, setCsrf, type Me } from './api';
 import { takeMe } from './embedded';
 
-const [me, setMeNow] = createSignal<Me | null | undefined>(undefined);
+/**
+ * What `/me` said, but the token, which `api.ts` holds. Every open page asks again when anything of the site's settings
+ * is saved: an answer that says the same is no change, and nothing that reads `me()` is drawn or asked for again.
+ */
+const said = (m: Me | null | undefined) => JSON.stringify(m, (key, value) => (key === 'csrf_token' ? undefined : value));
+const [me, setMeNow] = createSignal<Me | null | undefined>(undefined, { equals: (a, b) => said(a) === said(b) });
 export { me };
 
 /**
@@ -28,6 +33,12 @@ export const standingOf = (m: Me | null | undefined) => m?.standing?.state ?? nu
  * off what it allows (Studio's feature switches). Otherwise what it does isn't offered; una-rs refuses it anyway.
  */
 export const can = (permission: string): boolean => me()?.permissions.includes(permission) ?? false;
+
+/**
+ * Whether `/me` says the viewer may not. What an item says of them (`viewer.can_react`) was true when it was read;
+ * `/me` is asked again as soon as the site's switches change, so an open page closes with it.
+ */
+export const denied = (permission: string): boolean => !!me() && !can(permission);
 
 function setMe(m: Me | null) {
     const was = me();

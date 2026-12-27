@@ -300,13 +300,7 @@ async fn tell(
     provider: &str,
     key: Option<Id>,
 ) -> Result<()> {
-    let name = match service::default_profile(conn, account).await? {
-        Some(id) => service::load_profile(state.db(), id)
-            .await?
-            .map(|p| p.display_name)
-            .unwrap_or_default(),
-        None => String::new(),
-    };
+    let name = service::mail_name(&mut *conn, account).await?;
     let provider = state
         .try_ext::<ExternalProviders>()
         .and_then(|p| p.get(provider).map(|p| p.name.clone()))

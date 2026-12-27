@@ -17,7 +17,7 @@ use una_core::Id;
 use una_kernel::{AppState, Channel, Manifest, Module, NoData, NotificationSpec, Registrar};
 use una_notify::Note;
 use una_notify::outgoing::{Describer, Describers, Said, Waiting};
-use una_testkit::{Member, TestApp};
+use una_testkit::{Member, TestApp, racing};
 
 const MENTIONED: &str = "social.mentioned";
 const WAITING: &str = "bells.waiting";
@@ -363,7 +363,7 @@ async fn a_block_under_way_is_waited_for(pool: PgPool) {
 /// of somebody else in it isn't left with one nothing would take.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn an_erasure_waits_for_a_fan_out_that_waits(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let author = app.member("author").await;
     let (ana, leaver) = (app.member("ana").await, app.member("leaver").await);
     app.confirm(&leaver).await;
@@ -411,7 +411,7 @@ async fn an_erasure_waits_for_a_fan_out_that_waits(pool: PgPool) {
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn overlapping_fan_outs_dont_stop_each_other(pool: PgPool) {
     const FANS: i64 = 120;
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let author = app.member("author").await;
     let (blocker, leaver) = (app.member("blocker").await, app.member("leaver").await);
     app.confirm(&leaver).await;

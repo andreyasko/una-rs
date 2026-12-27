@@ -2,6 +2,7 @@
 
 use std::io::Cursor;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use image::{ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
@@ -256,15 +257,7 @@ async fn unattached_uploads_expire(pool: PgPool) {
         .to_owned();
     assert_eq!(app.raw(&url).await.0, StatusCode::OK);
 
-    sqlx::query("UPDATE media SET expires_at = now() - interval '1 minute'")
-        .execute(&pool)
-        .await
-        .unwrap();
-    let mut conn = pool.acquire().await.unwrap();
-    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'media.prune_uploads', 'null')")
-        .execute(&mut *conn)
-        .await
-        .unwrap();
+    app.travel(Duration::from_hours(24)).await;
     app.kernel.run_pending().await.unwrap();
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM media")
         .fetch_one(&pool)

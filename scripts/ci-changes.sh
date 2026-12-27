@@ -124,8 +124,8 @@ while IFS= read -r path; do
         AGENTS.md)
             rust=true ;;
 
-        # External site example only needs the site lane.
-        examples/site/*)
+        # External site example, and what its job runs, only need the site lane.
+        examples/site/*|scripts/follow-make-kind.py)
             site=true ;;
 
         # Web app & shared generated schema / message fixtures.

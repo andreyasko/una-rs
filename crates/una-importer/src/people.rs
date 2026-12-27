@@ -12,7 +12,7 @@ use una_kernel::roles;
 
 use crate::fields::{Raw, raw};
 use crate::map::{self, Entity, Held};
-use crate::source::{clip, int, rows_if_installed, text, time};
+use crate::source::{clip, count_if_installed, int, rows_if_installed, text, time};
 use crate::{BATCH, Import};
 
 pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
@@ -66,6 +66,30 @@ pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
         remove_accounts(import).await?;
     }
     Ok(())
+}
+
+/// Of `profiles`, those deleted here, alone (`DELETE /profiles/{id}`) or
+/// with their account. The importer itself only suspends a profile, so
+/// `deleted` is always someone's doing; a group outlives the account that
+/// made it. Asked of the database a batch at a time, as a profile may go
+/// while a run is on.
+///
+/// One deleted alone that UNA still has isn't among them after the profiles'
+/// step, which gives it UNA's status again.
+pub(crate) async fn gone(
+    conn: impl sqlx::PgExecutor<'_>,
+    profiles: &[i64],
+) -> anyhow::Result<HashSet<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT p.id AS "id: Id" FROM profiles p JOIN accounts a ON a.id = p.account_id
+           WHERE p.id = ANY($1)
+             AND (p.status = 'deleted' OR (p.kind <> 'group' AND a.status = 'deleted'))"#,
+        profiles,
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .collect())
 }
 
 /// What a batch of accounts is written against.
@@ -474,7 +498,7 @@ struct RememberedPrivacy {
 
 /// Person, organization and group profiles, with groups' settings.
 pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
-    let mut links = seo_links(import).await;
+    let mut links = seo_links(import).await?;
     drop_retired(import, &mut links).await?;
     read_profile_owners(import).await?;
     let accounts: Vec<i64> = import
@@ -523,20 +547,20 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
 }
 
 /// UNA's addresses of profile pages, by module and the row's id.
-async fn seo_links(import: &Import<'_>) -> HashMap<(String, i64), String> {
-    sqlx::query(
+async fn seo_links(import: &Import<'_>) -> anyhow::Result<HashMap<(String, i64), String>> {
+    let rows = sqlx::query(
         "SELECT module, param_value, uri FROM sys_seo_links
          WHERE module IN ('bx_persons', 'bx_organizations', 'bx_groups') AND param_name = 'id'",
     )
     .fetch_all(&import.source)
-    .await
-    .unwrap_or_default()
-    .iter()
-    .map(|r| {
-        let id = text(r, "param_value").parse().unwrap_or(0);
-        ((text(r, "module"), id), text(r, "uri"))
-    })
-    .collect()
+    .await;
+    Ok(rows_if_installed(rows)?
+        .iter()
+        .map(|r| {
+            let id = text(r, "param_value").parse().unwrap_or(0);
+            ((text(r, "module"), id), text(r, "uri"))
+        })
+        .collect())
 }
 
 /// Leaves out the addresses of profiles deleted here since: their handles
@@ -1390,11 +1414,11 @@ fn plan(
                 (Some(_), Some(_)) | (None, Some(_)) => {}
                 // Taken away here, now or on an earlier run.
                 (Some(_), None) => {
-                    import.report.note(name, "role_removed_in_una_rs");
+                    import.report.skip(name, "role_removed_in_una_rs");
                     mine.removed.insert((*role).to_owned());
                 }
                 (None, None) if before.removed.contains(*role) => {
-                    import.report.note(name, "role_removed_in_una_rs");
+                    import.report.skip(name, "role_removed_in_una_rs");
                     mine.removed.insert((*role).to_owned());
                 }
                 (None, None) => plan.inserts.push((*legacy, holder.get(), role, *until)),
@@ -1707,7 +1731,31 @@ pub(crate) async fn roles(import: &mut Import<'_>) -> anyhow::Result<()> {
     remember(&mut tx, On::Account, for_accounts.now).await?;
     remember(&mut tx, On::Profile, for_profiles.now).await?;
     report_admins(import, &mut tx, &ours, &masters).await?;
+    count_roles(import, &mut tx, On::Account, &accounts_given, &accounts).await?;
+    count_roles(import, &mut tx, On::Profile, &profiles_given, &profiles).await?;
     tx.commit().await?;
+    Ok(())
+}
+
+/// Counts the roles UNA gives that their holders have, read back from the
+/// table: one nothing accounts for shows in the report.
+async fn count_roles(
+    import: &mut Import<'_>,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    on: On,
+    given: &Given,
+    holders: &BTreeMap<i64, Id>,
+) -> anyhow::Result<()> {
+    let ids: Vec<i64> = holders.values().map(|id| id.get()).collect();
+    let rows = rows_of(tx, on, &ids).await?;
+    let here = given
+        .iter()
+        .filter_map(|(legacy, roles)| Some((holders.get(legacy)?.get(), roles)))
+        .flat_map(|(holder, roles)| roles.keys().map(move |role| (holder, (*role).to_owned())))
+        .filter(|key| rows.contains_key(key))
+        .count();
+    let read = import.report.counts(on.name()).read;
+    import.report.hold(on.name(), read as i64, here as i64);
     Ok(())
 }
 
@@ -2115,22 +2163,26 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
     .fetch_all(&import.source)
     .await;
     let owners = rows_if_installed(owners)?;
-    let roles: HashMap<(i64, i64), i64> =
-        sqlx::query("SELECT group_profile_id, fan_id, role FROM bx_groups_admins")
-            .fetch_all(&import.source)
-            .await
-            .unwrap_or_default()
-            .iter()
-            .map(|r| {
-                (
-                    (int(r, "group_profile_id"), int(r, "fan_id")),
-                    int(r, "role"),
-                )
-            })
-            .collect();
-    let fans = sqlx::query("SELECT initiator, content, mutual, added FROM bx_groups_fans")
+    // Read whole or not at all: without them every admin would be written
+    // as a member.
+    let admins = sqlx::query("SELECT group_profile_id, fan_id, role FROM bx_groups_admins")
         .fetch_all(&import.source)
         .await;
+    let roles: HashMap<(i64, i64), i64> = rows_if_installed(admins)?
+        .iter()
+        .map(|r| {
+            (
+                (int(r, "group_profile_id"), int(r, "fan_id")),
+                int(r, "role"),
+            )
+        })
+        .collect();
+    let fans = sqlx::query(
+        "SELECT f.initiator, f.content, f.mutual, f.added, p.type AS content_type
+         FROM bx_groups_fans f LEFT JOIN sys_profiles p ON p.id = f.content",
+    )
+    .fetch_all(&import.source)
+    .await;
     let fans = rows_if_installed(fans)?;
     let mut tx = import.state.db().rw().begin().await?;
     for row in &owners {
@@ -2151,8 +2203,9 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
         .execute(&mut *tx)
         .await?;
     }
+    let mut brought = Vec::new();
     for row in &fans {
-        member(import, &mut tx, row, &roles).await?;
+        brought.extend(member(import, &mut tx, row, &roles).await?);
     }
     let groups: Vec<i64> = import
         .groups
@@ -2171,20 +2224,71 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    count_members(import, &brought).await
+}
+
+/// Counts UNA's memberships, and those of them that are here, read back
+/// from the table.
+async fn count_members(import: &mut Import<'_>, brought: &[(Id, Id)]) -> anyhow::Result<()> {
+    // The member's row of each two, and what a group asked of someone.
+    let source = count_if_installed(
+        &import.source,
+        "SELECT COUNT(*) FROM bx_groups_fans f LEFT JOIN sys_profiles p ON p.id = f.content
+         WHERE p.type = 'bx_groups' OR f.mutual = 0",
+    )
+    .await?;
+    let (mut here, mut banned) = (0, 0);
+    for chunk in brought.chunks(5_000) {
+        let groups: Vec<i64> = chunk.iter().map(|b| b.0.get()).collect();
+        let members: Vec<i64> = chunk.iter().map(|b| b.1.get()).collect();
+        // A ban is a row of the same table, and no membership.
+        let held = sqlx::query!(
+            r#"SELECT count(*) FILTER (WHERE x.status <> 'banned') AS "here!",
+                      count(*) FILTER (WHERE x.status = 'banned') AS "banned!"
+               FROM UNNEST($1::bigint[], $2::bigint[]) AS u (g, m)
+               JOIN group_members x ON x.group_id = u.g AND x.profile_id = u.m"#,
+            &groups,
+            &members,
+        )
+        .fetch_one(import.state.db().rw())
+        .await?;
+        here += held.here;
+        banned += held.banned;
+    }
+    if banned > 0 {
+        let skipped = &mut import.report.counts(MEMBER).skipped;
+        *skipped.entry("banned").or_default() += banned as u64;
+    }
+    import.report.hold(MEMBER, source, here);
     Ok(())
 }
 
+/// What memberships of groups are counted as.
+const MEMBER: &str = "group_member";
+
+/// Brings one of UNA's memberships; answers the group and the member here.
 async fn member(
     import: &mut Import<'_>,
     tx: &mut PgConnection,
     row: &MySqlRow,
     roles: &HashMap<(i64, i64), i64>,
-) -> anyhow::Result<()> {
-    let name = "group_member";
+) -> anyhow::Result<Option<(Id, Id)>> {
+    let name = MEMBER;
     let (member, group) = (int(row, "initiator"), int(row, "content"));
-    // Accepted fans have a row each way; read the member's.
-    if !import.groups.contains_key(&group) {
-        return Ok(());
+    // Accepted fans have a row each way; read the member's. The group's
+    // alone is an invitation nobody has answered.
+    if text(row, "content_type") != "bx_groups" {
+        if int(row, "mutual") == 0 {
+            import.report.counts(name).read += 1;
+            let of_group = import.groups.contains_key(&member);
+            let reason = if of_group {
+                "invited_by_group"
+            } else {
+                "no_profile"
+            };
+            import.report.skip(name, reason);
+        }
+        return Ok(None);
     }
     import.report.counts(name).read += 1;
     let (Some(group_id), Some(member_id)) = (
@@ -2192,7 +2296,7 @@ async fn member(
         import.id(Entity::Profile, member),
     ) else {
         import.report.skip(name, "no_profile");
-        return Ok(());
+        return Ok(None);
     };
     let status = if int(row, "mutual") != 0 {
         "active"
@@ -2224,7 +2328,7 @@ async fn member(
         .execute(&mut *tx)
         .await?;
     import.report.counts(name).imported += 1;
-    Ok(())
+    Ok(Some((group_id, member_id)))
 }
 
 #[cfg(test)]

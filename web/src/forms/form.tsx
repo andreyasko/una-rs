@@ -438,7 +438,7 @@ export function LayoutForm(props: { form: Form; heading?: string; onSaved?: (ans
                                 untouched.set(field.name, h.value());
                             }}
                             onInput={() => edit(field.name)}
-                            onFiles={attachments ? (picked) => attach(attachments, picked) : undefined}
+                            onFiles={attachments && can('media.upload') ? (picked) => attach(attachments, picked) : undefined}
                             onSubmit={() => void submit()}
                         />
                         {notes}

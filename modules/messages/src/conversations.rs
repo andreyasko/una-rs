@@ -514,7 +514,7 @@ async fn inbox_rows(
                  SELECT 1 FROM conversation_members o JOIN profiles p ON p.id = o.profile_id
                  WHERE o.conversation_id = m.conversation_id AND o.left_at IS NULL AND o.profile_id <> m.profile_id
                    AND (p.display_name ILIKE $7 OR p.handle::text ILIKE $7)))
-             AND ($4::timestamptz IS NULL OR (m.last_message_at, m.conversation_id) < ($4, $5))
+             AND (m.last_message_at, m.conversation_id) < (COALESCE($4::timestamptz, 'infinity'), $5)
            ORDER BY m.last_message_at DESC, m.conversation_id DESC LIMIT $6"#,
         me.get(),
         filter == ConversationFilter::Starred,

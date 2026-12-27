@@ -126,6 +126,13 @@ async fn create_invite(
     let settings = state.settings().get::<InvitesSettings>();
     let token = new_token()?;
     let id = state.new_id()?;
+    let name = match &email {
+        Some(_) => una_identity::load_profile(state.db(), inviter)
+            .await?
+            .map(|p| p.display_name)
+            .unwrap_or_default(),
+        None => String::new(),
+    };
     let mut tx = state.db().rw().begin().await?;
     let row = sqlx::query!(
         "INSERT INTO invites (id, inviter_id, email, token_hash, expires_at)
@@ -141,10 +148,6 @@ async fn create_invite(
     .await?;
     let link = link(&state, &token);
     if let Some(to) = &email {
-        let name = una_identity::load_profile(state.db(), inviter)
-            .await?
-            .map(|p| p.display_name)
-            .unwrap_or_default();
         SendEmail {
             to: to.clone(),
             locale: viewer.locale.clone(),

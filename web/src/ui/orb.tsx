@@ -21,9 +21,8 @@ const STILL_AT = 0.6;
 /** How many frames the ink colour is kept before it is read again (a theme change shows within half a second). */
 const INK_FRAMES = 30;
 
-function stillMotion(query: MediaQueryList | null): boolean {
-    return document.documentElement.dataset.motion === 'reduce' || !!query?.matches;
-}
+/** Still unless motion is on: `data-motion` is the viewer's Reduce motion, else the device's (app/access.ts). */
+const still = () => document.documentElement.dataset.motion !== 'full';
 
 export function Orb(props: { state: OrbState; size?: OrbSize; class?: string }): JSX.Element {
     let canvas!: HTMLCanvasElement;
@@ -45,7 +44,6 @@ export function Orb(props: { state: OrbState; size?: OrbSize; class?: string }):
         const dpr = Math.min(2, window.devicePixelRatio || 1);
         canvas.width = canvas.height = Math.round(px * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const reduce = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
         let ink = '';
         let inkAge = INK_FRAMES;
@@ -79,13 +77,13 @@ export function Orb(props: { state: OrbState; size?: OrbSize; class?: string }):
         let raf = 0;
         const tick = (now: number) => {
             raf = 0;
-            if (!shown || document.hidden || stillMotion(reduce)) return;
+            if (!shown || document.hidden || still()) return;
             paint(now / 1000);
             raf = requestAnimationFrame(tick);
         };
         redraw = () => {
             inkAge = INK_FRAMES;
-            if (stillMotion(reduce)) {
+            if (still()) {
                 if (raf) cancelAnimationFrame(raf);
                 raf = 0;
                 paint(STILL_AT);
@@ -97,11 +95,10 @@ export function Orb(props: { state: OrbState; size?: OrbSize; class?: string }):
             redraw();
         }) : null;
         seen?.observe(canvas);
-        // The theme and Reduce motion are attributes on <html> (app/theme.ts, app/access.ts).
+        // The theme and Reduce motion are attributes on <html> (app/theme.ts, app/access.ts), which follow the device's settings as they change.
         const root = new MutationObserver(redraw);
         root.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-motion', 'data-contrast'] });
         document.addEventListener('visibilitychange', redraw);
-        reduce?.addEventListener('change', redraw);
         paint(STILL_AT);
         redraw();
         return () => {
@@ -109,7 +106,6 @@ export function Orb(props: { state: OrbState; size?: OrbSize; class?: string }):
             seen?.disconnect();
             root.disconnect();
             document.removeEventListener('visibilitychange', redraw);
-            reduce?.removeEventListener('change', redraw);
             redraw = () => {};
         };
     });

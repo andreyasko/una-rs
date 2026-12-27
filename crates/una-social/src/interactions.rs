@@ -391,7 +391,7 @@ async fn reacted_people(
     let rows = sqlx::query!(
         r#"SELECT r.profile_id AS "profile_id: Id", r.kind, r.created_at FROM reactions r
            WHERE r.target_id = $1 AND ($2::text IS NULL OR r.kind = $2)
-             AND ($3::timestamptz IS NULL OR (r.created_at, r.profile_id) < ($3, $4))
+             AND (r.created_at, r.profile_id) < (COALESCE($3::timestamptz, 'infinity'), $4)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = r.profile_id AND b.blocked_id = $5)
                                                     OR (b.blocker_id = $5 AND b.blocked_id = r.profile_id))
            ORDER BY r.created_at DESC, r.profile_id DESC LIMIT $6"#,
@@ -655,7 +655,7 @@ async fn record_view(
         .map_or_else(|| format!("ip:{}", ip.key()), |a| format!("account:{a}"));
     let mut tx = state.db().rw().begin().await?;
     let first = sqlx::query!(
-        "INSERT INTO view_marks (content_id, viewer, day) VALUES ($1, $2, current_date) ON CONFLICT DO NOTHING",
+        "INSERT INTO view_marks (content_id, viewer, day) VALUES ($1, $2, now()::date) ON CONFLICT DO NOTHING",
         id.get(),
         who,
     )

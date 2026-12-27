@@ -49,7 +49,7 @@ use una_media::{ImportedFile, ImportedObject, MediaKind};
 
 use crate::map::Entity;
 use crate::media::{self, Stored};
-use crate::source::{int, missing_table, rows_if_installed, text, time};
+use crate::source::{count_if_installed, int, missing_table, rows_if_installed, text, time};
 use crate::{BATCH, Import};
 
 /// UNA's storage of pictures uploaded in its editor.
@@ -2622,10 +2622,7 @@ pub(crate) async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
     for kind in Kind::ALL {
         let mut source = 0_i64;
         for (_, sql) in SOURCE_TOTALS.iter().filter(|(k, _)| *k == kind) {
-            source += sqlx::query_scalar::<_, i64>(*sql)
-                .fetch_one(&import.source)
-                .await
-                .unwrap_or(0);
+            source += count_if_installed(&import.source, sql).await?;
         }
         let (from, to) = kind.keys();
         let imported = sqlx::query_scalar!(

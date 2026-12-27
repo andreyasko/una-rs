@@ -18,25 +18,9 @@ async fn app(pool: &PgPool) -> TestApp {
     TestApp::with_modules(pool, modules::all(), |_| {}).await
 }
 
-async fn created(app: &TestApp, uri: &str, who: &Member, body: Value) -> Value {
-    let reply = app.post(uri, &who.auth, body).await;
-    assert!(reply.status.is_success(), "{uri}: {}", reply.body);
-    reply.body
-}
-
-fn id(body: &Value) -> String {
-    body["id"].as_str().unwrap().to_owned()
-}
-
 async fn organization(app: &TestApp, member: &Member) -> Id {
-    let org = created(
-        app,
-        "/api/v1/profiles",
-        member,
-        json!({ "kind": "organization", "display_name": "Ana's Boats", "handle": "boats" }),
-    )
-    .await;
-    serde_json::from_value(org["id"].clone()).unwrap()
+    let org = app.organization_by(member).create().await;
+    org.id.parse().unwrap()
 }
 
 async fn act_as(app: &TestApp, member: &Member, profile: Id) {
@@ -48,16 +32,6 @@ async fn act_as(app: &TestApp, member: &Member, profile: Id) {
         )
         .await;
     assert!(reply.status.is_success(), "{}", reply.body);
-}
-
-async fn comment(app: &TestApp, who: &Member, item: &str, parent: Option<&str>) -> String {
-    id(&created(
-        app,
-        &format!("/api/v1/content/{item}/comments"),
-        who,
-        json!({ "body": "A comment", "parent_id": parent }),
-    )
-    .await)
 }
 
 async fn comments_count(pool: &PgPool, item: &str) -> i32 {
@@ -76,13 +50,7 @@ async fn a_profile_that_owns_groups_stays(pool: PgPool) {
     let ana = app.member("ana").await;
     let org = organization(&app, &ana).await;
     act_as(&app, &ana, org).await;
-    let group = id(&created(
-        &app,
-        "/api/v1/groups",
-        &ana,
-        json!({ "display_name": "Sailing" }),
-    )
-    .await);
+    let group = app.group_by(&ana).create().await.id;
     act_as(&app, &ana, ana.profile_id).await;
     app.confirm(&ana).await;
 
@@ -117,52 +85,33 @@ async fn a_profile_that_owns_groups_stays(pool: PgPool) {
 async fn deleting_a_profile_with_its_content_erases_what_it_wrote(pool: PgPool) {
     let app = app(&pool).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
-    let kept = id(&created(
-        &app,
-        "/api/v1/posts",
-        &ana,
-        json!({ "title": "Ana's", "body_html": "<p>Stays</p>" }),
-    )
-    .await);
+    let kept = app.post_by(&ana).create().await.id;
     let org = organization(&app, &ana).await;
     act_as(&app, &ana, org).await;
-    let post = id(&created(
-        &app,
-        "/api/v1/posts",
-        &ana,
-        json!({ "title": "Boats", "body_html": "<p>For sale</p>" }),
-    )
-    .await);
-    comment(&app, &bob, &post, None).await;
-    let bobs = id(&created(
-        &app,
-        "/api/v1/posts",
-        &bob,
-        json!({ "title": "Bob's", "body_html": "<p>Ask me</p>" }),
-    )
-    .await);
-    let answered = comment(&app, &ana, &bobs, None).await;
-    let reply = comment(&app, &bob, &bobs, Some(&answered)).await;
-    let lone = comment(&app, &ana, &bobs, None).await;
+    let post = app.post_by(&ana).create().await.id;
+    app.comment_by(&bob, &post).create().await;
+    let bobs = app.post_by(&bob).create().await.id;
+    let answered = app.comment_by(&ana, &bobs).create().await.id;
+    let reply = app
+        .comment_by(&bob, &bobs)
+        .in_reply_to(&answered)
+        .create()
+        .await
+        .id;
+    let lone = app.comment_by(&ana, &bobs).create().await.id;
     // Its own reply under its own comment goes first, so that one goes too.
-    let own_thread = comment(&app, &ana, &bobs, None).await;
-    comment(&app, &ana, &bobs, Some(&own_thread)).await;
+    let own_thread = app.comment_by(&ana, &bobs).create().await.id;
+    app.comment_by(&ana, &bobs)
+        .in_reply_to(&own_thread)
+        .create()
+        .await;
     assert_eq!(comments_count(&pool, &bobs).await, 5);
-    let conversation = created(
-        &app,
-        "/api/v1/conversations",
-        &ana,
-        json!({ "member_ids": [bob.profile_id], "text": "Hi Bob" }),
-    )
-    .await;
-    let conversation = id(&conversation);
-    created(
-        &app,
-        &format!("/api/v1/conversations/{conversation}/messages"),
-        &bob,
-        json!({ "text": "Hi" }),
-    )
-    .await;
+    let conversation = app
+        .conversation_by(&ana, &[&bob])
+        .text("Hi Bob")
+        .create()
+        .await;
+    app.message_by(&bob, &conversation).create().await;
     act_as(&app, &ana, ana.profile_id).await;
     app.confirm(&ana).await;
 
@@ -292,24 +241,11 @@ async fn a_deleted_profiles_ties_go_with_their_counts(pool: PgPool) {
         app.member("cyd").await,
         app.member("dan").await,
     );
-    let group = id(&created(
-        &app,
-        "/api/v1/groups",
-        &bob,
-        json!({ "display_name": "Sailing" }),
-    )
-    .await);
-    let bobs = id(&created(
-        &app,
-        "/api/v1/posts",
-        &bob,
-        json!({ "title": "Bob's", "body_html": "<p>Hi</p>" }),
-    )
-    .await);
+    let group = app.group_by(&bob).create().await.id;
+    let bobs = app.post_by(&bob).create().await.id;
     let org = organization(&app, &ana).await;
     act_as(&app, &ana, org).await;
-    let on = |who: &Member, what: &str| format!("/api/v1/profiles/{}/{what}", who.profile_id);
-    created(&app, &on(&bob, "follow"), &ana, json!({})).await;
+    app.follow(&ana, &bob).await;
     let back = app
         .post(
             &format!("/api/v1/profiles/{org}/follow"),
@@ -318,7 +254,9 @@ async fn a_deleted_profiles_ties_go_with_their_counts(pool: PgPool) {
         )
         .await;
     assert!(back.status.is_success(), "{}", back.body);
-    created(&app, &on(&cyd, "friend"), &ana, json!({})).await;
+    let on = |who: &Member, what: &str| format!("/api/v1/profiles/{}/{what}", who.profile_id);
+    let asked = app.post(&on(&cyd, "friend"), &ana.auth, json!({})).await;
+    asked.assert_ok();
     let accept = app
         .post(
             &format!("/api/v1/profiles/{org}/friend"),
@@ -327,17 +265,13 @@ async fn a_deleted_profiles_ties_go_with_their_counts(pool: PgPool) {
         )
         .await;
     assert!(accept.status.is_success(), "{}", accept.body);
-    created(&app, &on(&dan, "friend"), &ana, json!({})).await;
-    created(&app, &on(&dan, "mute"), &ana, json!({})).await;
+    for tie in ["friend", "mute"] {
+        let tied = app.post(&on(&dan, tie), &ana.auth, json!({})).await;
+        tied.assert_ok();
+    }
     let eve = app.member("eve").await;
-    created(&app, &on(&eve, "block"), &ana, json!({})).await;
-    created(
-        &app,
-        &format!("/api/v1/groups/{group}/membership"),
-        &ana,
-        json!({}),
-    )
-    .await;
+    app.block(&ana, &eve).await;
+    assert_eq!(app.join(&ana, &group).await, "active");
     let reacted = app
         .put(
             &format!("/api/v1/content/{bobs}/reaction"),
@@ -396,19 +330,11 @@ async fn a_deleted_profiles_ties_go_with_their_counts(pool: PgPool) {
 async fn deleting_the_account_erases_its_marks(pool: PgPool) {
     let app = app(&pool).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
-    let post = created(
-        &app,
-        "/api/v1/posts",
-        &bob,
-        json!({ "title": "Bob's", "body_html": "<p>Vote</p>",
-                "poll": { "question": "Which?", "options": ["One", "Two"] } }),
-    )
-    .await;
-    let item = id(&post);
+    let post = app.post_by(&bob).with_poll().create().await;
+    let (item, post) = (post.id, post.body);
     let poll = post["poll"]["id"].as_str().unwrap().to_owned();
     let option = post["poll"]["options"][0]["id"].clone();
-    let follow = format!("/api/v1/profiles/{}/follow", bob.profile_id);
-    created(&app, &follow, &ana, json!({})).await;
+    app.follow(&ana, &bob).await;
     for (uri, body) in [
         (
             format!("/api/v1/content/{item}/reaction"),
@@ -427,14 +353,12 @@ async fn deleting_the_account_erases_its_marks(pool: PgPool) {
         let reply = app.put(&uri, &ana.auth, body).await;
         assert!(reply.status.is_success(), "{uri}: {}", reply.body);
     }
-    let conversation = created(
-        &app,
-        "/api/v1/conversations",
-        &bob,
-        json!({ "member_ids": [ana.profile_id], "text": "Hi Ana" }),
-    )
-    .await;
-    let message = conversation["last_message"]["id"]
+    let conversation = app
+        .conversation_by(&bob, &[&ana])
+        .text("Hi Ana")
+        .create()
+        .await;
+    let message = conversation.body["last_message"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -445,13 +369,7 @@ async fn deleting_the_account_erases_its_marks(pool: PgPool) {
         let reply = app.put(&uri, &ana.auth, json!({})).await;
         assert!(reply.status.is_success(), "{uri}: {}", reply.body);
     }
-    let mine = id(&created(
-        &app,
-        "/api/v1/posts",
-        &ana,
-        json!({ "title": "Ana's", "body_html": "<p>Stays</p>" }),
-    )
-    .await);
+    let mine = app.post_by(&ana).create().await.id;
     let item_id = item.parse::<i64>().unwrap();
     let stat =
         |column: &str| format!("SELECT {column}::bigint FROM content_stats WHERE content_id = $1");
@@ -509,24 +427,26 @@ async fn an_erased_items_uploads_go(pool: PgPool) {
     let ana = app.member("ana").await;
     let org = organization(&app, &ana).await;
     act_as(&app, &ana, org).await;
-    let image = image::RgbImage::from_pixel(16, 12, image::Rgb([200, 100, 50]));
-    let mut bytes = Vec::new();
-    image
-        .write_to(
-            &mut std::io::Cursor::new(&mut bytes),
-            image::ImageFormat::Jpeg,
-        )
-        .unwrap();
-    let upload = app.upload(&ana.auth, "boat.jpg", &bytes).await;
-    assert_eq!(upload.status, StatusCode::CREATED, "{}", upload.body);
-    let media = id(&upload.body);
-    created(
-        &app,
-        "/api/v1/posts",
-        &ana,
-        json!({ "title": "Boats", "body_html": "<p>For sale</p>", "media_ids": [media] }),
+    let media = app.media(&ana).await.id;
+    app.post_by(&ana).attach(&media).create().await;
+    app.kernel.run_pending().await.unwrap();
+    // The upload as it came and the sizes made of it, once it's processed.
+    let files: Vec<String> = sqlx::query_scalar(
+        "SELECT storage_key FROM media WHERE id = $1
+         UNION SELECT v.value->>'key' FROM media, jsonb_each(variants) v WHERE id = $1",
     )
-    .await;
+    .bind(media.parse::<i64>().unwrap())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let config = app.state().config();
+    let stored = std::path::Path::new(config.sections["media"]["local_path"].as_str().unwrap());
+    let kept = || {
+        let kept = files.iter().filter(|key| stored.join(key).exists());
+        kept.count()
+    };
+    assert!(files.len() > 1, "{files:?}");
+    assert_eq!(kept(), files.len(), "{files:?}");
     act_as(&app, &ana, ana.profile_id).await;
     app.confirm(&ana).await;
     let deleted = app
@@ -551,6 +471,7 @@ async fn an_erased_items_uploads_go(pool: PgPool) {
         count(&pool, "SELECT count(*) FROM media WHERE id = $1", media_id).await,
         0
     );
+    assert_eq!(kept(), 0, "{files:?}");
 }
 
 /// Without `delete_content`, what the profile wrote stays, under a
@@ -562,21 +483,9 @@ async fn content_goes_only_when_asked(pool: PgPool) {
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     let org = organization(&app, &ana).await;
     act_as(&app, &ana, org).await;
-    let theirs = id(&created(
-        &app,
-        "/api/v1/posts",
-        &ana,
-        json!({ "title": "Boats", "body_html": "<p>For sale</p>" }),
-    )
-    .await);
+    let theirs = app.post_by(&ana).create().await.id;
     act_as(&app, &ana, ana.profile_id).await;
-    let mine = id(&created(
-        &app,
-        "/api/v1/posts",
-        &ana,
-        json!({ "title": "Mine", "body_html": "<p>Hello</p>" }),
-    )
-    .await);
+    let mine = app.post_by(&ana).create().await.id;
     app.confirm(&ana).await;
     let deleted = app
         .delete(&format!("/api/v1/profiles/{org}"), &ana.auth)
@@ -625,18 +534,7 @@ async fn an_erased_events_talk_goes_first(pool: PgPool) {
     let ana = app.member("ana").await;
     let org = organization(&app, &ana).await;
     act_as(&app, &ana, org).await;
-    let event = id(&created(
-        &app,
-        "/api/v1/events",
-        &ana,
-        json!({
-            "title": "Regatta",
-            "starts_at": "2099-01-01T18:00:00Z",
-            "timezone": "Europe/Berlin",
-            "location": "The bay",
-        }),
-    )
-    .await);
+    let event = app.event_by(&ana).create().await.id;
     let talk = app
         .put(
             &format!("/api/v1/events/{event}/conversation"),
@@ -645,7 +543,7 @@ async fn an_erased_events_talk_goes_first(pool: PgPool) {
         )
         .await;
     assert!(talk.status.is_success(), "{}", talk.body);
-    let talk = id(&talk.body);
+    let talk = talk.body["id"].as_str().unwrap().to_owned();
     act_as(&app, &ana, ana.profile_id).await;
     app.confirm(&ana).await;
     let deleted = app

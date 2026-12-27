@@ -76,7 +76,7 @@ async fn received_by(
                       object_id AS "object_id: Id", data, read_at, channels, created_at, updated_at
                FROM notifications
                WHERE recipient_id = $1
-                 AND ($2::timestamptz IS NULL OR (updated_at, id) < ($2, $3))
+                 AND (updated_at, id) < (COALESCE($2::timestamptz, 'infinity'), $3)
                ORDER BY updated_at DESC, id DESC LIMIT $4"#,
             profile.get(),
             after.map(|a| a.0),

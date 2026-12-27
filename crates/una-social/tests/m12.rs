@@ -4,14 +4,14 @@
 
 use std::sync::Arc;
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use serde_json::json;
 use sqlx::PgPool;
 use una_content::{Audience, ContentState, Moderation, NewContent};
 use una_core::Id;
 use una_social::spam::Action;
 use una_social::{LinkPreviewState, SpamSettings};
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Answer, Auth, FakeHttp, Member, TestApp, fake_http};
 
 fn modules() -> Vec<Arc<dyn una_kernel::Module>> {
     vec![
@@ -163,7 +163,7 @@ async fn polls_count_one_vote_each(pool: PgPool) {
 }
 
 /// A tiny site with a page that has Open Graph tags and an image.
-async fn serve_site() -> String {
+async fn serve_site() -> FakeHttp {
     let png = {
         let mut bytes = Vec::new();
         let image = image::RgbImage::from_pixel(1_200, 630, image::Rgb([20, 120, 200]));
@@ -175,40 +175,20 @@ async fn serve_site() -> String {
             .unwrap();
         bytes
     };
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
     let page = r#"<!doctype html><html><head><title>Ignored</title>
         <meta property="og:title" content="A &quot;fine&quot; page">
         <meta property="og:description" content="What it is about.">
         <meta property="og:site_name" content="Example">
         <meta property="og:image" content="/card.png"></head><body>Hi</body></html>"#;
-    let router = axum::Router::new()
-        .route(
-            "/page",
-            axum::routing::get(move || async move {
-                (
-                    [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
-                    page,
-                )
-            }),
-        )
-        .route(
-            "/moved",
-            axum::routing::get(|| async { axum::response::Redirect::temporary("/page") }),
-        )
-        .route(
-            "/card.png",
-            axum::routing::get(move || {
-                let png = png.clone();
-                async move { ([(axum::http::header::CONTENT_TYPE, "image/png")], png) }
-            }),
-        )
-        .route(
-            "/data.json",
-            axum::routing::get(|| async { axum::Json(json!({ "not": "html" })) }),
-        );
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    base
+    let site = fake_http().await;
+    let moved = Answer::empty(StatusCode::TEMPORARY_REDIRECT).header("location", "/page");
+    let other = Answer::json(json!({ "not": "html" }));
+    let page = Answer::body("text/html; charset=utf-8", page);
+    site.stub(Method::GET, "/page", page);
+    site.stub(Method::GET, "/moved", moved);
+    site.stub(Method::GET, "/card.png", Answer::body("image/png", png));
+    site.stub(Method::GET, "/data.json", other);
+    site
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -220,7 +200,8 @@ async fn links_in_text_get_previews(pool: PgPool) {
         );
     })
     .await;
-    let base = serve_site().await;
+    let site = serve_site().await;
+    let base = site.base();
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     let note = item(&app, &ana, Audience::Public).await;
     let state = app.state();
@@ -314,13 +295,13 @@ async fn previews_never_reach_private_networks(pool: PgPool) {
             .insert("link_previews".into(), json!({ "fetch": true }));
     })
     .await;
-    let base = serve_site().await;
+    let site = serve_site().await;
     let ana = app.member("ana").await;
     let preview = app
         .post(
             "/api/v1/link-previews",
             &ana.auth,
-            json!({ "url": format!("{base}/page") }),
+            json!({ "url": site.url("/page") }),
         )
         .await;
     assert_eq!(preview.status, StatusCode::OK);
@@ -329,6 +310,7 @@ async fn previews_never_reach_private_networks(pool: PgPool) {
         LinkPreviewState::Failed
     );
     assert!(preview.body["image"].is_null());
+    assert!(site.asked().is_empty());
 }
 
 async fn comment(app: &TestApp, on: Id, who: &Member, body: &str) -> una_testkit::Reply {
@@ -443,10 +425,28 @@ async fn spam_is_held_for_moderators(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(logged, 1);
-    assert_eq!(
-        comment(&app, note, &ana, "cheapest pillows").await.status,
-        StatusCode::CREATED
-    );
+    let allowed = comment(&app, note, &ana, "cheapest pillows").await;
+    assert_eq!(allowed.status, StatusCode::CREATED);
+    // An edit too, which leaves the text as it was; the log names what it
+    // was of.
+    let id = allowed.body["id"].as_str().unwrap();
+    let edit = format!("/api/v1/comments/{id}");
+    app.patch(&edit, &ana.auth, json!({ "body": "Now cheap pills" }))
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "spam");
+    let body: String = sqlx::query_scalar("SELECT body FROM comments WHERE id = $1::bigint")
+        .bind(id.parse::<i64>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(body, "cheapest pillows");
+    let of: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT content_id::text FROM spam_log WHERE verdict = 'refused' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(of, [None, Some(id.to_owned())]);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

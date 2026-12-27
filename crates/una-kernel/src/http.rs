@@ -115,6 +115,12 @@ impl ApiError {
 impl From<Error> for ApiError {
     fn from(e: Error) -> Self {
         match e {
+            e if e.refused_a_nul() => Error::invalid(
+                "text",
+                "invalid_characters",
+                "Text can't have a NUL character.",
+            )
+            .into(),
             Error::NotFound { entity } => {
                 Self::not_found().with_detail(format!("The {entity} does not exist."))
             }

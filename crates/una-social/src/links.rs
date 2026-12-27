@@ -262,7 +262,7 @@ pub(crate) async fn index_links(
     )
     .execute(&mut *conn)
     .await?;
-    let stale = Utc::now() - chrono::Duration::days(REFRESH_DAYS);
+    let stale = state.clock().database_now() - chrono::Duration::days(REFRESH_DAYS);
     for row in &rows {
         let due = match row.state {
             LinkPreviewState::Pending => true,
@@ -317,13 +317,17 @@ fn to_preview(row: Row) -> LinkPreview {
 }
 
 /// Ready previews of the links in each of `content_ids`, which the caller
-/// has checked the viewer may see, in text order.
+/// has checked the viewer may see, in text order. A write reads past the
+/// in-memory copies, as it does for media.
 pub async fn links_for(
     state: &AppState,
     content_ids: &[Id],
 ) -> Result<HashMap<Id, Vec<LinkPreview>>> {
     if content_ids.is_empty() {
         return Ok(HashMap::new());
+    }
+    if state.reads_primary() {
+        return load_links(state, content_ids).await;
     }
     let links = state
         .ext::<ContentLinks>()
@@ -499,7 +503,8 @@ async fn read_page(guard: Guard, url: &str) -> anyhow::Result<PageMeta> {
     {
         anyhow::bail!("not a web page: {}", fetched.content_type);
     }
-    let html = String::from_utf8_lossy(&fetched.body);
+    // As browsers read it; the database can't hold the character.
+    let html = String::from_utf8_lossy(&fetched.body).replace('\0', "\u{fffd}");
     let meta = parse_meta(&html, &fetched.url);
     if meta.title.is_empty() && meta.description.is_empty() {
         anyhow::bail!("nothing to show");
@@ -677,7 +682,8 @@ fn decode(text: &str) -> String {
                 .or_else(|| entity.strip_prefix("#X"))
                 .and_then(|hex| u32::from_str_radix(hex, 16).ok())
                 .or_else(|| entity.strip_prefix('#').and_then(|d| d.parse().ok()))
-                .and_then(char::from_u32),
+                .and_then(char::from_u32)
+                .map(|c| if c == '\0' { '\u{fffd}' } else { c }),
         };
         match decoded {
             Some(c) => {
@@ -740,7 +746,9 @@ async fn preview(
     .fetch_optional(state.db().rw())
     .await?;
     let recent = |at: Option<DateTime<Utc>>| {
-        at.is_some_and(|at| at > Utc::now() - chrono::Duration::days(REFRESH_DAYS))
+        at.is_some_and(|at| {
+            at > state.clock().database_now() - chrono::Duration::days(REFRESH_DAYS)
+        })
     };
     let id = match existing {
         Some(row) if row.state != LinkPreviewState::Pending && recent(row.fetched_at) => row.id,
@@ -926,5 +934,11 @@ mod tests {
             .image,
             None
         );
+    }
+
+    /// A page's NUL would make its preview a fault of the server's.
+    #[test]
+    fn an_entity_for_a_nul_is_the_replacement_character() {
+        assert_eq!(decode("Hi&#0;there&#x0;"), "Hi\u{fffd}there\u{fffd}");
     }
 }

@@ -53,9 +53,8 @@ export function registerLiquidGlassEnhancer(enhancer: LiquidGlassEnhancer | null
 export function supportsLiquidGlass(): boolean {
     if (typeof window === 'undefined' || typeof document === 'undefined') return false;
     const root = document.documentElement;
-    if (root.getAttribute('data-contrast') === 'more' || root.getAttribute('data-motion') === 'reduce') return false;
+    if (root.getAttribute('data-contrast') === 'more' || root.getAttribute('data-motion') !== 'full') return false;
     if (window.matchMedia('(prefers-reduced-transparency: reduce)').matches) return false;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
     if (window.matchMedia('(prefers-contrast: more)').matches && root.getAttribute('data-contrast') !== 'less') return false;
     if (window.matchMedia('(forced-colors: active)').matches) return false;
     try {

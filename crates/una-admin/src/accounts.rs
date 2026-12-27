@@ -567,7 +567,7 @@ async fn grant_role(
     }
     let expires_in = match grant.expires_at {
         Some(at) => Some(
-            (at - Utc::now())
+            (at - state.clock().database_now())
                 .to_std()
                 .ok()
                 .filter(|d| !d.is_zero())

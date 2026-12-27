@@ -1,0 +1,27 @@
+-- The shared row in `content` has an item's author, audience, state and
+-- counters.
+CREATE TABLE __MODULE___items (
+    id         bigint PRIMARY KEY REFERENCES content (id) ON DELETE CASCADE,
+    title      text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 200),
+    -- Sanitized on write; safe to render.
+    text_html  text NOT NULL CHECK (char_length(text_html) <= 50000),
+    text       text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX __MODULE___items_recent ON __MODULE___items (created_at DESC, id DESC);
+
+-- An item's card is kept in servers' memory and in a prebuilt document:
+-- these say when it changes.
+CREATE TRIGGER __MODULE___card_updated AFTER UPDATE ON __MODULE___items
+    REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows
+    FOR EACH STATEMENT EXECUTE FUNCTION una_rows_changed('content.cards', 'id');
+CREATE TRIGGER __MODULE___card_deleted AFTER DELETE ON __MODULE___items
+    REFERENCING OLD TABLE AS old_rows
+    FOR EACH STATEMENT EXECUTE FUNCTION una_rows_changed('content.cards', 'id');
+CREATE TRIGGER __MODULE___doc_updated AFTER UPDATE ON __MODULE___items
+    REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows
+    FOR EACH STATEMENT EXECUTE FUNCTION content_docs_rows_changed('id');
+CREATE TRIGGER __MODULE___doc_deleted AFTER DELETE ON __MODULE___items
+    REFERENCING OLD TABLE AS old_rows
+    FOR EACH STATEMENT EXECUTE FUNCTION content_docs_rows_changed('id');

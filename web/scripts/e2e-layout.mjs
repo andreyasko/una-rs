@@ -276,7 +276,7 @@ export async function layoutChecks(ctx) {
     check(S, 'the account menu in /ui measures to its tokens, standard and compact, which differ only for a fine pointer', columns && all.length > 0 && all.every((r) => r.ok === 'true') && differ === fine, { fine, ...measured });
     // React and votes (docs/web-controls.md, "An item's actions"): one height a bar, the token's; the choice opens over it.
     const heights = await js(`[...document.querySelectorAll('[data-ui="reactions-bar"]')].map((b) => { const token = getComputedStyle(b).getPropertyValue(b.dataset.size === 'mini' ? '--control-xs' : '--control-sm').trim(); return { size: b.dataset.size, token, got: [...b.querySelectorAll('.button-group')].map((g) => g.getBoundingClientRect().height + 'px') }; })`);
-    check(S, 'React and votes in /ui are one height, their token’s, standard and compact, on an item and a comment', heights.length === 4 && heights.every((h) => h.got.length === 2 && h.got.every((g) => g === h.token)), heights);
+    check(S, 'React and votes in /ui are one height, their token’s, standard and compact, on an item and a comment, and where no reaction may be given', heights.length === 8 && heights.every((h) => h.got.length === 2 && h.got.every((g) => g === h.token)), heights);
     // The cover's crop dialog (docs/web-controls.md, "Placing a cover"), the app's own: Apply answers the part in the frame.
     await clickOn('[data-ui="overlays-cover-crop"]');
     const placing = await until(ui('cover-crop-stage'), 8000);

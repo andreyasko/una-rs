@@ -132,9 +132,14 @@ impl Acting {
     /// their account) a member: invited, approved or let in, they would
     /// read the group's members-only content with no record and no
     /// reason. A member of their own standing may.
-    async fn refuse_self(&self, state: &AppState, viewer: &Viewer, profile: Id) -> Result<()> {
+    async fn refuse_self(
+        &self,
+        conn: &mut PgConnection,
+        viewer: &Viewer,
+        profile: Id,
+    ) -> Result<()> {
         if self.as_staff
-            && una_identity::owned_profile_ids(state.db(), viewer.account_id)
+            && una_identity::owned_profile_ids(conn, viewer.account_id)
                 .await?
                 .contains(&profile)
         {
@@ -305,7 +310,7 @@ async fn join(
     // their account, or a group they opened themselves.
     let staff = looker(&state, &MaybeViewer(Some(viewer.clone()))).staff;
     let own = if staff {
-        una_identity::owned_profile_ids(state.db(), viewer.account_id).await?
+        una_identity::owned_profile_ids(state.db().rw(), viewer.account_id).await?
     } else {
         Vec::new()
     };
@@ -602,7 +607,7 @@ async fn list_members(
     let rows = sqlx::query!(
         r#"SELECT profile_id AS "profile_id: Id", role AS "role: Role", status AS "status: Status", updated_at
            FROM group_members m
-           WHERE group_id = $1 AND status = $2 AND ($3::timestamptz IS NULL OR (updated_at, profile_id) < ($3, $4))
+           WHERE group_id = $1 AND status = $2 AND (updated_at, profile_id) < (COALESCE($3::timestamptz, 'infinity'), $4)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $6 AND b.blocked_id = m.profile_id)
                                                     OR (b.blocker_id = m.profile_id AND b.blocked_id = $6))
            ORDER BY updated_at DESC, profile_id DESC LIMIT $5"#,
@@ -684,7 +689,7 @@ async fn approve(
     hold_members(&mut tx, id, &[viewer.require_profile()?, profile]).await?;
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Moderator).await?;
     let actor = acting.actor;
-    acting.refuse_self(&state, &viewer, profile).await?;
+    acting.refuse_self(&mut tx, &viewer, profile).await?;
     match locked_membership(&mut tx, id, profile, Lock::Update).await? {
         Some(m) if m.status == Status::Pending => {
             acting
@@ -1000,7 +1005,7 @@ async fn invite(
     let acting = acting_role(&state, &mut tx, &viewer, id, Role::Member).await?;
     let (actor, role) = (acting.actor, acting.role);
     let group = &acting.group;
-    acting.refuse_self(&state, &viewer, invitee.id).await?;
+    acting.refuse_self(&mut tx, &viewer, invitee.id).await?;
     // A member's invitation would let someone past the approval.
     if group.join_policy != JoinPolicy::Open && !role.at_least(Role::Moderator) {
         return Err(Error::forbidden("permission_denied").into());

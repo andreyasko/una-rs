@@ -57,10 +57,12 @@ pub(crate) async fn categories(import: &mut Import<'_>) -> anyhow::Result<()> {
         let keys: Vec<String> = rows.iter().map(|r| text(r, "LKey")).collect();
         let names = translations(import, &keys).await?;
         let visible: HashMap<i64, i64> = if entity == Entity::ForumCategory {
-            sqlx::query("SELECT category, visible_for_levels FROM bx_forum_categories")
+            let rows = sqlx::query("SELECT category, visible_for_levels FROM bx_forum_categories")
                 .fetch_all(&import.source)
-                .await
-                .unwrap_or_default()
+                .await;
+            // Not taken as empty when it can't be read: a category without a
+            // row here is everyone's.
+            rows_if_installed(rows)?
                 .iter()
                 .map(|r| (int(r, "category"), int(r, "visible_for_levels")))
                 .collect()

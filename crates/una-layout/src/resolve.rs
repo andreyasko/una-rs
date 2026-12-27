@@ -1580,6 +1580,12 @@ fn intro_data(state: &AppState, viewer: &MaybeViewer, params: &Value) -> Value {
         }
     };
     let mut data = params.clone();
+    // A block saved before it could have these says nothing about them.
+    for (field, default) in [("picture", "shapes".into()), ("action", Value::Null)] {
+        if data.get(field).is_none() {
+            data[field] = default;
+        }
+    }
     for field in ["title", "slogan"] {
         if let Some(v) = data.get_mut(field) {
             fill(v);

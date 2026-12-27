@@ -149,7 +149,7 @@ impl Standing {
             }
         };
         let (owned, memberships) = futures::try_join!(
-            una_identity::owned_profile_ids(state.db(), account),
+            una_identity::owned_profile_ids(state.db().rw(), account),
             memberships,
         )?;
         Ok(Self {

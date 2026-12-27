@@ -628,6 +628,13 @@ No module in this repository has a workflow, so this is for sites with modules o
 - **The rows left before are deleted afterwards, and it can't be undone.** `social.sweep_comment_rows` starts within the hour and goes over `content` up to the newest row there was at the upgrade, a thousand at a time and a minute a run, hourly, until it has seen them all; then `comment_rows_sweep` is empty. Reports of such comments leave the moderation queue with them.
 - `20261226000148` replaces the function that takes a deleted subject's reports along (`reports_forget`), in the order moderators resolve them. It locks no table.
 
+## From 0.6: what an import counts, and when it stops
+
+- **A run stops on a table it can't read.** 0.6 took some failed reads for an empty table: a run with `--full` could then delete polls, and any run could open a category to everyone or make a group's admins members. Now the run stops, and what it had not come to stays as it was. A table the site doesn't have is still an empty one.
+- **Invitations of a UNA before 15 arrive.** 0.6 brought none of them and didn't say so; the next run does.
+- **The report has a number for UNA for every kind but pictures inside texts**, so what is lost shows ([cutover.md](cutover.md)). `group_member`, `poll_vote`, `link`, `page_block` and `studio_role` are counted in UNA's tables; roles, Studio grants and profile fields' values, choices and labels are held against what was read. `role_removed_in_una_rs`, `studio_role_not_ours_not_granted` and a field value that is `unreadable` are now under `skipped` in the JSON report, no longer under `notes`.
+- **A member who deleted their account here gets no notification choices or Studio roles back.** One they made, or were given, in UNA afterwards was written for the deleted account. The next run brings none (`deleted_in_una_rs`), and removes the choices an earlier one wrote.
+
 ## From 0.6: Rust functions that are gone
 
 This is for sites with modules of their own; nothing changes in the database or the API. Two public functions that nothing in una-rs called are removed, and a module that calls one doesn't build until it is changed:
@@ -636,6 +643,10 @@ This is for sites with modules of their own; nothing changes in the database or 
 - `Kernel::cron_entries`: nothing takes its place. A module's test queues the job itself and runs it with `run_pending`.
 
 `una_importer::php::Value::to_map` is gone as well (the importer's Rust API was never promised), and so are four that came after 0.6.0 and were in no release: `una_acl::assign_role_in` (`grant_role_in` with `Grantee::Account`), `una_acl::keep_a_permanent_admin` (`keep_a_permanent_admin_of`), `una_acl::revoke_profile_role` (`take_role_in` with `Grantee::Profile`) and `I18n::is_builtin_key`.
+
+## From 0.6: About, Terms and Privacy for members
+
+- **A site that sets `[web] member_routes`** in its `una.toml` adds `/about`, `/terms` and `/privacy` (`una.example.toml` has the list). Left as it was, a member opening one is sent to `neo_url`, or told the page isn't here yet; guests have them either way. A site that doesn't set the list has nothing to do: signed-in members now read the three pages in the web app, also where `neo_url` is set.
 
 ## From 0.6: mail passwords are not sent unencrypted
 

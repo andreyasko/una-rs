@@ -286,7 +286,7 @@ mod tests {
     use super::*;
     use serde_json::json;
     use sqlx::PgPool;
-    use una_testkit::TestApp;
+    use una_testkit::{TestApp, racing};
 
     /// Waits until `n` statements on the test's database wait for a lock.
     /// It counts waiters rather than sleeping for a while, so it holds on a
@@ -310,7 +310,7 @@ mod tests {
     #[sqlx::test(migrator = "una_db::MIGRATOR")]
     async fn overlapping_builds_store_their_documents_in_one_order(pool: PgPool) {
         let app = TestApp::new(
-            &pool,
+            &racing(&pool),
             vec![
                 Arc::new(una_graph::GraphModule),
                 Arc::new(una_content::ContentModule),

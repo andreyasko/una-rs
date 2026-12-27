@@ -454,10 +454,35 @@ jobs:
             --una-path "$GITHUB_WORKSPACE" --with-module bookmarks
           cp Cargo.lock "$RUNNER_TEMP/new-site/"
           cd "$RUNNER_TEMP/new-site"
+          # What `una make` adds to a module, used as it says to.
+          una="$CARGO_TARGET_DIR/debug/site"
+          "$una" make migration bookmarks titles --index "bookmarks_items (title, id)"
+          "$una" make job bookmarks send_reminder
+          "$una" make event bookmarks item_shared
+          lib=modules/bookmarks/src/lib.rs
+          printf 'mod item_shared;\nmod send_reminder;\npub use item_shared::ItemShared;\n' >> $lib
+          sed -i.orig 's/^        r.routes/        r.job::<send_reminder::SendReminder>();\n&/' $lib
+          grep -q 'r.job::<send_reminder' $lib
+          "$una" make kind recipes recipe > "$RUNNER_TEMP/kind.txt"
+          python3 "$GITHUB_WORKSPACE/scripts/follow-make-kind.py" "$RUNNER_TEMP/kind.txt"
+          # What the generators write is formatted, whatever the names.
+          cargo fmt -p bookmarks -p recipes -- --check
           scripts/sqlx-prepare.sh
           # Its own .env has to say that builds read .sqlx/.
           cp .env.example .env
           env -u SQLX_OFFLINE cargo clippy --workspace --all-targets -- -D warnings
+          # A generated kind keeps the shared rules and the guardrails.
+          env -u SQLX_OFFLINE cargo test -p recipes -p site
+          # A site made without a module lints as it is, and takes a kind first.
+          cd "$GITHUB_WORKSPACE/examples/site"
+          cargo run --quiet --locked -p site -- new site "$RUNNER_TEMP/plain" --una-path "$GITHUB_WORKSPACE"
+          cp Cargo.lock "$RUNNER_TEMP/plain/"
+          cd "$RUNNER_TEMP/plain"
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo run --quiet -p site -- make kind recipes recipe > "$RUNNER_TEMP/kind.txt"
+          python3 "$GITHUB_WORKSPACE/scripts/follow-make-kind.py" "$RUNNER_TEMP/kind.txt"
+          cp -R "$RUNNER_TEMP/new-site/.sqlx" .
+          cargo clippy --workspace --all-targets -- -D warnings
 
   # Build and conformance-test the WASM sync core ONCE; upload sync.js +
   # sync_bg.wasm so web-app injects them without installing Rust/clang/binaryen.

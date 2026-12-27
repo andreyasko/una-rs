@@ -12,7 +12,7 @@ use sqlx::PgPool;
 use una_contact::{ContactSettings, PruneMessages};
 use una_kernel::Enqueue;
 use una_mail::SentEmail;
-use una_testkit::{Auth, Member, TestApp, mailboxes};
+use una_testkit::{Auth, Member, TestApp, mailboxes, racing};
 
 const CONTACT: &str = "/api/v1/contact";
 
@@ -220,7 +220,7 @@ async fn the_answer_goes_to_the_sender_where_the_site_wants_that(pool: PgPool) {
 /// was lost: it is one message, and one of the address's five.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_guests_message_sent_again_is_taken_once(pool: PgPool) {
-    let app = open(&pool).await;
+    let app = open(&racing(&pool)).await;
     let send = async |key: &str, body: Value| {
         let headers = [("x-forwarded-for", "192.0.2.1"), ("idempotency-key", key)];
         app.call_with(Method::POST, CONTACT, &Auth::None, Some(body), &headers)
@@ -715,10 +715,9 @@ async fn messages_are_kept_for_thirty_days(pool: PgPool) {
         .await
         .unwrap();
     }
-    let mut conn = app.state().db().rw().acquire().await.unwrap();
     Enqueue::new(&PruneMessages)
         .unwrap()
-        .send(&mut conn, app.state().ids())
+        .send(&mut pool.acquire().await.unwrap(), app.state().ids())
         .await
         .unwrap();
     app.kernel.run_pending().await.unwrap();

@@ -6,6 +6,7 @@
 use std::io::{Cursor, Read};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -406,27 +407,28 @@ async fn expired_exports_are_pruned_with_their_files(pool: PgPool) {
     .join("exports")
     .join(export["id"].as_str().unwrap());
     assert!(dir.join("data.zip").exists());
-    // A build that never finished is marked failed after a day.
-    sqlx::query("INSERT INTO exports (id, account_id, requested_at) VALUES (5, $1, now() - interval '2 days')")
+    // A build that never finishes is marked failed after a day.
+    sqlx::query("INSERT INTO exports (id, account_id) VALUES (5, $1)")
         .bind(ana.account_id.get())
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("UPDATE exports SET expires_at = now() - interval '1 minute' WHERE id <> 5")
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'export.prune', 'null')")
-        .execute(&pool)
-        .await
-        .unwrap();
-    app.kernel.run_pending().await.unwrap();
-    let left: Vec<(i64, String)> =
+    let left = async || -> Vec<(i64, String)> {
+        app.kernel.run_pending().await.unwrap();
         sqlx::query_as("SELECT id, state::text FROM exports ORDER BY id")
             .fetch_all(&pool)
             .await
-            .unwrap();
-    assert_eq!(left, vec![(5, "failed".to_owned())]);
+            .unwrap()
+    };
+    let stuck = (5, "failed".to_owned());
+    let ready = export["id"].as_str().unwrap().parse().unwrap();
+    // The prune runs hourly.
+    app.travel(Duration::from_hours(25)).await;
+    assert_eq!(left().await, [stuck.clone(), (ready, "ready".to_owned())]);
+    assert!(dir.join("data.zip").exists());
+
+    app.travel(Duration::from_hours(24 * 6)).await;
+    assert_eq!(left().await, [stuck]);
     assert!(!dir.join("data.zip").exists(), "the archive went with it");
 }
 

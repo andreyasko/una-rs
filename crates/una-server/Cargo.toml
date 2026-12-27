@@ -88,6 +88,7 @@ hyper-util = { version = "0.1.21", features = ["http1", "http2", "server-auto", 
 metrics = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+toml = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 tower = { workspace = true }

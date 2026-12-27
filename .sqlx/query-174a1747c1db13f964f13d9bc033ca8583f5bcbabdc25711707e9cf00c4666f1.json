@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "ROLLBACK AND CHAIN",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "174a1747c1db13f964f13d9bc033ca8583f5bcbabdc25711707e9cf00c4666f1"
+}

@@ -417,45 +417,39 @@ struct Reading {
 }
 
 /// The viewer's place in a conversation's history, or 404 unless they are a
-/// current member or, with `staff`, staff holding `messages.moderate` under
-/// an open elevation.
-async fn reader(
-    conn: &mut PgConnection,
-    state: &AppState,
-    viewer: &Viewer,
-    id: Id,
-    staff: bool,
-) -> Result<Reading> {
-    let me = viewer.require_profile()?;
-    match membership(&mut *conn, id, me, false).await {
-        Ok(member) => Ok(Reading {
-            hiding: (member.kind == ConversationKind::Group).then_some(me),
-            cleared: member.cleared,
-            moderates: member.moderates,
-            elevation: None,
-        }),
-        Err(Error::NotFound { .. }) if staff => {
-            let Some(elevation) = staff_elevation(state, viewer).await? else {
-                return Err(Error::not_found("conversation"));
-            };
-            let exists = sqlx::query_scalar!(
-                r#"SELECT EXISTS (SELECT 1 FROM conversations WHERE id = $1) AS "exists!""#,
-                id.get()
-            )
-            .fetch_one(&mut *conn)
-            .await?;
-            if !exists {
-                return Err(Error::not_found("conversation"));
-            }
-            Ok(Reading {
-                hiding: None,
-                cleared: 0,
-                moderates: false,
-                elevation: Some(elevation),
-            })
-        }
-        Err(e) => Err(e),
+/// current member.
+async fn reader(conn: &mut PgConnection, me: Id, id: Id) -> Result<Reading> {
+    let member = membership(conn, id, me, false).await?;
+    Ok(Reading {
+        hiding: (member.kind == ConversationKind::Group).then_some(me),
+        cleared: member.cleared,
+        moderates: member.moderates,
+        elevation: None,
+    })
+}
+
+/// [`reader`] for staff who aren't a member, holding `messages.moderate`
+/// under an open elevation; 404 without one. It asks the primary, so the
+/// caller holds no connection meanwhile.
+async fn staff_reader(state: &AppState, viewer: &Viewer, id: Id) -> Result<Reading> {
+    let Some(elevation) = staff_elevation(state, viewer).await? else {
+        return Err(Error::not_found("conversation"));
+    };
+    let exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM conversations WHERE id = $1) AS "exists!""#,
+        id.get()
+    )
+    .fetch_one(state.db().ro())
+    .await?;
+    if !exists {
+        return Err(Error::not_found("conversation"));
     }
+    Ok(Reading {
+        hiding: None,
+        cleared: 0,
+        moderates: false,
+        elevation: Some(elevation),
+    })
 }
 
 /// The viewer's open elevation of the sensitive `messages.moderate`, when
@@ -543,7 +537,15 @@ async fn list_messages(
     };
     let (newer, bound) = page_bound(&request, query.order, query.from)?;
     let mut conn = state.db().ro().acquire().await?;
-    let reading = reader(&mut conn, &state, &viewer, id, true).await?;
+    let reading = match reader(&mut conn, me, id).await {
+        Err(Error::NotFound { .. }) => {
+            drop(conn);
+            let reading = staff_reader(&state, &viewer, id).await?;
+            conn = state.db().ro().acquire().await?;
+            reading
+        }
+        reading => reading?,
+    };
     let rows = page_rows(&mut conn, id, &request, &reading, me, newer, bound).await?;
     drop(conn);
     let page = Page::from_overfetch(rows, request.limit(), |r| {
@@ -1304,7 +1306,7 @@ async fn search_messages(
     };
     let after: Option<Id> = request.after()?;
     let mut conn = state.db().ro().acquire().await?;
-    let reading = reader(&mut conn, &state, &viewer, id, false).await?;
+    let reading = reader(&mut conn, me, id).await?;
     // The conversation's messages with the words (`message_search_query`
     // in `migrations/*_messages_search.sql`): those the words' index finds,
     // which is planned for all of them and so goes through that index,

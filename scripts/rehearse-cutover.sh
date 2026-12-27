@@ -239,6 +239,9 @@ if report["full"] or sys.argv[1].endswith("first.json"):
     uncounted = [n for n, c in sorted(entities.items()) if c["source_total"] == 0 and (c["read"] or c["skipped"])]
     if uncounted:
         print("  nothing to hold these against, look at them on the site: " + ", ".join(uncounted))
+    # Not rows of UNA's by themselves: held against what the importer read.
+    as_read = ["account_role", "account_studio_role", "field_label", "field_list_value", "field_value", "profile_role"]
+    print("  held against what was read, look at them on the site: " + ", ".join(n for n in as_read if n in entities))
     print("  every row of the other kinds is here or left out for a reason")
 PY
 }

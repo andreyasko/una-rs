@@ -4,13 +4,12 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::io::Cursor;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
 use serde_json::json;
 use sqlx::PgPool;
-use una_testkit::{Member, Replica, TestApp};
+use una_testkit::{Replica, TestApp};
 
 async fn app(pool: &PgPool) -> (TestApp, Replica) {
     TestApp::with_replica(
@@ -35,50 +34,14 @@ async fn app(pool: &PgPool) -> (TestApp, Replica) {
     .await
 }
 
-fn jpeg() -> Vec<u8> {
-    let image = image::RgbImage::from_pixel(32, 32, image::Rgb([10, 100, 200]));
-    let mut bytes = Vec::new();
-    image
-        .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Jpeg)
-        .unwrap();
-    bytes
-}
-
-async fn upload(app: &TestApp, who: &Member, name: &str) -> String {
-    let reply = app.upload(&who.auth, name, &jpeg()).await;
-    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
-    reply.body["id"].as_str().unwrap().to_owned()
-}
-
-/// An album of one photo, written before the replica is held.
-async fn album(app: &TestApp, who: &Member) -> String {
-    let one = upload(app, who, "one.jpg").await;
-    let created = app
-        .post(
-            "/api/v1/albums",
-            &who.auth,
-            json!({ "title": "Trip", "media_ids": [one] }),
-        )
-        .await;
-    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
-    created.body["id"].as_str().unwrap().to_owned()
-}
-
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_new_album_is_answered_with_itself_while_the_replica_is_behind(pool: PgPool) {
     let (app, replica) = app(&pool).await;
     let ana = app.member("ana").await;
-    let one = upload(&app, &ana, "one.jpg").await;
+    let one = app.media(&ana).await.id;
 
     replica.hold().await;
-    let created = app
-        .post(
-            "/api/v1/albums",
-            &ana.auth,
-            json!({ "title": "Trip", "media_ids": [one] }),
-        )
-        .await;
-    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let created = app.album_by(&ana).title("Trip").attach(&one).create().await;
     assert_eq!(created.body["title"], "Trip");
     assert_eq!(created.body["stats"]["items"], 1);
 }
@@ -87,7 +50,12 @@ async fn a_new_album_is_answered_with_itself_while_the_replica_is_behind(pool: P
 async fn an_edit_answers_with_the_album_as_edited_while_the_replica_is_behind(pool: PgPool) {
     let (app, replica) = app(&pool).await;
     let ana = app.member("ana").await;
-    let album = album(&app, &ana).await;
+    let album = app
+        .album_by(&ana)
+        .title("Trip")
+        .with_pictures(1)
+        .create()
+        .await;
 
     replica.hold().await;
     let edited = app
@@ -107,8 +75,13 @@ async fn an_edit_answers_with_the_album_as_edited_while_the_replica_is_behind(po
 async fn added_items_are_answered_with_themselves_while_the_replica_is_behind(pool: PgPool) {
     let (app, replica) = app(&pool).await;
     let ana = app.member("ana").await;
-    let album = album(&app, &ana).await;
-    let two = upload(&app, &ana, "two.jpg").await;
+    let album = app
+        .album_by(&ana)
+        .title("Trip")
+        .with_pictures(1)
+        .create()
+        .await;
+    let two = app.media(&ana).await.id;
 
     replica.hold().await;
     let added = app
@@ -127,7 +100,12 @@ async fn added_items_are_answered_with_themselves_while_the_replica_is_behind(po
 async fn two_edits_while_the_replica_is_behind_keep_both(pool: PgPool) {
     let (app, replica) = app(&pool).await;
     let ana = app.member("ana").await;
-    let album = album(&app, &ana).await;
+    let album = app
+        .album_by(&ana)
+        .title("Trip")
+        .with_pictures(1)
+        .create()
+        .await;
     let uri = format!("/api/v1/albums/{album}");
 
     replica.hold().await;
@@ -161,29 +139,10 @@ async fn a_friendship_ended_on_the_primary_stops_comments_while_the_replica_is_b
 ) {
     let (app, replica) = app(&pool).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
-    for (from, to) in [(&ana, &bob), (&bob, &ana)] {
-        let asked = app
-            .post(
-                &format!("/api/v1/profiles/{}/friend", to.profile_id),
-                &from.auth,
-                json!({}),
-            )
-            .await;
-        assert!(asked.status.is_success(), "{}", asked.body);
-    }
-    let one = upload(&app, &ana, "one.jpg").await;
-    let created = app
-        .post(
-            "/api/v1/albums",
-            &ana.auth,
-            json!({ "title": "For friends", "media_ids": [one], "audience": "friends" }),
-        )
-        .await;
-    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
-    let comments = format!(
-        "/api/v1/content/{}/comments",
-        created.body["id"].as_str().unwrap()
-    );
+    app.befriend(&ana, &bob).await;
+    let album = app.album_by(&ana).with_pictures(1).audience("friends");
+    let album = album.create().await;
+    let comments = format!("/api/v1/content/{album}/comments");
     let comment = || app.post(&comments, &bob.auth, json!({ "body": "Nice" }));
     assert_eq!(comment().await.status, StatusCode::CREATED);
 

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM UNNEST($1::bigint[], $2::text[]) AS u (account, role)\n           JOIN account_studio_roles r ON r.account_id = u.account AND r.role = u.role",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9a96972a3cabd4a86db0872d076a6167b190158933d66c9bd5a32022e156f3c3"
+}

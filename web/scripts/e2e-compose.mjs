@@ -21,7 +21,7 @@ import { join } from 'node:path';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 export async function composeChecks(t) {
-    const { api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot } = t;
+    const { api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, admin, confirmed } = t;
     const s = 'compose';
     const said = (text, k) => text === words[k];
     /** A field's error by its code, as the app words it: a module's words, the app's own, else the line that names the code. */
@@ -83,6 +83,46 @@ export async function composeChecks(t) {
     // ---------- Where the composer is: the home feed, one's own timeline, a group one may post into ----------
     const homeSlot = await until(`${q('[data-ui="member-page"] .member-main [data-ui="composer-slot"] [data-ui="compose-open"]')}`, 8000);
     check(s, 'the composer is above the home feed', homeSlot, await js(`[...document.querySelectorAll('[data-ui="composer-slot"]')].map((e) => [e.dataset.feed, e.hidden])`));
+    // ---------- What is being written, while what the account may do changes ----------
+    // Each change of the site's switches has the page ask `/me` again (app/realtime.ts), and its answer differs here.
+    await confirmed(admin);
+    const switches = (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'feature_switches').value;
+    const reports = (on) => api('PUT', '/admin/settings/feature_switches', on ? switches : { ...switches, reports_enabled: false }, admin.token);
+    const mayReport = async () => (await api('GET', '/me', undefined, writer.token)).permissions.join();
+    const talk = (await api('POST', '/feed-posts', { body_html: '<p>Something to answer</p>' }, writer.token)).object.id;
+    const written = {};
+    let on = true;
+    try {
+        for (const [path, field, open] of [
+            ['/', '[data-ui="compose-form"] [data-ui="editor-text"]', '[data-ui="compose-open"]'],
+            ['/posts/new', 'main form [data-ui="editor-text"]'],
+            ['/groups/new', 'main form input:not([type="hidden"], [type="file"], [type="search"])'],
+            ['/settings/profiles/new', '[data-ui="new-profile-form"] input[name="display_name"]'],
+            [`/feed-posts/${talk}`, 'main [data-ui="comment-box"] textarea'],
+        ]) {
+            await go(path);
+            if (open) {
+                await until(q(open), 8000);
+                await clickOn(open);
+            }
+            const shown = await until(q(field), 8000);
+            await js(`(() => { const e = ${q(field)}; if (!e) return; e.focus(); e.__kept = true; performance.clearResourceTimings(); })()`);
+            await typeText('Half a word');
+            const before = await mayReport();
+            on = !on;
+            await reports(on);
+            const asked = await until(`performance.getEntriesByType('resource').some((e) => e.name.endsWith('/api/v1/me'))`, 8000);
+            await sleep(500);
+            const now = await js(`(() => { const e = ${q(field)}; return { kept: e?.__kept === true, text: (e?.value ?? e?.textContent ?? '').includes('Half a word'), focus: document.activeElement === e }; })()`);
+            written[path.startsWith('/feed-posts') ? 'comment' : path] = { shown, asked, changed: before !== (await mayReport()), ...now };
+            await js(`(() => { ${q(field)}?.select?.(); if (!${q(field)}?.select) document.execCommand('selectAll'); document.execCommand('delete'); })()`);
+            await sleep(700);
+        }
+    } finally {
+        if (!on) await reports(true);
+        await api('DELETE', `/feed-posts/${talk}`, undefined, writer.token);
+    }
+    check(s, 'what is being written stays, with the focus in it, while what the account may do changes: a post, a new group, a new profile, a comment', Object.values(written).every((w) => Object.values(w).every(Boolean)), written);
     await go(`/people/${readerMe.active_profile_id}`);
     await until(q(feed), 8000);
     const elsewhere = await js(`({ slot: !!${ui('composer-slot')}, composer: !!${ui('compose-open')} })`);

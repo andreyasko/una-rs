@@ -43,7 +43,7 @@ use crate::fields::FieldInput;
 use crate::model::{AccountStatus, SessionKind, TokenPurpose};
 use crate::service::{self, NewSession};
 use crate::signup::SignupChecks;
-use crate::viewer::MaybeViewer;
+use crate::viewer::{MaybeViewer, Viewer};
 
 const MINUTE: Duration = Duration::from_mins(1);
 const HOUR: Duration = Duration::from_hours(1);
@@ -267,36 +267,28 @@ pub(crate) async fn start(
         .metadata(&provider)
         .await
         .map_err(|e| provider_error(&provider, e))?;
+    let second_factor = match &confirming {
+        Some(viewer) => may_confirm(&state, viewer, &provider).await?,
+        None => false,
+    };
     let mut tx = state.db().rw().begin().await?;
     if let Some(viewer) = &linking
         && links::linked_to(&mut tx, viewer.account_id, &provider).await?
     {
         return Err(Error::conflict("external_provider_linked").into());
     }
-    if let Some(viewer) = &confirming {
-        if !resolve::has_link(&state, viewer.account_id, &provider).await? {
-            return Err(Error::conflict("external_identity_mismatch").into());
-        }
-        if service::two_factor(&mut *tx, viewer.account_id).await? {
-            rate::hit(
-                state.db(),
-                &format!("2fa:account:{}", viewer.account_id),
-                10,
-                60 * MINUTE,
+    if let Some(viewer) = confirming.as_ref().filter(|_| second_factor) {
+        let Some(code) = request.code.as_deref().filter(|c| !c.trim().is_empty()) else {
+            return Err(Error::invalid(
+                "code",
+                "code_required",
+                "Enter the code from your authenticator app.",
             )
-            .await?;
-            let Some(code) = request.code.as_deref().filter(|c| !c.trim().is_empty()) else {
-                return Err(Error::invalid(
-                    "code",
-                    "code_required",
-                    "Enter the code from your authenticator app.",
-                )
-                .into());
-            };
-            if !auth::check_second_factor(&mut tx, &state, viewer.account_id, code).await? {
-                tx.commit().await?;
-                return Err(Error::unauthenticated_because("invalid_code").into());
-            }
+            .into());
+        };
+        if !auth::check_second_factor(&mut tx, &state, viewer.account_id, code).await? {
+            tx.commit().await?;
+            return Err(Error::unauthenticated_because("invalid_code").into());
         }
     }
     let of_session = confirming.as_ref().or(linking.as_ref());
@@ -327,6 +319,26 @@ pub(crate) async fn start(
         redirect_uri,
         expires_at: started.expires_at,
     }))
+}
+
+/// Whether a confirmation through `provider` takes the account's code too,
+/// which this counts as tried; refused where the account isn't linked to it.
+/// Asked before the transaction, whose end doesn't change the count.
+async fn may_confirm(state: &AppState, viewer: &Viewer, provider: &str) -> ApiResult<bool> {
+    if !resolve::has_link(state, viewer.account_id, provider).await? {
+        return Err(Error::conflict("external_identity_mismatch").into());
+    }
+    let second_factor = service::two_factor(state.db().rw(), viewer.account_id).await?;
+    if second_factor {
+        rate::hit(
+            state.db(),
+            &format!("2fa:account:{}", viewer.account_id),
+            10,
+            60 * MINUTE,
+        )
+        .await?;
+    }
+    Ok(second_factor)
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -584,7 +596,7 @@ async fn resolve_flow(
         return Ok(outcome);
     }
     if let Some(email) = &identity.email
-        && let Some(account) = service::find_account_by_email(state.db(), email).await?
+        && let Some(account) = service::find_account_by_email_in(&mut *tx, email).await?
     {
         check_email_link(&mut tx, state, provider, &identity, &account, email).await?;
         require_active(account.status)?;
@@ -604,7 +616,10 @@ async fn resolve_flow(
         tx.commit().await?;
         return Ok(outcome);
     }
-    sign_up_flow(tx, state, flow, provider, identity, ip, headers).await
+    // Nobody's: nothing was written, and signing up asks what mustn't hold
+    // a connection.
+    tx.rollback().await?;
+    sign_up_flow(state, flow, provider, identity, ip, headers).await
 }
 
 /// Links the provider's person to the account whose session started the flow.
@@ -625,8 +640,8 @@ async fn link_flow(
     // Each link mails the account's address, which nobody may have
     // verified: so many an hour, counted where one is made, and the
     // one past them isn't.
-    rate::hit(
-        state.db(),
+    rate::hit_in(
+        &mut *tx,
         &format!("external-link:account:{account}"),
         links::CHANGES_AN_HOUR,
         HOUR,
@@ -716,7 +731,6 @@ async fn check_email_link(
 
 /// Signs the provider's person up, or holds what they gave for a form.
 async fn sign_up_flow(
-    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
     state: &AppState,
     flow: &Flow,
     provider: &Provider,
@@ -744,6 +758,7 @@ async fn sign_up_flow(
                 .ext::<SignupChecks>()
                 .check(state, &signup.attempt)
                 .await?;
+            let mut tx = state.db().rw().begin().await?;
             let outcome =
                 sign_up(&mut tx, state, &signup, &identity, flow.client, ip, headers).await?;
             tx.commit().await?;
@@ -752,6 +767,7 @@ async fn sign_up_flow(
         // The provider didn't give what an account needs (a name, an
         // email, the fields the site asks at sign-up): a form does.
         Err(Error::Invalid(_)) => {
+            let mut tx = state.db().rw().begin().await?;
             let (token, until) = resolve::hold_signup(&mut tx, state, flow.id, &identity).await?;
             tx.commit().await?;
             Ok(Outcome::Signup {
@@ -949,8 +965,15 @@ pub(crate) async fn complete(
     if request.token.is_empty() || request.token.len() > flow::MAX_PARAM_LEN {
         return Err(Error::unauthenticated_because("signup_token_invalid").into());
     }
-    let mut tx = state.db().rw().begin().await?;
-    let Some(held) = resolve::held_signup(&mut tx, &state, &request.token).await? else {
+    // Read, and what it asks checked, with no connection held: the checks
+    // take their own. The transaction then locks the token and spends it.
+    let Some(held) = resolve::held_signup(
+        &mut *state.db().rw().acquire().await?,
+        &state,
+        &request.token,
+    )
+    .await?
+    else {
         return Err(Error::unauthenticated_because("signup_token_invalid").into());
     };
     let identity = held.identity;
@@ -961,7 +984,10 @@ pub(crate) async fn complete(
     require_offered(&state, p)?;
     require_signup(&state, p)?;
     count_signup(&state, ip).await?;
-    if resolve::find(&mut tx, &identity).await?.is_some() {
+    if resolve::owner(&mut *state.db().rw().acquire().await?, &identity)
+        .await?
+        .is_some()
+    {
         return Err(Error::conflict("contended").into());
     }
     if let Some(email) = &identity.email
@@ -987,6 +1013,11 @@ pub(crate) async fn complete(
     };
     let signup = Signup::check(&state, &settings, input, ip)?;
     signup_checks.check(&state, &signup.attempt).await?;
+    let mut tx = state.db().rw().begin().await?;
+    // Another request with the token may have spent it meanwhile.
+    let Some(held) = resolve::held_signup(&mut tx, &state, &request.token).await? else {
+        return Err(Error::unauthenticated_because("signup_token_invalid").into());
+    };
     let outcome = sign_up(
         &mut tx,
         &state,

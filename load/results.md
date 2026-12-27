@@ -1273,3 +1273,46 @@ What would move these numbers next, in order:
 
 Changes made from this run: the home feed's three sources became one query,
 and a page's author, card, media and viewer lookups run concurrently.
+
+## 2026-12-27: friends in order, hot scores a batch at a time
+
+M1 Max, Postgres 18 in a container, no tuning, other work running.
+
+**Friends.** 100,001 people, one of them with 100,000 friends, half of whom
+signed up before them, and 900,000 friendships in all. The handler's statement
+for a page of 20, prepared, the second of two runs; the deep page starts nine
+tenths of the way down.
+
+| Plan | Page | Blocks, before → after | Time, before → after |
+|---|---|---:|---:|
+| Generic | First | 301,028 → 74 | 138 → 0.1 ms |
+| Generic | Deep | 31,028 → 74 | 22 → 0.2 ms |
+| Custom | First | 1,164 → 74 | 15 → 0.6 ms |
+| Custom | Deep | 1,164 → 74 | 7.6 → 0.1 ms |
+
+- A pair of friends is one row, so a person's friends are two lists. Each has
+  an index in the order the page is in now, and each stops at a page; the two
+  indexes alone changed nothing, since the lists were joined and then sorted.
+  Both forms gave the same rows. One of the indexes takes the place of
+  `friendships_b`, so a friendship costs one more index, not two.
+- For a viewer who blocks 90,000 of the 100,000, with 33,000 other blocks on
+  the site, the old statement had not finished under a generic plan after
+  6 minutes 42 seconds. It takes 53 ms now, and 36 ms under a custom plan,
+  where it took 14.
+- "Neither blocks the other" as two `NOT EXISTS` in place of one with an `OR`
+  was tried and left: for that viewer a page of followers went from 0.26 s to
+  over 15 s under a generic plan.
+
+**Hot scores.** `RankHot` scores 5,000 posts a statement, not the whole window
+in one, which gave up at the statement's 15 seconds with about 850,000 posts
+to score. Two runs each; the one statement ran without its limit, on rows the
+batches had written.
+
+| Posts scored | One statement | In batches |
+|---:|---:|---:|
+| 28,572 | 0.34, 0.35 s | 0.52, 0.37 s |
+| 858,572 | 10.6, 11.0 s | 27.4, 21.2 s |
+
+- The whole takes longer with a window that large, since Postgres reads all of
+  `content_stats` for each batch. No statement takes more than about 0.3 s, so
+  the job finishes and holds its locks briefly.

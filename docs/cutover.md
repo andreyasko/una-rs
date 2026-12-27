@@ -69,7 +69,7 @@ What it prints at the end is what each step took: that, on the site's own data a
 
 5. **Verify** (*rehearsed on the restored copy*), before opening: `una migrate --status` says nothing is pending, `/readyz` answers, guests see posts, discussions, groups, people and photos, a photo's file downloads, and a member signs in with their UNA password.
 
-6. **Switch** (*not rehearsed*): start `una serve` and `una worker` with the site's real mail and push settings, and point the site's address at una-rs. Lower the DNS record's lifetime days before, if the address moves by DNS. UNA's old addresses redirect to the pages that took their place ([operations.md](operations.md#what-answers-what)).
+6. **Switch** (*not rehearsed*): start `una serve` and `una worker` with the site's real mail and push settings, and point the site's address at una-rs. Lower the DNS record's lifetime days before, if the address moves by DNS. UNA may answer on more than one name (`www.` beside the bare one): list the others in `http.redirect_hosts` and point them at una-rs too, or UNA's web server has to keep running for them. UNA's old addresses redirect to the pages that took their place ([operations.md](operations.md#what-answers-what)).
 
 7. Keep UNA's database and files, closed and read-only, for as long as you might go back. They are personal data as well: decide the day they are deleted.
 

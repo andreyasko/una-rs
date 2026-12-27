@@ -830,7 +830,7 @@ async function memberScenarios() {
 }
 const memberCtx = { API, api, reader: other, author: member, js, until, go, key, clickOn, check, signInAs, clearSession, viewport, hold, shot, sent, sleep, ui, words };
 /** Stage 4c's scenarios (scripts/e2e-compose.mjs). They start from no session and end with none. */
-const composeScenarios = () => composeChecks({ api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other, writer });
+const composeScenarios = () => composeChecks({ api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other, writer, admin, confirmed });
 /** Stage 4e's scenarios (scripts/e2e-groups.mjs). They end in the session they started in. */
 const groupScenarios = () => groupChecks({ API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew, other, writer, member });
 

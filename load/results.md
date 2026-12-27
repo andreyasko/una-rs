@@ -101,6 +101,22 @@ the second of two runs; the deep page starts nine tenths of the way down
   approvals and rules, and configuration revisions, which were not measured.
   `cursors_stay_index_conditions` in the guardrails refuses the old form.
 
+## 2026-12-27: emails held for many
+
+The same machine and method as the next entry: 5,000 recipients who take the
+notification in the app and by email, 500 a call, two runs of each.
+
+| Emails already held | Statements for each recipient, before → after | Time for all, before → after |
+|---|---:|---:|
+| None | 2.24 → 0.30 | 2.0 to 2.1 → 1.0 s |
+| One for each | 2.24 → 0.32 | 1.9 to 2.0 → 1.3 to 1.5 s |
+
+- Fifty are queued together, under a lock for each of their recipients, all
+  taken in one statement first. For those who have one waiting, two more
+  statements hold and bring forward theirs; one that is being sent is still
+  followed by itself.
+- `una-notify`'s `redelivery.rs` holds that three cost what one does.
+
 ## 2026-12-26: notifications to many
 
 The same machine and database server as below (load average 9 to 10), a
@@ -118,7 +134,8 @@ another item. The statements are what `pg_stat_statements` counted.
 - Fifty are read for and written together: twelve statements, and one more
   for their pushes' jobs with its notice to the workers. `una-notify`'s
   `redelivery.rs` holds that three cost what one does.
-- An email is still held for each by itself, two statements.
+- An email was still held for each by itself, two statements. Since
+  27 December they are held together too ("Emails held for many").
 - With only the reads together, a recipient took 8 statements in the app, 10
   with an email and 12 with a push.
 - A discussion's subscribers are told by a job for each 500, which run side

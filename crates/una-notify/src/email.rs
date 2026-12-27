@@ -95,14 +95,79 @@ pub(crate) async fn hold(
     state: &AppState,
     profile: Id,
 ) -> una_core::Result<()> {
-    let hold = state.settings().get::<NotifySettings>().email_hold_seconds;
-    hold_until(
-        conn,
-        state,
-        profile,
-        state.clock().database_now() + Duration::seconds(i64::from(hold)),
+    hold_until(conn, state, profile, hold_ends(state)).await
+}
+
+/// [`hold`] for each of `profiles`, for what a few statements cost however
+/// many they are: most have none held yet.
+///
+/// Their jobs are come to more than once, so two of these for the same
+/// people, each with some queued, could wait for each other's. An advisory
+/// lock on each person, in one order and before any job, lets the later go
+/// on only when the first is done. [`hold`] needs none: it is after one job.
+pub(crate) async fn hold_all(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    profiles: &[Id],
+) -> una_core::Result<()> {
+    if profiles.is_empty() {
+        return Ok(());
+    }
+    let keys: Vec<String> = profiles.iter().copied().map(held_under).collect();
+    sqlx::query!(
+        "SELECT count(pg_advisory_xact_lock(k)) FROM (
+             SELECT DISTINCT hashtextextended(key, 0) AS k FROM unnest($1::text[]) AS key ORDER BY k
+         ) AS locks",
+        &keys,
     )
-    .await
+    .fetch_one(&mut *conn)
+    .await?;
+    let run_at = hold_ends(state);
+    let mut jobs = Vec::with_capacity(profiles.len());
+    for (&profile, key) in profiles.iter().zip(&keys) {
+        let job = Enqueue::new(&SendEmails { profile })?;
+        jobs.push(job.run_at(run_at).unique_key(key.clone()));
+    }
+    if Enqueue::send_all(jobs, &mut *conn, state.ids()).await? == profiles.len() as u64 {
+        return Ok(());
+    }
+    // As in `queue_after`: one that waits is locked, so it starts after this
+    // commits, and brought forward if it would run later.
+    let waiting: HashSet<String> = sqlx::query_scalar!(
+        r#"SELECT unique_key AS "key!" FROM jobs
+           WHERE unique_key = ANY($1) AND status = 'queued' ORDER BY unique_key FOR UPDATE"#,
+        &keys,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+    sqlx::query!(
+        "UPDATE jobs SET run_at = $2
+         WHERE unique_key = ANY($1) AND status = 'queued' AND run_at > $2",
+        &keys,
+        run_at,
+    )
+    .execute(&mut *conn)
+    .await?;
+    // The others' run already, or are done since.
+    for (&profile, key) in profiles.iter().zip(&keys) {
+        if !waiting.contains(key) {
+            hold_until(&mut *conn, state, profile, run_at).await?;
+        }
+    }
+    Ok(())
+}
+
+/// When what is held from now on goes out.
+fn hold_ends(state: &AppState) -> DateTime<Utc> {
+    let hold = state.settings().get::<NotifySettings>().email_hold_seconds;
+    state.clock().database_now() + Duration::seconds(i64::from(hold))
+}
+
+/// The key a profile's held email waits under.
+fn held_under(profile: Id) -> String {
+    format!("{}:{profile}", SendEmails::KIND)
 }
 
 /// [`hold`], for a job no later than `run_at`.
@@ -112,7 +177,7 @@ async fn hold_until(
     profile: Id,
     run_at: DateTime<Utc>,
 ) -> una_core::Result<()> {
-    let base = format!("{}:{profile}", SendEmails::KIND);
+    let base = held_under(profile);
     queue_after(conn, state, &SendEmails { profile }, &base, run_at).await
 }
 

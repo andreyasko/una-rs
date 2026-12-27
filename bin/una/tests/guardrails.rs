@@ -2704,6 +2704,28 @@ fn calls_out_have_spans() {
     );
 }
 
+/// Deep pages cost what first ones do under a generic plan too.
+#[test]
+fn cursors_stay_index_conditions() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    guardrails::cursors_stay_index_conditions(
+        &root,
+        &["crates", "modules", "bin"],
+        &[
+            (
+                "crates/una-admin/src/audit_log.rs",
+                2,
+                "`until` is a filter; the page's bound is on the id",
+            ),
+            (
+                "crates/una-search/src/lib.rs",
+                1,
+                "people found are ordered by how well they match, which no index holds",
+            ),
+        ],
+    );
+}
+
 /// Hot-path queries across feeds, search, sync, jobs, auth, social graph and
 /// agents must have supporting indexes and never fall back to an unexpected
 /// `Seq Scan` on seeded data after `ANALYZE`.

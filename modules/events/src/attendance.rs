@@ -223,7 +223,7 @@ async fn list_attendees(
         r#"SELECT profile_id AS "profile_id: Id", status AS "status: RsvpStatus", created_at
            FROM event_attendees a
            WHERE event_id = $1 AND ($2::event_rsvp IS NULL OR status = $2)
-             AND ($3::timestamptz IS NULL OR (created_at, profile_id) > ($3, $4))
+             AND (created_at, profile_id) > (COALESCE($3::timestamptz, '-infinity'), $4)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $6 AND b.blocked_id = a.profile_id)
                                                     OR (b.blocker_id = a.profile_id AND b.blocked_id = $6))
            ORDER BY created_at, profile_id

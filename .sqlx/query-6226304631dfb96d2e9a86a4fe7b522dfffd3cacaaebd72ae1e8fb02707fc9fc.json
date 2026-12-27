@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, mode AS \"mode: AgentRuleMode\", kind, config, guidance,\n                  enabled, created_by, created_at, updated_at\n           FROM agent_rules\n           WHERE ($1::bigint IS NULL OR id < $1)\n           ORDER BY id DESC\n           LIMIT $2",
+  "query": "SELECT id, name, mode AS \"mode: AgentRuleMode\", kind, config, guidance,\n                  enabled, created_by, created_at, updated_at\n           FROM agent_rules\n           WHERE id < COALESCE($1::bigint, 9223372036854775807)\n           ORDER BY id DESC\n           LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -143,5 +143,5 @@
       false
     ]
   },
-  "hash": "e0769f86a2366dccf4a00c35906d2d32b54bb07516f4f3152baa903debd67541"
+  "hash": "6226304631dfb96d2e9a86a4fe7b522dfffd3cacaaebd72ae1e8fb02707fc9fc"
 }

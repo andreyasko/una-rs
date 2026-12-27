@@ -336,7 +336,7 @@ async fn list_revisions(
                   created_at, updated_at, published_at
            FROM config_revisions
            WHERE ($1::config_revision_status IS NULL OR status = $1)
-             AND ($2::bigint IS NULL OR id < $2)
+             AND id < COALESCE($2::bigint, 9223372036854775807)
            ORDER BY id DESC
            LIMIT $3"#,
         query.status as Option<ConfigRevisionStatus>,

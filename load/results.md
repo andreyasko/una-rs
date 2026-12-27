@@ -1,5 +1,106 @@
 # Load results
 
+## 2026-12-27: timelines and feeds over a million activities
+
+The database of the entry below with a million feed posts, one every five
+seconds: 200,000 by one person, 200,000 in one public group, and 60,000 by
+another person who then went quiet, with 100,000 newer ones by others. The
+same machine, a debug server, one request at a time; each figure is the
+statement of a page of 20 as the server's log of plans has it, once under
+`force_custom_plan` and once under `force_generic_plan`. Everything is
+public here.
+
+| First page | Custom plan, ms | Blocks | Generic plan, ms | Blocks |
+|---|---:|---:|---:|---:|
+| Person, guest | 1.1 → 0.4 | 276 → 495 | 945 → 1.8 | 2,014,722 → 495 |
+| Person, member | 1.4 → 1.5 | 546 → 1,017 | 1,351 → 1.7 | 4,415,280 → 1,017 |
+| Group, guest | 1.2 → 1.0 | 292 → 290 | 916 → 0.8 | 2,013,332 → 290 |
+| Group, member | 1.3 → 1.2 | 574 → 572 | 1,472 → 2.3 | 4,413,128 → 572 |
+| Person gone quiet, guest | 76 → 1.5 | 14,335 → 282 | 245 → 1.0 | 601,608 → 282 |
+| Person gone quiet, member | 94 → 1.6 | 14,587 → 558 | 366 → 1.1 | 1,321,692 → 558 |
+| Public feed, guest | 0.7 → 0.2 | 238 → 238 | 410 → 2.5 | 369 → 369 |
+| Public feed, member | 1.7 → 0.3 | 487 → 487 | 405 → 2.1 | 615 → 615 |
+
+- A timeline was `owner_id = $1 OR (actor_id = $1 AND NOT actor_hidden)`,
+  which no index has in order: a page sorted all the profile's activities, or
+  walked the site's newest until it had enough. It is now two lists, what is
+  on the timeline and what the profile did elsewhere, each read in its
+  index's order (`activities_owner`, and the new `activities_actor_elsewhere`,
+  6 MB here). The next pages cost what the first does. The old and the new
+  build answered the same first six pages of five feeds, for a guest and a
+  member under both plans, with posts by one profile on another's timeline,
+  hidden actors and pins among them.
+- A person who only posts on their own timeline and in a busy group reads
+  both lists for a page, twice the blocks at most.
+- The public feed's 0.4 s under a generic plan was Postgres compiling the
+  query (`jit`), whose plan it thought dear; it ran in milliseconds. Servers'
+  connections now start with `jit = off`. Behind PgBouncer in transaction mode
+  that is for the database user to set (`una.example.toml`).
+- Not solved: a feed whose newest activities the reader may not see still
+  reads past them. With everything for members only, a guest on the person's
+  timeline waits 139 ms (custom plan; 70 before) to 767 ms (generic; 531
+  before) for an empty page. With only the oldest 1% public, a member's public
+  feed took 3.3 s and 10 million blocks. No index of activities knows whom an
+  item is for.
+- `RankHot` scored 28,572 activities, a 48-hour window at this rate, in
+  0.6 s. All million in the window (857,143 scored) took 15.5 s and then
+  17.1 s, past the statement's 15; with `jit` off, and the test suite running
+  beside it, 0.7 s and 20 to 22 s.
+
+## 2026-12-27: deep pages under a generic plan
+
+A database of 100,010 people (`una seed --people 100000 --follows 2 --posts 0
+--groups 10`) in which one person has about 100,000 followers, friends, friend
+requests, mutes, dismissed people and notifications, follows as many, and is in
+50,000 conversations; another blocks 100,000, and 33,000 others block one
+each. One group has 90,000 members, one item 100,000 reactions and one event
+as many replies; there are 50,000 groups, 50,000 featured people and 100,000
+workflows. M1 Max, Postgres 18 in a container, no tuning, other work running.
+Each figure is the handler's statement, prepared, with `force_generic_plan`,
+the second of two runs; the deep page starts nine tenths of the way down
+(the inbox, the groups and featured people nine tenths of their 50,000).
+
+| List | Blocks, first page before | Blocks, deep page | Deep page, ms |
+|---|---:|---:|---:|
+| Followers | 214 | 1,002 → 214 | 4.0 → 0.10 |
+| Following | 214 | 1,010 → 214 | 4.1 → 0.10 |
+| A post to followers | 9,010 | 9,801 → 9,013 | 10.6 → 6.7 |
+| Friends | 759 | 759 → 759 | 6.4 → 5.7 |
+| Friend requests | 262 | 705 → 88 | 4.3 → 0.06 |
+| Blocks | 4 | 447 → 4 | 3.7 → 0.03 |
+| Mutes | 4 | 447 → 4 | 3.7 → 0.05 |
+| Dismissed | 4 | 447 → 4 | 3.8 → 0.03 |
+| Notifications | 4 | 1,999 → 5 | 8.9 → 0.05 |
+| Notifications, export | 4 | 1,999 → 5 | 7.8 → 0.03 |
+| Group members | 13 | 2,794 → 11 | 7.4 → 0.05 |
+| Reacted people | 10 | 1,114 → 10 | 6.7 → 0.05 |
+| Attendees | 10 | 1,467 → 10 | 7.1 → 0.05 |
+| Inbox | 192 | 968 → 192 | 4.3 → 0.54 |
+| Groups to discover | 261 | 434 → 87 | 3.6 → 0.05 |
+| Featured people | 210 | 1,122 → 208 | 4.2 → 0.24 |
+| Workflows | 3 | 1,177 → 4 | 6.8 → 0.03 |
+| Sync, notifications | 11 | 1,655 → 13 | 19.6 → 0.61 |
+| Sync, conversations | 9 | 610 → 10 | 8.4 → 0.45 |
+
+- The cursor was `$2 IS NULL OR (created_at, id) < ($2, $3)`, which a custom
+  plan folds away and a generic one can't use as the index's condition: it
+  walked the index from the start and threw away what came before the cursor.
+  It is now a bound that is always there, `(created_at, id) <
+  (COALESCE($2::timestamptz, 'infinity'), $3)`. Custom plans read what they
+  did, and both forms gave the same rows, first and deep, under both plans.
+- Left to choose, Postgres took the generic plan after the usual five runs for
+  the followers, the following, the blocks and a post's fan-out, 7 of 12 runs
+  each, and kept to custom plans for the rest. Which it takes depends on the
+  data's statistics, so on another site's data it may be other lists.
+- Friends are read whole for each page under either plan, 23 ms of 100,000: no
+  index holds a person's friends in the order they were made.
+- With only one person blocking anyone, the planner expects every viewer to
+  block as many, and under a generic plan a page of a group's members reads
+  400,000 blocks before and after. With the blocks spread as above it reads 13.
+- The same change was made to the lists of manifests, packs, signals, agent
+  approvals and rules, and configuration revisions, which were not measured.
+  `cursors_stay_index_conditions` in the guardrails refuses the old form.
+
 ## 2026-12-26: notifications to many
 
 The same machine and database server as below (load average 9 to 10), a

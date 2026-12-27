@@ -206,7 +206,7 @@ async fn list_signals(
                   enabled, created_by, created_at, updated_at
            FROM declared_signals
            WHERE ($1::text IS NULL OR event_type = $1)
-             AND ($2::bigint IS NULL OR id < $2)
+             AND id < COALESCE($2::bigint, 9223372036854775807)
            ORDER BY id DESC
            LIMIT $3"#,
         query.event_type.as_deref(),

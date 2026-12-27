@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT dismissed_id AS \"id: Id\", created_at FROM dismissed_profiles\n           WHERE profile_id = $1 AND ($2::timestamptz IS NULL OR (created_at, dismissed_id) < ($2, $3))\n           ORDER BY created_at DESC, dismissed_id DESC LIMIT $4",
+  "query": "SELECT muted_id AS \"id: Id\", created_at FROM mutes\n           WHERE muter_id = $1 AND (created_at, muted_id) < (COALESCE($2::timestamptz, 'infinity'), $3)\n           ORDER BY created_at DESC, muted_id DESC LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -9,8 +9,8 @@
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "dismissed_profiles",
-            "name": "dismissed_id"
+            "table": "mutes",
+            "name": "muted_id"
           }
         }
       },
@@ -20,7 +20,7 @@
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "dismissed_profiles",
+            "table": "mutes",
             "name": "created_at"
           }
         }
@@ -39,5 +39,5 @@
       false
     ]
   },
-  "hash": "646e92a2ad04b78e244cbcffc338f3e099d68af871980d92d69f17c64c6eefc0"
+  "hash": "35713f847530b8b36d7dd77464742ffd6c5d0fc94a42a7fdd531f4180664df8f"
 }

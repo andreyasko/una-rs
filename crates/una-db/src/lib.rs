@@ -800,6 +800,8 @@ fn migrate_options(direct: PgConnectOptions) -> PgConnectOptions {
 fn session_options(config: &DbConfig, options: PgConnectOptions) -> PgConnectOptions {
     options
         .options([("statement_timeout", config.statement_timeout_ms.to_string())])
+        // Compiling a feed's query takes longer than any plan of it runs.
+        .options([("jit", "off")])
         .options(config.session.iter().map(|(k, v)| (k.as_str(), v.as_str())))
 }
 
@@ -882,6 +884,11 @@ mod tests {
                 .await
                 .expect("reads the setting");
             assert_eq!(direct, "outbox");
+            let jit: String = sqlx::query_scalar("SHOW jit")
+                .fetch_one(&pool)
+                .await
+                .expect("reads the setting");
+            assert_eq!(jit, "off");
         }
 
         db.migrate(&MIGRATOR)
@@ -948,6 +955,11 @@ mod tests {
         assert_eq!(db.direct().connect_options().get_host(), host);
         assert_eq!(db.listener_pool().connect_options().get_host(), host);
         assert!(db.direct().options().get_max_connections() <= DIRECT_CONNECTIONS);
+        let jit: String = sqlx::query_scalar("SHOW jit")
+            .fetch_one(db.rw())
+            .await
+            .expect("reads the setting");
+        assert_eq!(jit, "off", "what requests use too");
     }
 
     #[sqlx::test]

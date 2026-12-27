@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT ap.id, ap.run_id, ap.agent_id, a.name AS agent_name,\n                  ap.tool_name, ap.severity, ap.input_json, ap.rehearsal_summary,\n                  ap.digest, ap.status AS \"status: AgentApprovalStatus\",\n                  ap.decided_by, ap.decision_note, ap.created_at, ap.decided_at,\n                  r.error AS run_error\n           FROM agent_approvals ap\n           JOIN agents a ON a.id = ap.agent_id\n           JOIN agent_runs r ON r.id = ap.run_id\n           WHERE ($1::agent_approval_status IS NULL OR ap.status = $1)\n             AND ($2::bigint IS NULL OR ap.id < $2)\n           ORDER BY ap.id DESC\n           LIMIT $3",
+  "query": "SELECT ap.id, ap.run_id, ap.agent_id, a.name AS agent_name,\n                  ap.tool_name, ap.severity, ap.input_json, ap.rehearsal_summary,\n                  ap.digest, ap.status AS \"status: AgentApprovalStatus\",\n                  ap.decided_by, ap.decision_note, ap.created_at, ap.decided_at,\n                  r.error AS run_error\n           FROM agent_approvals ap\n           JOIN agents a ON a.id = ap.agent_id\n           JOIN agent_runs r ON r.id = ap.run_id\n           WHERE ($1::agent_approval_status IS NULL OR ap.status = $1)\n             AND ap.id < COALESCE($2::bigint, 9223372036854775807)\n           ORDER BY ap.id DESC\n           LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -220,5 +220,5 @@
       true
     ]
   },
-  "hash": "29397182923b3e7103fbda9286c3aab2af4b6b8dc69d97e2fe7b8354022885f1"
+  "hash": "2e055afe43c3b034fe24f299eb0777943dd182945b9dae07d4a307add8cdd583"
 }

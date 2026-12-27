@@ -225,6 +225,29 @@ pub struct IntroText {
     pub title: String,
     #[serde(default)]
     pub slogan: String,
+    /// The button's label, when it differs from the default's.
+    #[serde(default)]
+    pub action: Option<String>,
+}
+
+/// The picture a landing's intro shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum IntroPicture {
+    /// Basic shapes above the words.
+    #[default]
+    Shapes,
+    /// A phone with a sample feed, beside the words on a wide screen.
+    Phone,
+}
+
+/// The button under an intro's words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IntroAction {
+    pub label: String,
+    /// A path on this site (`/contact`), or an http or https address.
+    pub href: String,
 }
 
 /// Parameters of an intro block, the words a landing opens with (UNA's
@@ -237,10 +260,16 @@ pub struct IntroParams {
     pub title: String,
     #[serde(default)]
     pub slogan: String,
-    /// The picture of shapes beside the words.
+    /// Whether the words come with a picture.
     #[serde(default = "yes")]
     pub illustration: bool,
-    /// Title and slogan in other languages, by locale (`ru`, `pt-BR`).
+    /// Which picture.
+    #[serde(default)]
+    pub picture: IntroPicture,
+    /// A button under the words, such as "Get in touch". None without it.
+    #[serde(default)]
+    pub action: Option<IntroAction>,
+    /// The words in other languages, by locale (`ru`, `pt-BR`).
     /// Clients show the viewer's language and fall back to the defaults.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub translations: std::collections::BTreeMap<String, IntroText>,

@@ -307,6 +307,36 @@ async fn the_guest_home_welcomes_to_the_site_and_describes_it(pool: PgPool) {
     );
 }
 
+/// A site's own title names its home, and its landing has the button and the
+/// picture the site chose.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_sites_own_landing_has_its_title_its_button_and_its_picture(pool: PgPool) {
+    let app = app(&pool).await;
+    sqlx::query("UPDATE pages SET title = 'Boats for hire', title_key = NULL WHERE uri = '/home'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE page_blocks SET params = $1 WHERE kind = 'layout.intro'")
+        .bind(json!({
+            "title": "Boats", "slogan": "By the hour.", "illustration": true, "picture": "phone",
+            "action": { "label": "Get <in> touch", "href": "https://example.com/?a=1&b=2" },
+        }))
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let page = guest(&app, "/").await;
+    assert_eq!(page.status, StatusCode::OK);
+    for part in [
+        "<title>Boats for hire · UNA</title>",
+        "<div class=\"phone\">",
+        "data-ui=\"landing-action\">Get &lt;in&gt; touch</a>",
+    ] {
+        assert!(page.body.contains(part), "{part}: {}", page.body);
+    }
+    assert!(!page.body.contains("Welcome to"));
+}
+
 /// Every guest page ends with the site's footer (UNA's `sys_footer`), as
 /// the app draws it: the full one by default, the footer menu's links,
 /// the copyright line with this year and the site's name, and the UNA
@@ -1876,6 +1906,9 @@ async fn unas_addresses_redirect_to_their_pages(pool: PgPool) {
         ),
         ("/posts-home", "/posts".to_owned()),
         ("/page.php?i=persons-home", "/people".to_owned()),
+        ("/page/contact", "/contact".to_owned()),
+        ("/page.php?i=about", "/about".to_owned()),
+        ("/create-account", "/sign-up".to_owned()),
         ("/index.php", "/".to_owned()),
     ] {
         let answer = guest(&app, old).await;

@@ -1,0 +1,30 @@
+{
+  "words": {
+    "menu.dashboard": "Dashboard",
+    "intro.phone.name": "Sue Permann",
+    "intro.phone.time": "14m",
+    "intro.phone.text": "Social posts with media attachments, embeds, polls, @mentions, comments, #hashtags, reactions, privacy groups, reposting and sharing 🤯 !!!",
+    "intro.phone.name_two": "Les Ismore",
+    "intro.phone.time_two": "2h",
+    "intro.phone.title_two": "Ideas worth sharing and discussing together.",
+    "intro.phone.text_two": "Stories, articles, blog posts, news, changelogs and long-form social posts with embedded media, rich text formatting, comments, reactions, sharing...",
+    "intro.phone.like": "Like",
+    "intro.phone.comment": "Comment",
+    "intro.phone.share": "Share"
+  },
+  "block": {
+    "kind": "layout.intro",
+    "title": "",
+    "data": {
+      "title": "Build your own.",
+      "slogan": "",
+      "illustration": true,
+      "picture": "shapes",
+      "action": {
+        "label": "Read <more>",
+        "href": "https://example.com/a?b=1&c=2"
+      },
+      "signed_in": true
+    }
+  }
+}

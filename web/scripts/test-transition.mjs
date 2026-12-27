@@ -85,7 +85,7 @@ function stage({ api = true, reduce = false, hidden = false } = {}) {
             return t;
         };
     globalThis.document = doc;
-    globalThis.matchMedia = (q) => ({ matches: reduce && q === '(prefers-reduced-motion: reduce)' });
+    root.dataset.motion = reduce ? 'reduce' : 'full';
     return { doc, root, els, started, el: (attrs) => (els.push(new El(attrs)), els.at(-1)) };
 }
 

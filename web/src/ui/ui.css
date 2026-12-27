@@ -10,7 +10,7 @@
 /* Popups: combobox lists, menus, popovers. Shadow-only 20 px corners (16 px compact), 8 px (6 px) inside, no CSS border; forced-colors gets an outline. */
 .ui-popup {
     min-inline-size: 224px; max-block-size: min(360px, var(--available-height, 360px)); overflow: auto; overscroll-behavior: contain;
-    background: var(--surface); color: var(--text); border: 0; border-radius: var(--radius-popup);
+    background: var(--surface); color: var(--text); text-align: start; border: 0; border-radius: var(--radius-popup);
     padding: var(--popup-pad); box-shadow: var(--shadow-2);
     transition: opacity var(--dur-fast), translate var(--dur) var(--ease), scale var(--dur) var(--ease);
     transform-origin: var(--transform-origin, top);
@@ -46,9 +46,15 @@
 .ui-menu-text { display: grid; flex: 1 1 auto; min-inline-size: 0; }
 .ui-menu-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-menu-label { padding: 6px 10px 2px; font-size: var(--text-xs); color: var(--muted); font-weight: 600; }
-.ui-menu-check { inline-size: 16px; display: inline-grid; place-items: center; flex: none; }
-.ui-menu-check::before { content: ''; inline-size: 8px; block-size: 8px; border-radius: 50%; }
-.ui-menu-item[data-checked] .ui-menu-check::before { background: var(--accent); }
+/* A row with an icon in a circle (the display tools'), as a menu row's (controls.css): the circle sits 8 px in, 6 px compact. */
+.ui-menu-item:has(> .u-menu-row-chip) { gap: var(--space-2); padding: var(--menu-row-py) var(--menu-row-pe) var(--menu-row-py) var(--menu-row-ps); }
+.ui-menu-item[data-current] > .u-menu-row-chip { background: var(--accent); color: var(--on-accent); }
+/* The chosen option has the current row's fill, with its circle solid or, where it has no icon, a tick at its end. */
+.ui-menu-check { flex: none; display: inline-grid; place-items: center; }
+/* Rows with a switch at the end, as UNA's and NEO's accessibility menu: 256 px of rows, whose words may take two lines. */
+.ui-menu:has(> .ui-menu-switch) { inline-size: min(calc(var(--menu-width) + 2 * var(--popup-pad)), calc(100vw - 2 * var(--space-4))); }
+.ui-menu-switch > .ui-menu-text span { white-space: normal; overflow-wrap: anywhere; line-height: 20px; }
+.ui-menu-switch > .ui-switch { cursor: inherit; }
 .ui-separator { block-size: 1px; background: var(--line); margin: 0 var(--space-2); }
 
 /* Canonical Account Dropdown Option A + menu list glider host (Wave 5). */
@@ -87,9 +93,9 @@
 .ui-popup.reaction-picker { min-inline-size: 0; padding: 6px; border-radius: var(--radius-full); overflow: visible; }
 .reaction-picker-bar { display: flex; gap: 2px; max-inline-size: calc(100vw - 48px); }
 .reaction-picker-bar > .button.icon { flex: 0 1 var(--control-md); min-inline-size: 0; font-size: calc(var(--control-md) - 16px); }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    :root:not([data-motion='reduce']) .reaction-picker-bar > .button.icon:hover > span { scale: 1.2; }
-    :root:not([data-motion='reduce']) .reaction-picker-bar > .button.icon > span { transition: scale var(--dur-fast) var(--ease); }
+@media (hover: hover) {
+    :root[data-motion='full'] .reaction-picker-bar > .button.icon:hover > span { scale: 1.2; }
+    :root[data-motion='full'] .reaction-picker-bar > .button.icon > span { transition: scale var(--dur-fast) var(--ease); }
 }
 .ui-popover-title { margin: 0 0 var(--space-3); font-size: var(--text-m); color: var(--fg); }
 
@@ -188,8 +194,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .ui-popup, .ui-backdrop, .ui-dialog, .ui-toast { transition: none; }
-    .ui-tabs[data-dir] .ui-tab-panel:not([hidden]) { animation: none; }
+    :where(:root:not([data-motion='full'])) .ui-popup, :where(:root:not([data-motion='full'])) .ui-backdrop, :where(:root:not([data-motion='full'])) .ui-dialog, :where(:root:not([data-motion='full'])) .ui-toast { transition: none; }
+    :where(:root:not([data-motion='full'])) .ui-tabs[data-dir] .ui-tab-panel:not([hidden]) { animation: none; }
 }
 :root[data-motion='reduce'] :is(.ui-popup, .ui-backdrop, .ui-dialog, .ui-toast) { transition: none; }
 :root[data-motion='reduce'] .ui-tabs[data-dir] .ui-tab-panel:not([hidden]) { animation: none; }
@@ -323,7 +329,7 @@
     .ui-palette { margin-block-start: var(--space-3); inline-size: calc(100vw - 16px); }
 }
 @media (prefers-reduced-motion: reduce) {
-    .ui-sheet, .ui-drawer { transition: none; }
+    :where(:root:not([data-motion='full'])) .ui-sheet, :where(:root:not([data-motion='full'])) .ui-drawer { transition: none; }
 }
 :root[data-motion='reduce'] :is(.ui-sheet, .ui-drawer) { transition: none; }
 
@@ -364,6 +370,10 @@
 }
 .ui-switch[data-checked] .ui-switch-thumb { translate: 20px 0; }
 :dir(rtl) .ui-switch[data-checked] .ui-switch-thumb { translate: -20px 0; }
+@media (forced-colors: active) {
+    .ui-switch { border-color: ButtonText; }
+    .ui-switch-thumb { background: ButtonText; }
+}
 
 /* In a column narrower than six 40px slots, the slots shrink to 28px rather than spill out of it. */
 .ui-otp { display: inline-flex; align-items: center; gap: var(--space-2); max-inline-size: 100%; }
@@ -496,6 +506,6 @@
 .ui-day:is([data-unavailable], [data-disabled]) { opacity: 0.4; cursor: default; }
 
 @media (prefers-reduced-motion: reduce) {
-    .ui-switch, .ui-switch-thumb, .ui-otp-slot, .ui-segmented-indicator, .ui-tooltip, .ui-accordion-trigger svg { transition: none; }
+    :where(:root:not([data-motion='full'])) .ui-switch, :where(:root:not([data-motion='full'])) .ui-switch-thumb, :where(:root:not([data-motion='full'])) .ui-otp-slot, :where(:root:not([data-motion='full'])) .ui-segmented-indicator, :where(:root:not([data-motion='full'])) .ui-tooltip, :where(:root:not([data-motion='full'])) .ui-accordion-trigger svg { transition: none; }
 }
 :root[data-motion='reduce'] :is(.ui-switch, .ui-switch-thumb, .ui-otp-slot, .ui-segmented-indicator, .ui-tooltip, .ui-accordion-trigger svg) { transition: none; }

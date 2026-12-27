@@ -105,7 +105,7 @@ main:focus, main h1:focus { outline: none; }
 /* The Accessibility choices (frame/access.tsx) sit among the other fieldsets as if they were theirs. */
 .access { display: contents; }
 .access-switch-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0 0 var(--space-4); cursor: pointer; }
-.access-switch-label { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 600; font-size: var(--text-s); color: var(--fg); }
+.access-switch-label { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 500; font-size: var(--text-s); color: var(--fg); }
 .access-switch-label svg { inline-size: var(--icon-xs); block-size: var(--icon-xs); color: var(--muted); flex: none; }
 .ui-row { display: flex; gap: var(--space-1); align-items: center; }
 
@@ -408,7 +408,7 @@ main:focus, main h1:focus { outline: none; }
     transform: translate3d(var(--ind-x, 0px), var(--ind-y, 0px), 0);
 }
 @media (prefers-reduced-motion: reduce) {
-    .nav-indicator[data-ready], .bar { transition: none; }
+    :where(:root:not([data-motion='full'])) .nav-indicator[data-ready], :where(:root:not([data-motion='full'])) .bar { transition: none; }
 }
 :root[data-motion='reduce'] .nav-indicator[data-ready],
 :root[data-motion='reduce'] .bar { transition: none; }

@@ -86,7 +86,8 @@ function MemberList(props: { group: Group; status: MemberStatus }): JSX.Element 
     /** Where focus goes once a row is gone; a dialog that asked first gives it there as it closes. */
     let next: HTMLElement | null = null;
     // The viewer's role, as the group the API answered says it: what each row offers follows it.
-    const role = () => (props.group.viewer?.status === 'active' ? props.group.viewer.role : null);
+    // Someone suspended has their role still, and can't use it.
+    const role = () => (props.group.viewer?.status === 'active' && props.group.viewer.can_moderate ? props.group.viewer.role : null);
     const self = () => activeProfile()?.id;
 
     async function more(first = false) {

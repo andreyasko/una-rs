@@ -70,6 +70,15 @@ impl Membership {
     }
 }
 
+/// Refuses someone suspended, unconfirmed or waiting for approval what the
+/// owner or a moderator of a conversation does there while that lasts,
+/// unless they could start one now.
+pub(crate) fn check_runs(state: &AppState, viewer: &Viewer) -> Result<()> {
+    state
+        .ext::<Acl>()
+        .check_change_own(&viewer.roles, permissions::START)
+}
+
 /// The profile's membership, or 404: a current member, and, in a talk of a
 /// group or an event, one of the group's or event's now
 /// (`messages_context_member`), so leaving or being removed counts before
@@ -948,6 +957,7 @@ async fn update_conversation(
         if member.role != ConversationRole::Owner {
             return Err(Error::forbidden("not_conversation_owner").into());
         }
+        check_runs(&state, &viewer)?;
         let renamed = sqlx::query!(
             "UPDATE conversations SET title = $2 WHERE id = $1 AND title IS DISTINCT FROM $2",
             id.get(),
@@ -1145,6 +1155,7 @@ async fn add_members(
     if member.role != ConversationRole::Owner {
         return Err(Error::forbidden("not_conversation_owner").into());
     }
+    check_runs(&state, &viewer)?;
     let current = members(&mut tx, id).await?;
     let new: Vec<Id> = distinct(&input.profile_ids)
         .into_iter()
@@ -1209,8 +1220,11 @@ async fn remove_member(
     if profile != me {
         member.own_members()?;
     }
-    if profile != me && member.role != ConversationRole::Owner {
-        return Err(Error::forbidden("not_conversation_owner").into());
+    if profile != me {
+        if member.role != ConversationRole::Owner {
+            return Err(Error::forbidden("not_conversation_owner").into());
+        }
+        check_runs(&state, &viewer)?;
     }
     let known = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM conversation_members WHERE conversation_id = $1 AND profile_id = $2) AS "known!""#,

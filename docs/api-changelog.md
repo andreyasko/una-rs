@@ -15,6 +15,17 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: someone suspended, unconfirmed or waiting for approval runs no
+  group and no conversation while that lasts, whatever their role in it.
+  `updateGroup`, `deleteGroup`, `transferGroup`, `setMemberRole`, what
+  answers requests, removes, bans and invites, a group's pictures and tabs,
+  and in a conversation `updateConversation` with a `title`,
+  `addConversationMembers`, `removeConversationMember` of another and
+  `deleteMessage` of another's are `403` with the standing's code
+  (`account_suspended`, `profile_pending`, `email_unverified`).
+  `listGroupMembers` shows them the active members alone. `editMessage` of
+  their own is refused as `sendMessage` is. `Group.viewer` and
+  `Message.viewer` say so.
 - Changed: `config.changed` is also sent when an admin saves settings
   (`updateSettings`), turns a module on or off (`setModule`), changes what a
   role may do (`setGrant`, `resetGrant`) or stops the agents, not only when

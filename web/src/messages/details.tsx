@@ -30,6 +30,7 @@ import { Prompt } from '../ui/dialog';
 import { PersonRow } from '../rows/person-row';
 import * as api from './api';
 import { FoundList, FoundRow, savedList, searchList, Unsave } from './found';
+import { can, me as account, standingOf } from '../app/session';
 import { detailsMay, type Conversation, type Message } from './model';
 import { PeoplePicker } from './people';
 import { nameOf, profilePath } from './parts';
@@ -87,7 +88,7 @@ export function Details(props: { c: Conversation; me: Me; tab: DetailsTab; q: st
 function About(props: { c: Conversation; me: Me; onChanged: (c: Conversation) => void }): JSX.Element {
     const id = createUniqueId();
     const me = () => props.me.active_profile_id;
-    const may = () => detailsMay(props.c);
+    const may = () => detailsMay(props.c, !!standingOf(account()) && !can('messages.start'));
     const [members, setMembers] = createSignal<Member[]>([]);
     const [cursor, setCursor] = createSignal<string | null>(null);
     const [failed, setFailed] = createSignal<unknown>(null);

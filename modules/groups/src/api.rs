@@ -61,20 +61,21 @@ impl ViewerMembership {
         membership: Membership,
         post_policy: PostPolicy,
         join_policy: JoinPolicy,
-        may_invite: bool,
+        rights: Rights,
     ) -> Self {
         let role = membership.active_role();
-        let moderates = role.is_some_and(|r| r.at_least(Role::Moderator));
+        let runs = role.filter(|_| rights.runs);
+        let moderates = runs.is_some_and(|r| r.at_least(Role::Moderator));
         Self {
             status: membership.status,
             role: membership.role,
             can_post: role
                 .is_some_and(|r| post_policy == PostPolicy::Members || r.at_least(Role::Admin)),
-            can_edit: role.is_some_and(|r| r.at_least(Role::Admin)),
+            can_edit: runs.is_some_and(|r| r.at_least(Role::Admin)),
             can_moderate: moderates,
-            can_invite: may_invite
+            can_invite: rights.may_invite
                 && (moderates || (role.is_some() && join_policy == JoinPolicy::Open)),
-            can_delete: role == Some(Role::Owner),
+            can_delete: runs == Some(Role::Owner),
         }
     }
 }
@@ -116,10 +117,19 @@ pub struct Group {
     pub actions: Vec<una_identity::RowAction>,
 }
 
-/// A group as its viewer sees it; `may_invite` is [`may_invite`]'s answer.
-pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>, may_invite: bool) -> Group {
+/// What the viewer's roles on the site leave of their role in a group.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Rights {
+    /// They may invite into groups.
+    may_invite: bool,
+    /// They may use the role they have there ([`check_runs`]).
+    pub(crate) runs: bool,
+}
+
+/// A group as its viewer sees it, with [`rights`]' answer.
+pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>, rights: Rights) -> Group {
     let viewer =
-        membership.map(|m| ViewerMembership::new(m, row.post_policy, row.join_policy, may_invite));
+        membership.map(|m| ViewerMembership::new(m, row.post_policy, row.join_policy, rights));
     Group {
         id: row.id,
         handle: row.handle,
@@ -142,9 +152,21 @@ pub(crate) fn to_group(row: GroupRow, membership: Option<Membership>, may_invite
     }
 }
 
-/// Whether the viewer's role on the site lets them invite into groups.
-pub(crate) fn may_invite(state: &AppState, viewer: Option<&Viewer>) -> bool {
-    viewer.is_some_and(|v| state.ext::<Acl>().allows(&v.roles, permissions::INVITE))
+pub(crate) fn rights(state: &AppState, viewer: Option<&Viewer>) -> Rights {
+    let acl = state.ext::<Acl>();
+    viewer.map_or_else(Rights::default, |v| Rights {
+        may_invite: acl.allows(&v.roles, permissions::INVITE),
+        runs: acl.may_change_own(&v.roles, permissions::CREATE),
+    })
+}
+
+/// Refuses someone suspended, unconfirmed or waiting for approval the use
+/// of their role in a group while that lasts, unless they could make a
+/// group now.
+pub(crate) fn check_runs(state: &AppState, viewer: &Viewer) -> Result<()> {
+    state
+        .ext::<Acl>()
+        .check_change_own(&viewer.roles, permissions::CREATE)
 }
 
 pub(crate) fn looker(state: &AppState, viewer: &MaybeViewer) -> Looker {
@@ -355,7 +377,7 @@ async fn create_group(
                 role: Role::Owner,
                 status: Status::Active,
             }),
-            may_invite(&state, Some(&viewer)),
+            rights(&state, Some(&viewer)),
         )),
     ))
 }
@@ -371,8 +393,8 @@ async fn get_group(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Group>> {
     let (row, membership) = visible_group(&state, looker(&state, &viewer), id).await?;
-    let may_invite = may_invite(&state, viewer.0.as_ref());
-    Ok(Json(to_group(row, membership, may_invite)))
+    let rights = rights(&state, viewer.0.as_ref());
+    Ok(Json(to_group(row, membership, rights)))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -472,6 +494,7 @@ async fn update_group(
     if !(admin || looker.staff) {
         return Err(Error::forbidden("permission_denied").into());
     }
+    check_runs(&state, &viewer)?;
     let visibility = changes.visibility.unwrap_or(row.visibility);
 
     let mut tx = state.db().rw().begin().await?;
@@ -533,8 +556,8 @@ async fn update_group(
         .await?
         .ok_or(Error::not_found("group"))?;
     tx.commit().await?;
-    let may_invite = may_invite(&state, Some(&viewer));
-    Ok(Json(to_group(row, membership, may_invite)))
+    let rights = rights(&state, Some(&viewer));
+    Ok(Json(to_group(row, membership, rights)))
 }
 
 /// Deletes a group with everything posted in it: its owner, or staff. The
@@ -554,6 +577,7 @@ async fn delete_group(
     if !(owner || looker.staff) {
         return Err(Error::forbidden("permission_denied").into());
     }
+    check_runs(&state, &viewer)?;
     let mut tx = state.db().rw().begin().await?;
     if !owner {
         crate::members::audit_staff_in(
@@ -684,7 +708,7 @@ async fn load_groups(state: &AppState, ids: Vec<Id>) -> Result<Vec<Group>> {
     Ok(crate::model::load_groups(&mut conn, &ids)
         .await?
         .into_iter()
-        .map(|row| to_group(row, None, false))
+        .map(|row| to_group(row, None, Rights::default()))
         .collect())
 }
 
@@ -700,7 +724,7 @@ async fn my_groups(State(state): State<AppState>, viewer: Viewer) -> ApiResult<J
     .fetch_all(state.db().ro())
     .await?;
     let mut groups = load_groups(&state, rows.iter().map(|r| r.id).collect()).await?;
-    let may_invite = may_invite(&state, Some(&viewer));
+    let rights = rights(&state, Some(&viewer));
     for group in &mut groups {
         let role = rows
             .iter()
@@ -713,7 +737,7 @@ async fn my_groups(State(state): State<AppState>, viewer: Viewer) -> ApiResult<J
             },
             group.post_policy,
             group.join_policy,
-            may_invite,
+            rights,
         ));
     }
     Ok(Json(groups))

@@ -397,3 +397,130 @@ async fn a_suspended_moderator_neither_locks_nor_pins(pool: PgPool) {
     );
     app.post(&pin, &staff.auth, json!({})).await.assert_ok();
 }
+
+/// An owner runs neither their group nor their conversation while suspended,
+/// isn't offered to, and may again after; what is theirs alone they may
+/// still take away.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_suspended_owner_runs_nothing(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let (cyd, dee) = (app.member("cyd").await, app.member("dee").await);
+    let named = json!({ "display_name": "Readers" });
+    let group = id(&make(&app, "/api/v1/groups", &ana, named).await);
+    for who in [&bob, &cyd, &dee] {
+        let joined = format!("/api/v1/groups/{group}/membership");
+        app.post(&joined, &who.auth, json!({})).await.assert_ok();
+    }
+    let with =
+        json!({ "title": "Tea", "text": "Hi", "member_ids": [bob.profile_id, cyd.profile_id] });
+    let talk = id(&make(&app, "/api/v1/conversations", &ana, with).await);
+    let messages = format!("/api/v1/conversations/{talk}/messages");
+    let theirs = id(&make(&app, &messages, &bob, json!({ "text": "Bob's" })).await);
+    let own = id(&make(&app, &messages, &ana, json!({ "text": "Ana's" })).await);
+    let picture = upload(&app, &ana).await;
+
+    let (group, talk) = (format!("/groups/{group}"), format!("/conversations/{talk}"));
+    let (theirs, own) = (format!("/messages/{theirs}"), format!("/messages/{own}"));
+    let tab = json!({ "name": "Posts", "kind": "posts.list" });
+    let bobs = format!("{group}/members/{}", bob.profile_id);
+    let writes = [
+        (Method::PATCH, group.clone(), json!({ "about": "Words" })),
+        (
+            Method::PUT,
+            group.replace("groups", "profiles") + "/avatar",
+            json!({ "media_id": picture }),
+        ),
+        (
+            Method::POST,
+            group.replace("groups", "profiles") + "/tabs",
+            tab,
+        ),
+        (
+            Method::PUT,
+            format!("{bobs}/role"),
+            json!({ "role": "moderator" }),
+        ),
+        (Method::POST, format!("{bobs}/ban"), json!({})),
+        (
+            Method::DELETE,
+            format!("{group}/members/{}", cyd.profile_id),
+            Value::Null,
+        ),
+        (
+            Method::POST,
+            format!("{group}/transfer"),
+            json!({ "profile_id": dee.profile_id }),
+        ),
+        (Method::DELETE, group.clone(), Value::Null),
+        (Method::PATCH, talk.clone(), json!({ "title": "Words" })),
+        (
+            Method::POST,
+            format!("{talk}/members"),
+            json!({ "profile_ids": [dee.profile_id] }),
+        ),
+        (
+            Method::DELETE,
+            format!("{talk}/members/{}", cyd.profile_id),
+            Value::Null,
+        ),
+        (Method::PATCH, own.clone(), json!({ "text": "Other words" })),
+        (Method::DELETE, theirs.clone(), Value::Null),
+    ];
+    let call = async |method: &Method, uri: &str, body: &Value| {
+        let body = (!body.is_null()).then(|| body.clone());
+        app.call(method.clone(), &format!("/api/v1{uri}"), &ana.auth, body)
+            .await
+    };
+    let stand = async |status: &'static str| {
+        sqlx::query("UPDATE accounts SET status = $2::text::account_status WHERE id = $1")
+            .bind(ana.account_id.get())
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.sync().await;
+    };
+    let offered = async || {
+        let group = call(&Method::GET, &group, &Value::Null).await.body["viewer"].clone();
+        let theirs = call(&Method::GET, &theirs, &Value::Null).await.body["viewer"].clone();
+        let own = call(&Method::GET, &own, &Value::Null).await.body["viewer"].clone();
+        [
+            group["can_edit"] == true,
+            group["can_moderate"] == true,
+            group["can_delete"] == true,
+            theirs["can_delete"] == true,
+            own["can_edit"] == true,
+        ]
+    };
+    let asked = format!("{group}/members?status=banned");
+
+    assert_eq!(offered().await, [true; 5]);
+    stand("suspended").await;
+    for (method, uri, body) in &writes {
+        let refused = call(method, uri, body).await;
+        assert_eq!(
+            refused.code(),
+            Some("account_suspended"),
+            "{method} {uri}: {}",
+            refused.body
+        );
+    }
+    assert_eq!(offered().await, [false; 5]);
+    let refused = call(&Method::GET, &asked, &Value::Null).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+    let gone = call(&Method::DELETE, &own, &Value::Null).await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+
+    stand("active").await;
+    call(&Method::GET, &asked, &Value::Null).await.assert_ok();
+    // The group is given away and then no longer Ana's to delete, and the
+    // message Ana took back is gone.
+    for (method, uri, body) in writes
+        .iter()
+        .filter(|(method, uri, _)| !(uri == &own || method == Method::DELETE && uri == &group))
+    {
+        let done = call(method, uri, body).await;
+        assert!(done.status.is_success(), "{method} {uri}: {}", done.body);
+    }
+}

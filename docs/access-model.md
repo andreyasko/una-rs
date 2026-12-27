@@ -153,7 +153,10 @@ account is Master; Master can't be granted and its actions can't be edited.
   their profiles they act as (`Acl::check_change_own`,
   `una_social::kind::check_author`). They may always delete it, or take a
   poll or a link's preview out of it. A role in a group lets them moderate
-  no content there while it lasts (`Contexts::moderates`).
+  no content there while it lasts (`Contexts::moderates`), and neither it
+  nor being a conversation's owner lets them run it: its settings, members,
+  pictures and tabs, and others' messages (`check_runs` in `groups` and in
+  `messages`). They may still leave.
 - Granted, with optional expiry and a queue for paid renewals: `premium`,
   `moderator`, `administrator`, and roles a site adds. Payments (Phase 4)
   grant and renew them on a profile, which is what UNA's paid levels do and

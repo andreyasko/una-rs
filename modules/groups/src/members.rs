@@ -22,7 +22,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::api::{Group, looker, may_invite, to_group};
+use crate::api::{Group, check_runs, looker, rights, to_group};
 use crate::events::{Invited, JoinApproved, JoinRequested, MemberJoined, MemberLeft};
 use crate::model::{
     GroupRow, JoinPolicy, Lock, Membership, Role, Status, Visibility, hold_members, load_group,
@@ -226,7 +226,8 @@ pub(crate) async fn audit_staff_in(
     Ok(())
 }
 
-/// The acting profile and its active role, which must be at least `needed`.
+/// The acting profile and its active role, which must be at least `needed`
+/// and theirs to use ([`check_runs`]).
 /// The actor's membership stays locked until `conn`'s transaction ends, so
 /// a role taken away meanwhile can't still be used.
 async fn acting_role(
@@ -252,6 +253,7 @@ async fn acting_role(
         _ if staff => (Role::Owner, true),
         _ => return Err(Error::forbidden("permission_denied")),
     };
+    check_runs(state, viewer)?;
     Ok(Acting {
         actor,
         role,
@@ -572,7 +574,8 @@ async fn list_members(
     let (group, membership) = visible_group(&state, looker, id).await?;
     let status = query.status.unwrap_or(Status::Active);
     let insider = membership.and_then(Membership::active_role);
-    let moderator = looker.staff || insider.is_some_and(|r| r.at_least(Role::Moderator));
+    let runs = rights(&state, viewer.0.as_ref()).runs;
+    let moderator = looker.staff || (runs && insider.is_some_and(|r| r.at_least(Role::Moderator)));
     if status != Status::Active && !moderator {
         return Err(Error::forbidden("permission_denied").into());
     }
@@ -970,8 +973,8 @@ async fn transfer(
         .ok_or(Error::not_found("group"))?;
     let mine = membership(&mut tx, id, actor).await?;
     tx.commit().await?;
-    let may_invite = may_invite(&state, Some(&viewer));
-    Ok(Json(to_group(row, mine, may_invite)))
+    let rights = rights(&state, Some(&viewer));
+    Ok(Json(to_group(row, mine, rights)))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

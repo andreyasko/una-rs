@@ -10,6 +10,7 @@ import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { navigate, useSearchParams } from '../app/router';
+import { suspended } from '../app/session';
 import { useTitle } from '../frame/title';
 import * as api from './api';
 import { sectionPath, type Section, type Screen } from './routes';
@@ -147,10 +148,12 @@ function JoinByLink(props: { id: string }): JSX.Element {
                             </p>
                         }
                     >
-                        <p>{t('web.groups.join_link.text')}</p>
-                        <button type="button" class="button primary" data-ui="group-join-link-join" aria-disabled={busy() ? 'true' : undefined} onClick={() => void join()}>
-                            {t('web.groups.join')}
-                        </button>
+                        <Show when={!suspended()} fallback={<p class="muted">{t('problem.account_suspended')}</p>}>
+                            <p>{t('web.groups.join_link.text')}</p>
+                            <button type="button" class="button primary" data-ui="group-join-link-join" aria-disabled={busy() ? 'true' : undefined} onClick={() => void join()}>
+                                {t('web.groups.join')}
+                            </button>
+                        </Show>
                     </Show>
                 </Show>
                 <Show when={error()}>

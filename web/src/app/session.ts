@@ -28,6 +28,9 @@ export function onStandingSwap(swap: (update: () => void) => void) {
 /** A stored `me` from before `standing` was sent has none: good standing, as far as it knows. */
 export const standingOf = (m: Me | null | undefined) => m?.standing?.state ?? null;
 
+/** Whether the viewer is suspended: they show nothing new of themselves, and join and answer nothing; they may leave, and clear what is there. */
+export const suspended = (): boolean => standingOf(me()) === 'suspended';
+
 /**
  * Whether the viewer may use `permission` now, as `/me` says: a role of theirs holds it and the site hasn't switched
  * off what it allows (Studio's feature switches). Otherwise what it does isn't offered; una-rs refuses it anyway.

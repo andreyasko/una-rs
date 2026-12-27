@@ -304,7 +304,7 @@ pub struct JoinResult {
     params(("id" = Id, Path)), request_body = JoinRequest,
     responses(
         (status = 200, body = JoinResult),
-        (status = 403, description = "`banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`account_suspended`, `banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn join(
@@ -314,6 +314,8 @@ async fn join(
     Path(id): Path<Id>,
     Json(request): Json<JoinRequest>,
 ) -> ApiResult<Json<JoinResult>> {
+    // Before the group is read: the answer doesn't say whether it's there.
+    viewer.roles.check_not_suspended()?;
     let profile = viewer.require_profile()?;
     // Staff (`groups.manage_any`) join as everyone does, recorded, and
     // never by what they did as staff: a link made by any profile of

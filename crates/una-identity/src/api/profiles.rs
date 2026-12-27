@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use una_acl::Acl;
+use una_acl::{Acl, Limited};
 use una_core::{Cursor, Error, Id, Page, PageRequest, escape_like, search_words};
 use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Query};
 use una_kernel::{AppState, publish};
@@ -294,10 +294,13 @@ fn visible(state: &AppState, viewer: &MaybeViewer, profile: Option<Profile>) -> 
     let profile = profile
         .filter(|p| p.kind != ProfileKind::Group)
         .ok_or(hidden)?;
-    acl.check(&roles, permissions::PROFILES_VIEW)?;
-    // A deleted profile is no longer its owner's to see.
+    // A deleted profile is no longer its owner's to see. Any other is,
+    // whatever their standing: they may still clear it.
     let owner =
         viewer.account_id() == Some(profile.account_id) && profile.status != ProfileStatus::Deleted;
+    if !owner {
+        acl.check(&roles, permissions::PROFILES_VIEW)?;
+    }
     if profile.status != ProfileStatus::Active
         && !owner
         && !acl.allows(&roles, permissions::PROFILES_VIEW_INACTIVE)
@@ -328,7 +331,24 @@ pub struct UpdateProfileRequest {
     pub fields: Vec<FieldInput>,
 }
 
-/// Edits a profile the account owns, or any profile with `edit_any`.
+impl UpdateProfileRequest {
+    /// Whether it says anything of the profile that `now` doesn't, rather
+    /// than clearing what it says or changing who may see it.
+    fn shows_more_than(&self, now: &Profile) -> bool {
+        let new = |sent: Option<&str>, held: &str| {
+            sent.is_some_and(|s| !s.trim().is_empty() && s.trim() != held)
+        };
+        let handle = self.handle.as_ref().and_then(Option::as_deref);
+        new(self.display_name.as_deref(), &now.display_name)
+            || new(handle, now.handle.as_deref().unwrap_or_default())
+            || new(self.about.as_deref(), &now.about)
+            || self.fields.iter().any(|f| matches!(f.value, Some(Some(_))))
+    }
+}
+
+/// Edits a profile the account owns, or any profile with `edit_any`. While
+/// the profile or who acts is suspended, only its texts are cleared and who
+/// may see or write to it changed.
 #[utoipa::path(
     patch,
     path = "/profiles/{id}",
@@ -338,7 +358,7 @@ pub struct UpdateProfileRequest {
     request_body = UpdateProfileRequest,
     responses(
         (status = 200, body = Profile),
-        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`permission_denied`, or `account_suspended`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`handle_taken` or `field_value_taken`.", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Invalid fields.", body = Problem, content_type = "application/problem+json"),
@@ -352,6 +372,9 @@ pub(crate) async fn update_profile(
     Json(request): Json<UpdateProfileRequest>,
 ) -> ApiResult<Json<Profile>> {
     let editing = profile_to_edit(&state, &viewer, id).await?;
+    if request.shows_more_than(&editing) {
+        check_shows(&state, &viewer, &editing)?;
+    }
 
     let mut v = Validator::default();
     let display_name = request
@@ -662,6 +685,22 @@ pub async fn profile_to_edit(
             .check(&viewer.roles, permissions::PROFILES_EDIT_ANY)?;
     }
     Ok(profile)
+}
+
+/// Refuses what a person or an organization would show of itself while it or
+/// whoever acts is suspended: `403 account_suspended`, also acting as another
+/// profile of the account. Staff who edit any profile may. What clears a
+/// text, a picture or a tab doesn't ask, and nor does who may see it.
+pub fn check_shows(state: &AppState, viewer: &Viewer, profile: &Profile) -> una_core::Result<()> {
+    viewer.roles.check_not_suspended()?;
+    if profile.status == ProfileStatus::Suspended
+        && !state
+            .ext::<Acl>()
+            .allows(&viewer.roles, permissions::PROFILES_EDIT_ANY)
+    {
+        return Err(Error::forbidden(Limited::Suspended.refusal()));
+    }
+    Ok(())
 }
 
 /// Which picture of a profile.

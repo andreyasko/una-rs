@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
+use una_acl::{Acl, RoleSet};
 use una_core::{Id, Result};
 use una_identity::row_actions::{
     RowActionSource, RowActionSpec, RowActions, RowFacts, RowState, RowSubject, subjects,
@@ -53,11 +54,16 @@ struct Ties {
     blocked: bool,
 }
 
-struct PageTies(HashMap<Id, Ties>);
+struct PageTies {
+    ties: HashMap<Id, Ties>,
+    /// They hold `graph.connect`, which following and asking take and
+    /// taking either back doesn't.
+    may_connect: bool,
+}
 
 impl RowFacts for PageTies {
     fn decide(&self, action: &str, row: &RowSubject) -> Option<RowState> {
-        let ties = self.0.get(&row.id).copied().unwrap_or_default();
+        let ties = self.ties.get(&row.id).copied().unwrap_or_default();
         if row.own || ties.blocked {
             return None;
         }
@@ -70,11 +76,13 @@ impl RowFacts for PageTies {
         };
         match action {
             FOLLOW if ties.following => state("following", "user-check", Some(true)),
-            FOLLOW => state("follow", "user-plus", Some(false)),
+            FOLLOW if self.may_connect => state("follow", "user-plus", Some(false)),
             FRIEND if ties.friends => state("friends", "users", Some(true)),
-            FRIEND if ties.request_received => state("accept", "user-round-check", None),
+            FRIEND if ties.request_received && self.may_connect => {
+                state("accept", "user-round-check", None)
+            }
             FRIEND if ties.request_sent => state("requested", "clock", Some(true)),
-            FRIEND => state("add", "user-round-plus", None),
+            FRIEND if self.may_connect => state("add", "user-round-plus", None),
             _ => None,
         }
     }
@@ -93,6 +101,7 @@ impl RowActionSource for GraphActions {
         &'a self,
         state: &'a AppState,
         acting: Id,
+        roles: &'a RoleSet,
         rows: &'a [RowSubject],
     ) -> BoxFuture<'a, Result<Box<dyn RowFacts>>> {
         Box::pin(async move {
@@ -111,8 +120,9 @@ impl RowActionSource for GraphActions {
             )
             .fetch_all(state.db().ro())
             .await?;
-            Ok(Box::new(PageTies(
-                found
+            Ok(Box::new(PageTies {
+                may_connect: state.ext::<Acl>().allows(roles, crate::CONNECT),
+                ties: found
                     .into_iter()
                     .map(|r| {
                         (
@@ -127,7 +137,7 @@ impl RowActionSource for GraphActions {
                         )
                     })
                     .collect(),
-            )) as Box<dyn RowFacts>)
+            }) as Box<dyn RowFacts>)
         })
     }
 }
@@ -142,7 +152,10 @@ mod tests {
             id: Id::from_raw(7),
             own: false,
         };
-        let with = |ties: Ties| PageTies(HashMap::from([(row.id, ties)]));
+        let with = |ties: Ties| PageTies {
+            ties: HashMap::from([(row.id, ties)]),
+            may_connect: true,
+        };
         let state = |facts: &PageTies, action| facts.decide(action, &row).map(|s| s.state);
         let none = with(Ties::default());
         assert_eq!(state(&none, FOLLOW), Some("follow"));
@@ -159,6 +172,22 @@ mod tests {
         });
         assert_eq!(state(&friends, FOLLOW), Some("following"));
         assert_eq!(state(&friends, FRIEND), Some("friends"));
+        // Without the permission, only what takes a tie back.
+        let bound = |ties: Ties| PageTies {
+            may_connect: false,
+            ..with(ties)
+        };
+        let stranger = bound(Ties::default());
+        assert_eq!(state(&stranger, FOLLOW), None);
+        assert_eq!(state(&stranger, FRIEND), None);
+        let tied = bound(Ties {
+            following: true,
+            request_sent: true,
+            request_received: true,
+            ..Ties::default()
+        });
+        assert_eq!(state(&tied, FOLLOW), Some("following"));
+        assert_eq!(state(&tied, FRIEND), Some("requested"));
         let blocked = with(Ties {
             blocked: true,
             ..Ties::default()

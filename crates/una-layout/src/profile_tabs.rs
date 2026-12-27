@@ -299,13 +299,18 @@ async fn has_category(
         .is_some_and(|all| all.iter().any(|c| c["id"] == category)))
 }
 
-/// Refuses a viewer who may not change the page before anything is said of
+/// Refuses a viewer who may not add to the page or change what it says
+/// (nobody suspended, `una_identity::check_shows`) before anything is said of
 /// what they sent: whether a tab is there isn't theirs to learn. The change
 /// asks again in its own transaction, which isn't held while a list's
 /// categories are read.
 async fn may_change(state: &AppState, viewer: &Viewer, profile: Id) -> Result<()> {
-    let (tx, _) = page_to_change(state, viewer, profile).await?;
+    let (tx, page) = page_to_change(state, viewer, profile).await?;
     tx.rollback().await?;
+    // A group's admins are asked already.
+    if !page.posted_into {
+        una_identity::check_shows(state, viewer, &page.profile)?;
+    }
     Ok(())
 }
 

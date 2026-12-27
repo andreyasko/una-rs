@@ -18812,6 +18812,21 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
+          "403": {
+            "description": "As for `sendMessage`: who may send nothing isn't said to be typing.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -20941,7 +20956,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`profile_required`.",
+            "description": "`profile_required` or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -23758,7 +23773,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff.",
+            "description": "`account_suspended`, `banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -32648,7 +32663,7 @@
         "tags": [
           "profiles"
         ],
-        "summary": "Edits a profile the account owns, or any profile with `edit_any`.",
+        "summary": "Edits a profile the account owns, or any profile with `edit_any`. While\nthe profile or who acts is suspended, only its texts are cleared and who\nmay see or write to it changed.",
         "operationId": "updateProfile",
         "parameters": [
           {
@@ -32693,6 +32708,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
+            "description": "`permission_denied`, or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -32704,8 +32720,7 @@
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
-            },
-            "description": "Forbidden."
+            }
           },
           "404": {
             "content": {
@@ -32819,6 +32834,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
+            "description": "`permission_denied`, or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -32830,8 +32846,7 @@
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
-            },
-            "description": "Forbidden."
+            }
           },
           "404": {
             "content": {
@@ -33229,6 +33244,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
+            "description": "`permission_denied`, or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -33240,8 +33256,7 @@
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
-            },
-            "description": "Forbidden."
+            }
           },
           "404": {
             "content": {

@@ -755,8 +755,22 @@ export async function groupChecks(t) {
     const theirRow = `[data-ui="group-member"]:not([data-role="owner"])`;
     await until(q(theirRow), 8000);
     const active = await entries(theirRow);
+    // A group they aren't in, and their own page: what each offers before and while suspended.
+    const another = await api('POST', '/groups', { display_name: `Another circle ${tag}` }, joiner.token);
+    const ownPage = `/people/${(await api('GET', '/me', undefined, owner.token)).active_profile_id}`;
+    const showing = async () => {
+        await go(`/groups/${another.id}`);
+        await until(q(`${header} [data-ui="menu-trigger"]`), 8000);
+        const join = await js(`!!${ui('group-join')}`);
+        await go(ownPage);
+        await until(ui('profile-edit'), 8000);
+        return { join, tab: await js(`!!${ui('profile-tab-add')}`), edit: await js(`!!${ui('profile-edit')}`) };
+    };
+    const standing = await showing();
     stand(owner, 'suspended');
     try {
+        const limited = await showing();
+        check(s, 'someone suspended is offered no group to join and no tab to add to their page, which they may still open to clear', standing.join && standing.tab && standing.edit && !limited.join && !limited.tab && limited.edit, { standing, limited });
         await go(`/groups/${open.id}/members`);
         await until(q(theirRow), 8000);
         const offered = await entries(theirRow);

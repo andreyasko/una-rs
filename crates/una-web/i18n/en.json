@@ -408,7 +408,7 @@
     "web.standing.pending.title": "Your profile is waiting for approval",
     "web.standing.pending.text": "A moderator will look at it soon. Until then you can look around, but not post or comment.",
     "web.standing.suspended.title": "Your account is suspended",
-    "web.standing.suspended.text": "You can read, but not post, comment or send messages. Ask the site's administration why.",
+    "web.standing.suspended.text": "You can read, but not post, comment, send messages, join groups or change what your profile says. Ask the site's administration why.",
     "web.standing.resend": "Resend link",
     "web.standing.resent": "Sent. Check your inbox at {email}.",
     "web.standing.wait": "Resend in {seconds, plural, one {# second} other {# seconds}}",

@@ -131,6 +131,22 @@ impl RoleSet {
             _ => None,
         }
     }
+
+    /// Whether these are a suspended account's or profile's roles.
+    pub fn suspended(&self) -> bool {
+        self.limited() == Some(Limited::Suspended)
+    }
+
+    /// `403 account_suspended` for someone suspended: asked where a change
+    /// takes no permission and others see what it makes of them, such as
+    /// their name or that they joined. What takes such a thing back, leaves
+    /// or is their own to see doesn't ask.
+    pub fn check_not_suspended(&self) -> Result<()> {
+        if self.suspended() {
+            return Err(denied(self));
+        }
+        Ok(())
+    }
 }
 
 /// A standing that replaces an account's roles until it changes: what

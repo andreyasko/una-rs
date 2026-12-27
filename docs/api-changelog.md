@@ -2148,6 +2148,22 @@ before, and by reading the commits between them.
   (`account_suspended`, `profile_pending`, ...), and `viewer.can_edit` is
   `false`. They may still delete it. Nor do they delete, lock or pin what
   others wrote in a group they moderate.
+- Changed: someone suspended (their account, or the profile they act as)
+  shows nothing new of themselves: `updateProfile` with a new
+  `display_name`, `handle`, `about` or value of a field,
+  `setProfileAvatar`, `setProfileCover`, `createProfileTab`,
+  `updateProfileTab`, `joinGroup` and `rsvpEvent` are `403
+  account_suspended`. What changes a profile is refused for a suspended
+  profile too when its account acts as another. They may still clear a text,
+  a picture or a tab, choose who may see or write to the profile, order its
+  tabs, leave a group and take an answer back; someone waiting for approval
+  completes their profile, joins and answers as before. `getProfile`,
+  `getProfileByHandle` and `getProfileInfo` answer an account its own
+  profiles whatever its standing.
+  `typingInConversation` is `403` for whoever `sendMessage` refuses.
+- Fixed: rows offer `graph.follow` and `graph.friend` only to those who may
+  connect, and `groups.join` and `events.rsvp` to nobody suspended, but for
+  taking one back.
 - Changed: a text the spam check refuses (`403 spam`) costs no use of the
   quota for writing one, for posts, discussions, events, albums, feed posts
   and comments, as for the other kinds.
@@ -2155,6 +2171,11 @@ before, and by reading the commits between them.
   invitation 90 days after its `expires_at`, nor a request 90 days after it
   was decided: both are deleted then. A request that waits for an answer
   stays.
+- Module API (sites built outside this repository): a
+  `RowActionSource::load` also gets the acting profile's `roles`, and leaves
+  out what its routes would refuse them. `una_acl::RoleSet::check_not_suspended`
+  and `una_identity::check_shows` refuse someone suspended what takes no
+  permission and others would see.
 - Module API (sites built outside this repository): `KindSpec` has `create`,
   the permission to write one of the kind. `una_social::kind::check_author`
   takes the place of `still_posts_in`: it also refuses an author who is

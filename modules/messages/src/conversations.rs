@@ -1426,13 +1426,19 @@ async fn clear_conversation(
 #[utoipa::path(
     post, path = "/conversations/{id}/typing", tag = "messages", operation_id = "typingInConversation",
     params(("id" = Id, Path)),
-    responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")),
+    responses(
+        (status = 204),
+        (status = 403, description = "As for `sendMessage`: who may send nothing isn't said to be typing.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+    ),
 )]
 async fn typing(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
+    // Whoever may not send says nothing by typing either.
+    state.ext::<Acl>().check(&viewer.roles, permissions::SEND)?;
     let me = viewer.require_profile()?;
     let mut tx = state.db().rw().begin().await?;
     membership(&mut tx, id, me, false).await?;

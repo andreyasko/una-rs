@@ -6096,7 +6096,11 @@ export interface paths {
         delete: operations["deleteProfile"];
         options?: never;
         head?: never;
-        /** Edits a profile the account owns, or any profile with `edit_any`. */
+        /**
+         * Edits a profile the account owns, or any profile with `edit_any`. While
+         *     the profile or who acts is suspended, only its texts are cleared and who
+         *     may see or write to it changed.
+         */
         patch: operations["updateProfile"];
         trace?: never;
     };
@@ -28859,6 +28863,16 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description As for `sendMessage`: who may send nothing isn't said to be typing. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found. */
             404: {
                 headers: {
@@ -30022,7 +30036,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `profile_required`. */
+            /** @description `profile_required` or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -31560,7 +31574,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff. */
+            /** @description `account_suspended`, `banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -36791,7 +36805,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description Forbidden. */
+            /** @description `permission_denied`, or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -36864,7 +36878,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description Forbidden. */
+            /** @description `permission_denied`, or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -37105,7 +37119,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description Forbidden. */
+            /** @description `permission_denied`, or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];

@@ -43,7 +43,7 @@ export function standing(group: Pick<Group, 'viewer' | 'join_policy'>): Standing
     return { kind: 'banned' };
 }
 
-/** What the viewer may do with the group, by the API's answer (`viewer`), and the join button's rule. */
+/** What the viewer may do with the group, by the API's answer (`viewer`), and the join button's rule: nobody suspended joins. */
 export type GroupMay = {
     join: 'join' | 'ask' | 'accept' | null;
     /** Withdraw a request, decline an invitation, or leave: the owner leaves only by giving the group away first. */
@@ -55,12 +55,12 @@ export type GroupMay = {
     chat: boolean;
 };
 
-export function groupMay(group: Pick<Group, 'viewer' | 'join_policy'>): GroupMay {
+export function groupMay(group: Pick<Group, 'viewer' | 'join_policy'>, suspended = false): GroupMay {
     const s = standing(group);
     const v = group.viewer;
     const member = s.kind === 'member';
     return {
-        join: s.kind === 'outside' ? s.join : s.kind === 'invited' ? 'accept' : null,
+        join: suspended ? null : s.kind === 'outside' ? s.join : s.kind === 'invited' ? 'accept' : null,
         leave: s.kind === 'pending' ? 'cancel' : s.kind === 'invited' ? 'decline' : member && s.role !== 'owner' ? 'leave' : null,
         invite: !!v?.can_invite,
         moderate: !!v?.can_moderate,

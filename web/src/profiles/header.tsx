@@ -39,7 +39,7 @@ import { notify } from '../app/notify';
 import * as outbox from '../app/outbox';
 import { problemText } from '../app/problems';
 import type { Where } from '../app/router';
-import { can } from '../app/session';
+import { can, suspended } from '../app/session';
 import { addedTabs, Lead, tabAt, type HeadTab, type Subject } from '../blocks/subject';
 import { HeadMenu } from '../member/head-menu';
 import type { MenuEntry } from '../ui/menu';
@@ -266,10 +266,13 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
               ];
     const waiting = () => (busy() ? 'true' : undefined);
 
+    /** Whether the page may say or show anything new: not while it or who acts is suspended, but by staff. */
+    const shows = () => !suspended() && (profile().status !== 'suspended' || can('identity.profiles.edit_any'));
+
     const cover = coverButton({
         of: id,
         // Its own account's: una-rs takes only that account's uploads for it, so staff who may edit it can't.
-        may: mine,
+        may: () => mine() && shows(),
         onAnswer: (now) => setProfile({ ...profile(), ...now }),
         changed: props.changed,
         catchUp: props.catchUp,
@@ -358,7 +361,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
         ),
         tabs,
         label: () => t('web.profile.sections'),
-        ...changing({ id: id(), page, items: () => props.page().profile_tabs?.items ?? [], may: () => mayEdit() && tabs().length > 0, changed: props.changed }),
+        ...changing({ id: id(), page, items: () => props.page().profile_tabs?.items ?? [], may: () => mayEdit() && tabs().length > 0, mayWrite: shows, changed: props.changed }),
     };
 
     return (

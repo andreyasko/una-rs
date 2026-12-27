@@ -48,6 +48,8 @@ pub(crate) struct Facts<'a> {
     pub item: ItemFacts<'a>,
     /// The viewer's answer, if they gave one.
     pub rsvp: Option<RsvpStatus>,
+    /// They are suspended, and answer nothing.
+    pub suspended: bool,
     pub state: ContentState,
     /// When it is over: its end, or its start when it has none.
     pub ends: DateTime<Utc>,
@@ -60,6 +62,7 @@ impl Facts<'_> {
     /// Whether the viewer may say they are going, as the route decides.
     fn may_attend(&self) -> bool {
         self.item.acting
+            && !self.suspended
             && self.state == ContentState::Published
             && self.ends >= self.now
             && self.capacity.is_none_or(|c| self.going_count < c)
@@ -114,6 +117,7 @@ mod tests {
                 featured: false,
             },
             rsvp: None,
+            suspended: false,
             state: ContentState::Published,
             ends: now + Duration::hours(1),
             now,
@@ -161,5 +165,16 @@ mod tests {
             ..open
         };
         assert_eq!(rsvp(&no_profile), None);
+        // Someone suspended takes an answer back and gives none.
+        let suspended = Facts {
+            suspended: true,
+            ..open
+        };
+        assert_eq!(rsvp(&suspended), None);
+        let leaving = Facts {
+            suspended: true,
+            ..going
+        };
+        assert_eq!(rsvp(&leaving), Some(("attending", Some(true))));
     }
 }

@@ -31,7 +31,7 @@ import { catalog, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { navigate, type Where } from '../app/router';
-import { can } from '../app/session';
+import { can, suspended } from '../app/session';
 import { addedTabs, Lead, type Subject } from '../blocks/subject';
 import { HeadMenu } from '../member/head-menu';
 import { drawing } from '../member/store';
@@ -107,7 +107,7 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
     // Back draws the page as this tab held it, which may be older than what a write here answered since.
     if (!drawing.back || !groupOf(props.group.id)) keepGroup(props.group);
     const g = () => groupOf(props.group.id) ?? props.group;
-    const may = () => groupMay(g());
+    const may = () => groupMay(g(), suspended());
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
     const [asking, setAsking] = createSignal<Asking | null>(null);
@@ -279,9 +279,11 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
                     <div class="group-invitation" data-ui="group-invitation">
                         <p>{t('web.groups.invited')}</p>
                         <div class="actions start">
-                            <button type="button" class="button primary" data-ui="group-join" aria-disabled={waiting()} onClick={() => void join()}>
-                                {t('web.groups.accept')}
-                            </button>
+                            <Show when={may().join}>
+                                <button type="button" class="button primary" data-ui="group-join" aria-disabled={waiting()} onClick={() => void join()}>
+                                    {t('web.groups.accept')}
+                                </button>
+                            </Show>
                             <button type="button" class="button" data-ui="group-leave" aria-disabled={waiting()} onClick={() => void leave(t('web.groups.declined'))}>
                                 {t('web.groups.decline')}
                             </button>
@@ -293,7 +295,7 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
                         {t('problem.banned')}
                     </p>
                 </Show>
-                <Show when={s().kind === 'outside' && may().join === null}>
+                <Show when={s().kind === 'outside' && g().join_policy === 'invite'}>
                     <p class="page-head-note" data-ui="group-invite-only">
                         {t('problem.invitation_required')}
                     </p>

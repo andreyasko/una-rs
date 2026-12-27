@@ -75,7 +75,7 @@ async fn answerable(
     params(("id" = Id, Path)), request_body = EventRsvp,
     responses(
         (status = 200, body = Event),
-        (status = 403, description = "`profile_required`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`profile_required` or `account_suspended`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`event_full`, `event_ended` or `event_not_published`.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -86,6 +86,7 @@ async fn answer(
     Path(id): Path<Id>,
     Json(input): Json<EventRsvp>,
 ) -> ApiResult<Json<Event>> {
+    viewer.roles.check_not_suspended()?;
     let me = viewer.require_profile()?;
     let maybe = MaybeViewer(Some(viewer));
     let ctx = ViewerCtx::load(&state, &maybe).await?;

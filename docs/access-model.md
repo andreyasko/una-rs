@@ -158,7 +158,14 @@ account is Master; Master can't be granted and its actions can't be edited.
   nor being a conversation's owner lets them run it: its settings, members,
   pictures and tabs, and others' messages (`check_runs` in `groups` and in
   `messages`). They may still leave, and an owner may give the group away
-  or delete it, as deleting their profile needs.
+  or delete it, as deleting their profile needs. Someone suspended also
+  shows nothing new of themselves: not in their profile's name, texts,
+  pictures or tabs (`una_identity::check_shows`, asked of the profile
+  changed too, so acting as another doesn't get around it), nor by joining a
+  group or answering an event (`RoleSet::check_not_suspended`). They may
+  see their own profile, clear what is there, choose who sees it, and leave
+  what they are in.
+  Someone waiting for approval completes their profile.
 - Granted, with optional expiry and a queue for paid renewals: `premium`,
   `moderator`, `administrator`, and roles a site adds. Payments (Phase 4)
   grant and renew them on a profile, which is what UNA's paid levels do and

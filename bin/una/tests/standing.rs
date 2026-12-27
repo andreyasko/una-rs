@@ -750,3 +750,258 @@ async fn grants_to_a_limited_role_hold_in_a_group(pool: PgPool) {
         "their own role is out of use: they act as staff"
     );
 }
+
+/// Someone suspended shows nothing new of themselves: not in their profile,
+/// a group or an event, nor by typing. They may still clear what is there,
+/// choose who sees it, and take back or leave what they are in. Acting as
+/// another of their profiles doesn't change the suspended one; staff do.
+/// Someone waiting for approval completes their profile as before.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn someone_suspended_shows_nothing_new_and_may_still_leave(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let staff = app.member("sam").await;
+    app.grant(&staff, "admin").await;
+    let other = another_profile(&app, &ana).await;
+    let named = |name: &str| json!({ "display_name": name });
+    let group = id(&make(&app, "/api/v1/groups", &bob, named("Readers")).await);
+    let secret = json!({ "display_name": "Hidden", "visibility": "secret" });
+    let secret = id(&make(&app, "/api/v1/groups", &bob, secret).await);
+    let event = json!({ "title": "Walk", "body_html": "<p>Hi</p>", "starts_at": "2030-05-01T10:00:00Z", "timezone": "UTC" });
+    let event = id(&make(&app, "/api/v1/events", &bob, event).await);
+    let talk = json!({ "member_ids": [ana.profile_id], "text": "Hi" });
+    let talk = id(&make(&app, "/api/v1/conversations", &bob, talk).await);
+
+    let profile = format!("/api/v1/profiles/{}", ana.profile_id);
+    let (avatar, tabs) = (format!("{profile}/avatar"), format!("{profile}/tabs"));
+    let membership = |group: &str| format!("/api/v1/groups/{group}/membership");
+    let rsvp = format!("/api/v1/events/{event}/rsvp");
+    let typing = format!("/api/v1/conversations/{talk}/typing");
+    let going = json!({ "status": "going" });
+    let tab = json!({ "name": "Writing", "kind": "posts.list" });
+    let (first, second) = (upload(&app, &ana).await, upload(&app, &ana).await);
+
+    // As they stood before.
+    let about = json!({ "about": "Reads", "handle": "ana_reads" });
+    app.patch(&profile, &ana.auth, about).await.assert_ok();
+    let picture = json!({ "media_id": first });
+    app.put(&avatar, &ana.auth, picture).await.assert_ok();
+    let added = format!("{tabs}/{}", id(&make(&app, &tabs, &ana, tab.clone()).await));
+    app.post(&membership(&group), &ana.auth, json!({}))
+        .await
+        .assert_ok();
+    app.put(&rsvp, &ana.auth, going.clone()).await.assert_ok();
+
+    let stand = async |table: &str, status: &'static str| {
+        let (sql, of) = match table {
+            "accounts" => (
+                "UPDATE accounts SET status = $2::text::account_status WHERE id = $1",
+                ana.account_id,
+            ),
+            _ => (
+                "UPDATE profiles SET status = $2::text::profile_status WHERE id = $1",
+                ana.profile_id,
+            ),
+        };
+        sqlx::query(sql)
+            .bind(of.get())
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.sync().await;
+    };
+    let act_as = async |profile: String| {
+        let body = json!({ "profile_id": profile });
+        app.put("/api/v1/me/active-profile", &ana.auth, body)
+            .await
+            .assert_ok();
+    };
+    let of_the_profile = [
+        (Method::PATCH, &profile, json!({ "about": "Writes" })),
+        (Method::PATCH, &profile, named("Someone else")),
+        (Method::PATCH, &profile, json!({ "handle": "ana_writes" })),
+        (Method::PUT, &avatar, json!({ "media_id": second })),
+        (Method::POST, &tabs, tab.clone()),
+        (Method::PATCH, &added, json!({ "name": "Mine" })),
+    ];
+    let of_who_acts = [
+        (Method::POST, membership(&group), json!({})),
+        // Said as for any other: not whether there is such a group.
+        (Method::POST, membership(&secret), json!({})),
+        (Method::POST, membership("1"), json!({})),
+        (Method::PUT, rsvp.clone(), json!({ "status": "maybe" })),
+        (Method::POST, typing.clone(), json!({})),
+    ];
+    let refused = async |method: &Method, uri: &str, body: &Value| {
+        let reply = app
+            .call(method.clone(), uri, &ana.auth, Some(body.clone()))
+            .await;
+        let code = Some("account_suspended");
+        assert_eq!(reply.code(), code, "{method} {uri}: {}", reply.body);
+    };
+    for (table, as_other) in [("accounts", false), ("profiles", false), ("profiles", true)] {
+        stand(table, "suspended").await;
+        if as_other {
+            act_as(other.clone()).await;
+        }
+        for (method, uri, body) in &of_the_profile {
+            refused(method, uri, body).await;
+        }
+        if !as_other {
+            for (method, uri, body) in &of_who_acts {
+                refused(method, uri, body).await;
+            }
+        }
+        stand(table, "active").await;
+        act_as(ana.profile_id.to_string()).await;
+    }
+
+    // Staff put right what a suspended profile says.
+    stand("profiles", "suspended").await;
+    app.patch(&profile, &staff.auth, named("Ana R."))
+        .await
+        .assert_ok();
+
+    // They see their own page to do it, and nobody else's.
+    let theirs = format!("/api/v1/profiles/{}", bob.profile_id);
+    for path in ["", "/info"] {
+        app.get(&format!("{profile}{path}"), &ana.auth)
+            .await
+            .assert_ok();
+        let another = app.get(&format!("{theirs}{path}"), &ana.auth).await;
+        assert_eq!(another.code(), Some("account_suspended"));
+    }
+    // A field left as it is isn't new: only the text is cleared.
+    let cleared =
+        json!({ "display_name": "Ana R.", "about": "", "handle": null, "visible_to": "private" });
+    let now = app.patch(&profile, &ana.auth, cleared).await;
+    now.assert_ok();
+    assert_eq!(
+        (&now.body["about"], &now.body["handle"]),
+        (&json!(""), &Value::Null)
+    );
+    let now = app.delete(&avatar, &ana.auth).await;
+    now.assert_ok();
+    assert_eq!(now.body["avatar"], Value::Null);
+    for uri in [&added, &membership(&group), &rsvp] {
+        app.delete(uri, &ana.auth)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+    }
+
+    // Waiting for approval, they complete their profile, join and answer.
+    stand("profiles", "pending").await;
+    for (method, uri, body) in &of_the_profile[..4] {
+        let reply = app
+            .call(method.clone(), uri, &ana.auth, Some(body.clone()))
+            .await;
+        reply.assert_ok();
+    }
+    app.post(&membership(&group), &ana.auth, json!({}))
+        .await
+        .assert_ok();
+    app.put(&rsvp, &ana.auth, going).await.assert_ok();
+}
+
+/// Lists offer someone suspended what takes a tie back, and not what makes
+/// one: the routes behind those refuse them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn rows_offer_someone_suspended_only_the_way_out(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let mut events = Vec::new();
+    for title in ["Walk", "Swim"] {
+        let event = json!({ "title": title, "body_html": "<p>Hi</p>", "starts_at": "2030-05-01T10:00:00Z", "timezone": "UTC" });
+        events.push(id(&make(&app, "/api/v1/events", &bob, event).await));
+    }
+    let group = json!({ "display_name": "Asked", "join_policy": "approval" });
+    let asked = id(&make(&app, "/api/v1/groups", &bob, group).await);
+    let open = id(&make(
+        &app,
+        "/api/v1/groups",
+        &bob,
+        json!({ "display_name": "Open" }),
+    )
+    .await);
+    let joined = format!("/api/v1/groups/{open}/membership");
+    app.post(&joined, &cyd.auth, json!({})).await.assert_ok();
+    let going = json!({ "status": "going" });
+    app.put(
+        &format!("/api/v1/events/{}/rsvp", events[0]),
+        &ana.auth,
+        going,
+    )
+    .await
+    .assert_ok();
+    app.post(
+        &format!("/api/v1/groups/{asked}/membership"),
+        &ana.auth,
+        json!({}),
+    )
+    .await
+    .assert_ok();
+    app.post(
+        &format!("/api/v1/profiles/{}/follow", bob.profile_id),
+        &ana.auth,
+        json!({}),
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT);
+
+    let states = async |list: &str, row: &str, action: &str| -> Option<String> {
+        let page = app.get(list, &ana.auth).await.body;
+        let rows = page["items"].as_array();
+        let row = rows
+            .unwrap_or_else(|| panic!("{list}: {page}"))
+            .iter()
+            .find(|r| r["id"] == row || r["profile"]["id"] == row)
+            .unwrap_or_else(|| panic!("{list}: no {row} in {page}"));
+        let mut actions = row["actions"].as_array().into_iter().flatten();
+        let found = actions.find(|a| a["action"] == action)?;
+        Some(found["state"].as_str().unwrap().to_owned())
+    };
+    let (bob, cyd) = (bob.profile_id.to_string(), cyd.profile_id.to_string());
+    let (groups, list) = ("/api/v1/groups", "/api/v1/events");
+    // Someone suspended sees no people list, but a group's members still.
+    let people = &*format!("/api/v1/groups/{open}/members");
+    // The list, the row, the action, and its state in good standing and
+    // while suspended.
+    let rows = [
+        (
+            list,
+            &events[0],
+            "events.rsvp",
+            "attending",
+            Some("attending"),
+        ),
+        (list, &events[1], "events.rsvp", "attend", None),
+        (
+            groups,
+            &asked,
+            "groups.join",
+            "requested",
+            Some("requested"),
+        ),
+        (groups, &open, "groups.join", "join", None),
+        (people, &bob, "graph.follow", "following", Some("following")),
+        (people, &cyd, "graph.follow", "follow", None),
+    ];
+    for (list, row, action, before, _) in rows {
+        assert_eq!(states(list, row, action).await.as_deref(), Some(before));
+    }
+    sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = $1")
+        .bind(ana.account_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    for (list, row, action, _, after) in rows {
+        let now = states(list, row, action).await;
+        assert_eq!(now.as_deref(), after, "{action} on {row}");
+    }
+}

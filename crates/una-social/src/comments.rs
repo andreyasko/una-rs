@@ -126,16 +126,19 @@ async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Ve
     )?;
     let authors: HashMap<Id, Profile> = authors.into_iter().map(|p| (p.id, p)).collect();
     // Who may delete, and whether replies are open, depend on the item.
-    let (target_author, open) = match rows.first().filter(|_| ctx.signed_in) {
+    let (target, open) = match rows.first().filter(|_| ctx.signed_in) {
         Some(first) => target_rules(state, Id::from_raw(first.target_id)).await?,
         None => (None, false),
     };
     let acl = state.ext::<Acl>();
     let moderator = ctx.signed_in
-        && acl.allows(
+        && (acl.allows(
             &RoleSet::from_names(ctx.roles.iter().cloned()),
             permissions::MODERATE,
-        );
+        ) || target
+            .as_ref()
+            .and_then(|t| t.context_id)
+            .is_some_and(|c| ctx.moderates.contains(&c)));
     let editable = !acl.is_off(permissions::COMMENT);
     let max_depth = i16::from(state.settings().get::<SocialSettings>().max_comment_depth);
     Ok(rows
@@ -159,7 +162,7 @@ async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Ve
             deleted: r.erased,
             viewer: {
                 let own = !r.erased && ctx.owns(Id::from_raw(r.author_id));
-                let item_owner = target_author.is_some_and(|a| ctx.owns(a));
+                let item_owner = target.as_ref().is_some_and(|t| ctx.owns(t.author_id));
                 marks.viewer(
                     Id::from_raw(r.id),
                     open && r.depth < max_depth,
@@ -171,9 +174,13 @@ async fn hydrate(state: &AppState, ctx: &ViewerCtx, rows: Vec<Row>) -> Result<Ve
         .collect())
 }
 
-/// The item's author and whether it takes comments now (its own switch
-/// and its module's hook, which closes a locked discussion, say).
-async fn target_rules(state: &AppState, target: Id) -> Result<(Option<Id>, bool)> {
+/// The item, whose author and group say who else may delete, and whether
+/// it takes comments now (its own switch and its module's hook, which
+/// closes a locked discussion, say).
+async fn target_rules(
+    state: &AppState,
+    target: Id,
+) -> Result<(Option<una_content::ContentMeta>, bool)> {
     let mut conn = state.db().ro().acquire().await?;
     let Some(item) = una_content::load(&mut conn, target).await? else {
         return Ok((None, false));
@@ -183,7 +190,7 @@ async fn target_rules(state: &AppState, target: Id) -> Result<(Option<Id>, bool)
     if open && let Some(hooks) = state.ext::<CommentRegistry>().hooks(&item.kind) {
         open = hooks.check(state, target).await.is_ok();
     }
-    Ok((Some(item.author_id), open))
+    Ok((Some(item), open))
 }
 
 /// Top-level comments on an item, oldest first.
@@ -592,8 +599,8 @@ async fn edit_comment(
     Ok(Json(hydrate(&state, &ctx, vec![row]).await?.remove(0)))
 }
 
-/// Deletes a comment: its author, the author of the item it's on, or a
-/// moderator. One with replies stays as a placeholder (`Comment.deleted`),
+/// Deletes a comment: its author, the author of the item it's on, a
+/// moderator of the group that is in, or staff. One with replies stays as a placeholder (`Comment.deleted`),
 /// so that they can still be read.
 #[utoipa::path(
     delete, path = "/comments/{id}", tag = "social", operation_id = "deleteComment",
@@ -613,14 +620,17 @@ async fn delete_comment(
         return Err(Error::not_found("comment").into());
     }
     let target_id = comment_target(&state, id).await?;
-    let mut tx = state.db().rw().begin().await?;
-    let target = una_content::load(&mut tx, target_id)
+    let target = una_content::load(&mut *state.db().rw().acquire().await?, target_id)
         .await?
         .ok_or(Error::not_found("content"))?;
-    let moderator = acl.allows(&viewer.roles, permissions::MODERATE);
-    if !(ctx.owns(comment.author_id) || ctx.owns(target.author_id) || moderator) {
+    if !(ctx.owns(comment.author_id)
+        || ctx.owns(target.author_id)
+        || acl.allows(&viewer.roles, permissions::MODERATE)
+        || moderates_group(&state, &viewer, &target).await?)
+    {
         return Err(Error::forbidden("permission_denied").into());
     }
+    let mut tx = state.db().rw().begin().await?;
     if !mark_deleted(&mut tx, &state, id).await? {
         // Someone else's delete came first: answered as one after it is.
         return Err(Error::not_found("content").into());
@@ -641,6 +651,24 @@ async fn delete_comment(
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Whether the viewer moderates the group `item` is in, as a delete of the
+/// item itself asks ([`crate::kind::require_delete`]).
+async fn moderates_group(
+    state: &AppState,
+    viewer: &Viewer,
+    item: &una_content::ContentMeta,
+) -> Result<bool> {
+    match (item.context_id, viewer.profile_id) {
+        (Some(context), Some(profile)) => {
+            state
+                .ext::<una_content::Contexts>()
+                .moderates(state, profile, context)
+                .await
+        }
+        _ => Ok(false),
+    }
 }
 
 /// Whether `id` is a comment deleted or erased, kept for its replies.

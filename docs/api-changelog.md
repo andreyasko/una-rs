@@ -2114,6 +2114,9 @@ before, and by reading the commits between them.
   takes it, where it was `403 account_suspended`. An admin can take
   `contact.send` from the `suspended` role; no other permission can be given
   to it.
+- Changed: a group's owner, admins and moderators may delete the comments on
+  what is in it (`deleteComment`), as they may the items, and
+  `Comment.viewer.can_delete` says so to them.
 
 ## 0.6.0 (16 November 2026)
 

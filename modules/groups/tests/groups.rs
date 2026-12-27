@@ -902,6 +902,65 @@ async fn posting_into_groups(pool: PgPool) {
     );
 }
 
+/// Whoever moderates a group deletes the comments on what is in it, as they
+/// do the posts, and is offered that; a member may not, nor another group's
+/// moderator. It is recorded as a group moderator's doing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_groups_moderators_delete_the_comments_in_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let (cyd, dee) = (app.member("cyd").await, app.member("dee").await);
+    let id = group(&app, &ana, json!({ "display_name": "Readers" })).await;
+    let other = group(&app, &ana, json!({ "display_name": "Writers" })).await;
+    for (who, moderates) in [(&cyd, &id), (&dee, &other)] {
+        join(&app, who, &id, json!({})).await;
+        join(&app, who, &other, json!({})).await;
+        app.put(
+            &format!("/api/v1/groups/{moderates}/members/{}/role", who.profile_id),
+            &ana.auth,
+            json!({ "role": "moderator" }),
+        )
+        .await
+        .assert_ok();
+    }
+    join(&app, &bob, &id, json!({})).await;
+    let posted = post(&app, &ana, &id, "Hello").await.body;
+    let list = format!(
+        "/api/v1/content/{}/comments",
+        posted["id"].as_str().unwrap()
+    );
+    let written = app.post(&list, &ana.auth, json!({ "body": "Rude" })).await;
+    assert_eq!(written.status, StatusCode::CREATED, "{}", written.body);
+    let uri = format!("/api/v1/comments/{}", written.body["id"].as_str().unwrap());
+
+    let offered = async |who: &Member| {
+        app.get(&list, &who.auth).await.body["items"][0]["viewer"]["can_delete"].clone()
+    };
+    for who in [&bob, &dee] {
+        assert_eq!(offered(who).await, false);
+        app.delete(&uri, &who.auth)
+            .await
+            .assert_problem(StatusCode::FORBIDDEN, "permission_denied");
+    }
+    assert_eq!(offered(&cyd).await, true);
+    app.delete(&uri, &cyd.auth)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    let left = app.get(&list, &ana.auth).await;
+    assert!(left.body["items"].as_array().unwrap().is_empty());
+    let recorded: Value = sqlx::query_scalar(
+        "SELECT details FROM admin_audit WHERE action = 'moderation.delete' AND profile_id = $1",
+    )
+    .bind(cyd.profile_id.get())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        recorded,
+        json!({ "kind": "comment", "by": "group_moderator", "context": id })
+    );
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn deleting_a_group_removes_what_was_posted_in_it(pool: PgPool) {
     let app = app(&pool).await;

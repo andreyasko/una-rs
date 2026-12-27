@@ -603,7 +603,8 @@ async fn an_erased_events_talk_goes_first(pool: PgPool) {
 }
 
 /// Places kept by profiles deleted before events gave them up go with the
-/// migration, the counts with them; nobody else's does.
+/// migration, the counts and their places in the events' talks with them;
+/// nobody else's does, and an organizer stays in theirs.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn places_deleted_profiles_kept_are_freed(pool: PgPool) {
     let app = app(&pool).await;
@@ -615,6 +616,25 @@ async fn places_deleted_profiles_kept_are_freed(pool: PgPool) {
         let going = json!({ "status": "going" });
         app.put(&rsvp, &who.auth, going).await.assert_ok();
     }
+    let theirs = app.event_by(&bob).create().await.id;
+    for (event, who) in [(&event, &ana), (&theirs, &bob)] {
+        let talk = format!("/api/v1/events/{event}/conversation");
+        let opened = app.put(&talk, &who.auth, json!({})).await;
+        assert!(opened.status.is_success(), "{}", opened.body);
+    }
+    app.kernel.run_pending().await.unwrap();
+    let talking = async |event: &str| -> Vec<i64> {
+        sqlx::query_scalar(
+            "SELECT m.profile_id FROM conversation_members m
+             JOIN conversations c ON c.id = m.conversation_id
+             WHERE c.event_id = $1 AND m.left_at IS NULL ORDER BY m.profile_id",
+        )
+        .bind(event.parse::<i64>().unwrap())
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(talking(&event).await.len(), 4);
     for (sql, who) in [
         (
             "UPDATE profiles SET status = 'deleted' WHERE id = $1",
@@ -641,4 +661,8 @@ async fn places_deleted_profiles_kept_are_freed(pool: PgPool) {
     assert_eq!(left, [dan.profile_id.get()]);
     let going = "SELECT going_count::bigint FROM events WHERE id = $1";
     assert_eq!(count(&pool, going, event.parse().unwrap()).await, 1);
+    let mut staying = [ana.profile_id.get(), dan.profile_id.get()];
+    staying.sort_unstable();
+    assert_eq!(talking(&event).await, staying);
+    assert_eq!(talking(&theirs).await, [bob.profile_id.get()]);
 }

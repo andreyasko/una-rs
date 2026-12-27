@@ -624,7 +624,7 @@ No module in this repository has a workflow, so this is for sites with modules o
 
 ## From 0.6: a deleted profile's place at events
 
-A profile that is deleted, alone or with its account, no longer keeps its answers to events (`events.forget_attendee`), so an event's count goes down and a full one has a place again. `20261227000153` takes those that profiles deleted before kept, in one transaction, which holds those events' rows while it runs. Nothing needs doing.
+A profile that is deleted, alone or with its account, no longer keeps its answers to events (`events.forget_attendee`), so an event's count goes down and a full one has a place again. `20261227000153` takes those that profiles deleted before kept, and takes them out of the events' talks, in one transaction, which holds those events' and talks' rows while it runs. Nothing needs doing.
 
 ## From 0.6: what comments left behind
 

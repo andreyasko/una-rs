@@ -1,6 +1,28 @@
 {% import "macros.html" as m %}
 {% set d = block.data %}
-{% call m.frame(block, "intro", "canvas") %}<div class="intro" data-ui="landing-intro">
-{% if d.illustration %}<svg class="intro-art" viewBox="0 0 200 200" aria-hidden="true"><rect class="tone-muted" x="4" y="4" width="92" height="92" rx="24"/><circle class="tone-primary" cx="50" cy="50" r="26"/><path class="tone-accent" d="M104 96V4A92 92 0 0 1 196 96Z"/><circle class="tone-strong" cx="180" cy="20" r="12"/><path class="tone-strong" d="M4 104A46 46 0 0 0 96 104Z"/><path class="tone-muted" d="M4 196A46 46 0 0 1 96 196Z"/><path class="tone-muted" fill-rule="evenodd" d="M104 150a46 46 0 1 0 92 0a46 46 0 1 0-92 0ZM120 150a30 30 0 1 0 60 0a30 30 0 1 0-60 0Z"/><circle class="tone-primary" cx="150" cy="150" r="16"/></svg>{% endif %}
+{% set phone = d.illustration and d.picture == "phone" %}
+{#- A sample post's words, with its mentions and hashtags in the accent. -#}
+{% macro words(text) -%}
+{% for w in text|split(" ") %}{% if not loop.first %} {% endif %}{% if w[:1] in ["@", "#"] %}<span class="phone-tag">{{ w|replace(",", "") }}</span>{% if "," in w %},{% endif %}{% else %}{{ w }}{% endif %}{% endfor %}
+{%- endmacro %}
+{% macro author(name, time) -%}
+<div class="phone-author"><span class="phone-face">{{ icon("user") }}</span><span><b>{{ t(name) }}</b><small>{{ t(time) }}</small></span></div>
+{%- endmacro %}
+{% macro acts() -%}
+<div class="phone-acts"><span>{{ icon("thumbs-up") }}{{ t("intro.phone.like") }}</span><span>{{ icon("message-square") }}{{ t("intro.phone.comment") }}</span><span>{{ icon("share-2") }}{{ t("intro.phone.share") }}</span></div>
+{%- endmacro %}
+{% macro opening(d) -%}
 <h1>{{ d.title }}</h1>{% if d.slogan %}<p class="lead">{{ d.slogan }}</p>{% endif %}
-{% if d.signed_in %}<p class="actions"><a class="button primary" href="/dashboard" data-ui="landing-dashboard">{{ t("menu.dashboard") }}</a></p>{% endif %}</div>{% endcall %}
+{% if d.action or d.signed_in %}<p class="actions">{% if d.action %}<a class="button primary large" href="{{ d.action.href }}" data-ui="landing-action">{{ d.action.label }}</a>{% endif %}{% if d.signed_in %}<a class="button{% if d.action %} large{% else %} primary{% endif %}" href="/dashboard" data-ui="landing-dashboard">{{ t("menu.dashboard") }}</a>{% endif %}</p>{% endif %}
+{%- endmacro %}
+{% call m.frame(block, "intro", "canvas") %}{% if phone %}<div class="intro intro-with-phone" data-ui="landing-intro">
+<div class="intro-words">{{ opening(d) }}</div>
+<div class="intro-stage" aria-hidden="true"><div class="phone"><div class="phone-screen">
+<div class="phone-top"><i></i><i></i><b></b><i></i><i></i></div>
+<div class="phone-bar"><i></i><span>{{ icon("search") }}</span><span>{{ icon("plus") }}</span></div>
+<div class="phone-post">{{ author("intro.phone.name", "intro.phone.time") }}<p>{{ words(t("intro.phone.text")) }}</p><div class="phone-media"></div>{{ acts() }}</div>
+<div class="phone-post">{{ author("intro.phone.name_two", "intro.phone.time_two") }}<div class="phone-story"><div><b>{{ t("intro.phone.title_two") }}</b><p>{{ t("intro.phone.text_two") }}</p></div><div class="phone-media"></div></div>{{ acts() }}</div>
+<div class="phone-tabs">{{ icon("house") }}{{ icon("message-circle") }}{{ icon("users") }}{{ icon("bell") }}{{ icon("circle-user-round") }}</div>
+</div></div></div></div>{% else %}<div class="intro" data-ui="landing-intro">
+{% if d.illustration %}<svg class="intro-art" viewBox="0 0 200 200" aria-hidden="true"><rect class="tone-muted" x="4" y="4" width="92" height="92" rx="24"/><circle class="tone-primary" cx="50" cy="50" r="26"/><path class="tone-accent" d="M104 96V4A92 92 0 0 1 196 96Z"/><circle class="tone-strong" cx="180" cy="20" r="12"/><path class="tone-strong" d="M4 104A46 46 0 0 0 96 104Z"/><path class="tone-muted" d="M4 196A46 46 0 0 1 96 196Z"/><path class="tone-muted" fill-rule="evenodd" d="M104 150a46 46 0 1 0 92 0a46 46 0 1 0-92 0ZM120 150a30 30 0 1 0 60 0a30 30 0 1 0-60 0Z"/><circle class="tone-primary" cx="150" cy="150" r="16"/></svg>{% endif %}
+{{ opening(d) }}</div>{% endif %}{% endcall %}

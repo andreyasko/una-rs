@@ -1,28 +1,27 @@
 /**
  * The display tools, as UNA's footer has them (`switch_language`, `color_scheme`, `accessibility`) and NEO's
  * MenuFooter: the language, the theme, and the accessibility choices (Increase contrast, Reduce motion and Compact
- * mode, frame/access.tsx), each a menu of its own. The footer opens them from its buttons (`ToolMenu`); the account
+ * mode, frame/access-rows.ts), each a menu of its own. The footer opens them from its buttons (`ToolMenu`); the account
  * menu's foot holds the same three as submenus (`AccountTools`), as UNA's account popup repeats its footer. A
  * member's language is their account's (`PATCH /me`); a guest's is kept in this browser. Loaded on intent, with UI
  * SDK's menu.
  */
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { contrast, motion, setContrast, setMotion, type Contrast, type Motion } from '../app/access';
 import { applyLocale, catalog, languages, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { send } from '../app/send';
 import { loadMe, me } from '../app/session';
-import { density, setDensity, setTheme, theme, withoutTransitions, type Theme } from '../app/theme';
+import { setTheme, theme, withoutTransitions, type Theme } from '../app/theme';
+import { Glyph, type GlyphName } from '../ui/glyphs';
 import { Menu, SubMenu, type MenuEntry } from '../ui/menu';
+import { ACCESS_ROWS } from './access-rows';
 import { AccessIcon, GlobeIcon, ThemeIcon } from './display-icons';
 
 export type Tool = 'language' | 'theme' | 'access';
 
-const THEMES: Theme[] = ['system', 'light', 'dark'];
-const CONTRASTS: [Contrast, string][] = [['system', 'web.display.system'], ['more', 'web.display.on'], ['less', 'web.display.off']];
-const MOTIONS: [Motion, string][] = [['system', 'web.display.system'], ['reduce', 'web.display.on']];
+const THEMES: [Theme, GlyphName][] = [['light', 'sun'], ['dark', 'moon'], ['system', 'monitor']];
 
 /** The language for this account, or this browser for a guest. */
 export async function changeLanguage(locale: string): Promise<void> {
@@ -46,25 +45,18 @@ function entries(tool: Tool): MenuEntry[] {
         return [{ kind: 'choice', name: 'language', label: t('web.display.language'), value: catalog()?.locale ?? '', options, close: true }];
     }
     if (tool === 'theme') {
-        const options = THEMES.map((value) => ({ value, label: t(`web.display.theme.${value}`) }));
+        const options = THEMES.map(([value, icon]) => ({ value, icon: () => <Glyph name={icon} />, label: t(`web.display.theme.${value}`) }));
         return [{ kind: 'choice', name: 'theme', label: t('web.display.theme'), value: theme(), options, close: true }];
     }
-    return [
-        { kind: 'choice', name: 'contrast', label: t('web.display.contrast'), value: contrast(), options: CONTRASTS.map(([value, key]) => ({ value, label: t(key) })) },
-        { kind: 'choice', name: 'motion', label: t('web.display.motion'), value: motion(), options: MOTIONS.map(([value, key]) => ({ value, label: t(key) })) },
-        { kind: 'separator' },
-        { kind: 'check', name: 'density', label: t('web.display.compact_mode'), checked: density() === 'compact' },
-    ];
+    return ACCESS_ROWS.map((row) => ({ kind: 'check', name: row.name, label: t(row.key), icon: () => <Glyph name={row.icon} />, checked: row.on() }));
 }
 
 function choose(name: string, value: string) {
     if (name === 'language') void changeLanguage(value);
     else if (name === 'theme') withoutTransitions(() => setTheme(value as Theme));
-    else if (name === 'contrast') setContrast(value as Contrast);
-    else if (name === 'motion') setMotion(value as Motion);
 }
 
-const check = (name: string, on: boolean) => name === 'density' && setDensity(on ? 'compact' : 'standard');
+const check = (name: string, on: boolean) => ACCESS_ROWS.find((row) => row.name === name)?.turn(on);
 
 /** A tool's menu from the footer's button, opened as it loads (the button was pressed, `opened`). */
 export function ToolMenu(props: { tool: Tool; trigger: JSX.Element; label: string; triggerClass?: string; opened?: 'first' | 'last' }): JSX.Element {

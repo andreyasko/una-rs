@@ -1,6 +1,6 @@
 /**
  * Display settings in a popover, for Studio's bar (Studio has no footer): light, dark or the system's, the density,
- * Increase contrast and Reduce motion (frame/access.tsx), and the language. The site's pages have the same choices
+ * Increase contrast and Reduce motion as switches (frame/access.tsx), and the language. The site's pages have the same choices
  * in the footer and the account menu (frame/display-tools.tsx). Loaded on intent, with UI SDK's popover.
  */
 import { For, lazy, Loading } from 'solid-js';
@@ -14,7 +14,7 @@ import { changeLanguage } from './display-tools';
 // Its own chunk, loaded from here and from Settings, so the first load names neither.
 const AccessChoices = lazy(patient(() => import('./access').then((m) => ({ default: m.AccessChoices }))));
 
-const THEMES: Theme[] = ['system', 'light', 'dark'];
+const THEMES: Theme[] = ['light', 'dark', 'system'];
 
 export function Display(props: { trigger: JSX.Element; opened: boolean; label?: string; triggerClass?: string; side?: 'bottom' | 'top'; align?: 'start' | 'end' }): JSX.Element {
     const language = () => (
@@ -45,7 +45,7 @@ export function Display(props: { trigger: JSX.Element; opened: boolean; label?: 
                 </For>
             </fieldset>
             <Loading>
-                <AccessChoices name="display" />
+                <AccessChoices />
             </Loading>
             {language()}
         </Popover>

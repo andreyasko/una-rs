@@ -62,10 +62,8 @@
 .shell:is([data-folded], [data-studio]) .rail :is(.nav-label, .brand-name) { opacity: 0; }
 .rail :is(.nav-label, .brand-name) { transition: opacity 120ms ease; }
 .shell:not([data-folded], [data-studio]) .rail :is(.nav-label, .brand-name) { transition: opacity 180ms ease 100ms; }
-@media (prefers-reduced-motion: no-preference) {
-    :root:not([data-motion='reduce']) .shell[data-layout='rail']:not([data-resizing]) { transition: grid-template-columns 280ms cubic-bezier(0.32, 0.72, 0, 1); }
-    :root:not([data-motion='reduce']) .shell[data-layout='rail']:not([data-resizing]) > .rail { transition: inline-size 280ms cubic-bezier(0.32, 0.72, 0, 1); }
-}
+:root[data-motion='full'] .shell[data-layout='rail']:not([data-resizing]) { transition: grid-template-columns 280ms cubic-bezier(0.32, 0.72, 0, 1); }
+:root[data-motion='full'] .shell[data-layout='rail']:not([data-resizing]) > .rail { transition: inline-size 280ms cubic-bezier(0.32, 0.72, 0, 1); }
 :root[data-motion='reduce'] .rail :is(.nav-label, .brand-name) { transition: none; }
 /* Here the rail is icons alone whether or not it was folded: square rows, centred. Each rule names the folded state too,
    so the folded rows' start padding above (which keeps a wide rail's icons in place) can't add to the centring. */
@@ -79,9 +77,7 @@
 }
 /* The sidebar's menu and the drawer's: no sliding mark, the chosen row's fill crossfades in place (/ui/tabs's lab,
    "Crossfade, no slide"). */
-@media (prefers-reduced-motion: no-preference) {
-    :root:not([data-motion='reduce']) .rail-items.u-tabs .u-tab { transition: color 200ms ease, background 200ms ease, border-color 200ms ease, scale var(--dur-fast) ease-out; }
-}
+:root[data-motion='full'] .rail-items.u-tabs .u-tab { transition: color 200ms ease, background 200ms ease, border-color 200ms ease, scale var(--dur-fast) ease-out; }
 
 /* The sidebar's edge (rail-edge.tsx), a splitter (splitter.css) along its edge line, which a press folds or unfolds too. */
 .rail-edge.splitter { --edge-line: 6px; position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 3; }

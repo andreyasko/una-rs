@@ -622,6 +622,10 @@ No module in this repository has a workflow, so this is for sites with modules o
 - **A site that sets `[web] member_routes`** in its `una.toml` adds `/contact` (`una.example.toml` has the list). Left as it was, a member opening it is sent to `neo_url`, or told the page isn't here yet; guests have it either way.
 - **Behind a proxy** set `http.trusted_proxy_hops`: the form takes five messages an hour from an address ([operations.md](operations.md#the-contact-form)).
 
+## From 0.6: a deleted profile's place at events
+
+A profile that is deleted, alone or with its account, no longer keeps its answers to events (`events.forget_attendee`), so an event's count goes down and a full one has a place again. `20261227000153` takes those that profiles deleted before kept, in one transaction, which holds those events' rows while it runs. Nothing needs doing.
+
 ## From 0.6: what comments left behind
 
 - `20261226000147` adds a trigger on `comments`, holding back writes to it for that moment, and a table with one row. A comment that went along with a deleted comment above it, or with an item deleted for good, left its shared row in `content`: its author, its times and the reports of it, which no page showed and erasing its author didn't find. From this release that row goes with the comment.

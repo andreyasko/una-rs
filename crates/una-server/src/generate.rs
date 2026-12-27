@@ -246,7 +246,7 @@ fn versions(dir: &Path) -> anyhow::Result<BTreeSet<u64>> {
 }
 
 /// The names of the files in `dir`; none when there's no such directory.
-fn names(dir: &Path) -> anyhow::Result<Vec<String>> {
+pub(crate) fn names(dir: &Path) -> anyhow::Result<Vec<String>> {
     if !dir.is_dir() {
         return Ok(Vec::new());
     }

@@ -42,6 +42,8 @@ fn names_the_site_has_are_refused() {
         ("recipes", "recipe"),
         ("job_ads", "job_ad"),
         ("post", "article"),
+        // The server's configuration has a [cache]: a kind's module has none.
+        ("cache", "entry"),
     ] {
         taken.refuse(module, kind).unwrap();
     }
@@ -50,7 +52,7 @@ fn names_the_site_has_are_refused() {
         // A module without routes, and tables of modules that have others.
         ("timeline", "milestone", "`timeline` already"),
         ("kernel", "milestone", "`kernel` already"),
-        ("branding", "logo", "`branding` already"),
+        ("navigation", "signpost", "settings named `navigation`"),
         // Parts of an export that no route or module is named for.
         ("views", "outlook", "`views`"),
         ("account", "ledger", "`account`"),
@@ -91,15 +93,15 @@ fn a_plain_modules_name_is_checked_as_well() {
             .err()
             .map(|e| e.to_string())
     };
-    for module in ["bookmarks", "job_board", "offers"] {
+    for module in ["bookmarks", "job_board", "offers", "clients"] {
         assert_eq!(refused(module), None);
     }
     for (module, why) in [
         ("timeline", "`timeline` already"),
         ("menu", "`menu_items`"),
         // A configuration section, a module's and the server's.
-        ("sign_in", "`sign_in` already"),
-        ("database", "`database` already"),
+        ("sign_in", "[sign_in] already"),
+        ("database", "[database] already"),
         ("pending", "`PendingItem`"),
         ("una_core", "the platform's"),
     ] {

@@ -69,7 +69,7 @@ pub(crate) enum MakeCommand {
     Kind(generate_kind::Kind),
 }
 
-pub(crate) fn run_new(modules: &[Arc<dyn Module>], cmd: NewCommand) -> anyhow::Result<()> {
+pub(crate) fn run_new(cmd: NewCommand) -> anyhow::Result<()> {
     match cmd {
         NewCommand::Site {
             dir,
@@ -81,7 +81,8 @@ pub(crate) fn run_new(modules: &[Arc<dyn Module>], cmd: NewCommand) -> anyhow::R
         } => {
             let tag = una_tag.unwrap_or_else(this_tag);
             if let Some(module) = &with_module {
-                refuse_taken(modules, module)?;
+                // Those the new site will run, whatever this one does.
+                refuse_taken(&crate::standard_modules(), module)?;
             }
             let dep = match una_path {
                 Some(path) => PlatformDep::Path(path),
@@ -530,13 +531,21 @@ pub(crate) fn scaffold_module(
     let root = modules_dir.join(name);
     ensure_writable_dir(&root, force)?;
     let pascal = to_pascal_case(name);
-    let ts = generate::next_version(modules_dir)?;
     write_file(&root.join("Cargo.toml"), &module_cargo_toml(name))?;
     write_file(&root.join("build.rs"), MODULE_BUILD_RS)?;
-    write_file(
-        &root.join(format!("migrations/{ts}_{name}_items.sql")),
-        &module_migration_sql(name),
-    )?;
+    // Written again, a module keeps the migration it has, which may have run.
+    let migrations = root.join("migrations");
+    let made = format!("_{name}_items.sql");
+    if !generate::names(&migrations)?
+        .iter()
+        .any(|file| file.ends_with(&made))
+    {
+        let version = generate::next_version(modules_dir)?;
+        write_file(
+            &migrations.join(format!("{version}{made}")),
+            &module_migration_sql(name),
+        )?;
+    }
     write_file(&root.join("src/lib.rs"), &module_lib_rs(name, &pascal))?;
     write_file(&root.join("src/api.rs"), &module_api_rs(name, &pascal))?;
     write_file(
@@ -733,6 +742,9 @@ mod tests {
         // Second module via `make module`.
         let second = scaffold_module("polls_extra", &dir.join("modules"), false).expect("make");
         assert!(second.join("src/api.rs").is_file());
+        scaffold_module("polls_extra", &dir.join("modules"), true).expect("again");
+        let migrations = fs::read_dir(second.join("migrations")).expect("migrations");
+        assert_eq!(migrations.count(), 1, "the table is made once");
 
         let _ = fs::remove_dir_all(&dir);
     }

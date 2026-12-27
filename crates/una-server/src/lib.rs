@@ -384,7 +384,7 @@ pub async fn main<C: Commands>(site: Site<C>) -> anyhow::Result<()> {
             .await
         }
         Command::Dev(args) => dev_cmd::run(&modules, cli.config, args).await,
-        Command::New(cmd) => scaffold::run_new(&modules, cmd),
+        Command::New(cmd) => scaffold::run_new(cmd),
         Command::Make(cmd) => scaffold::run_make(&modules, cmd),
         Command::Skills(cmd) => skills_cmd::run(cmd),
         Command::Docs { topic } => docs_cmd::run(topic.as_deref()),

@@ -73,6 +73,10 @@ pub(crate) fn run(modules: &[Arc<dyn Module>], args: &Kind) -> anyhow::Result<()
 /// The names a site has already, which a new module's would clash with.
 pub(crate) struct Taken {
     modules: HashSet<String>,
+    /// Of settings groups, which a module with a kind has under its name.
+    settings: HashSet<String>,
+    /// Of the configuration file, which a plain module has under its name.
+    sections: HashSet<String>,
     paths: Vec<String>,
     operations: HashSet<String>,
     schemas: HashSet<String>,
@@ -97,8 +101,9 @@ impl Taken {
             messages.extend(catalog.into_iter().map(|(key, _)| key));
         }
         let mut taken = Self {
-            // Its settings group and configuration section have its name too.
-            modules: names.chain(settings).chain(sections).chain(core).collect(),
+            modules: names.collect(),
+            settings: settings.collect(),
+            sections: sections.chain(core).collect(),
             tables: sql.flat_map(created_tables).collect(),
             messages,
             ..Self::in_document(&serde_json::to_value(crate::openapi(modules)?)?)
@@ -120,6 +125,8 @@ impl Taken {
             .map(str::to_owned);
         Self {
             modules: HashSet::new(),
+            settings: HashSet::new(),
+            sections: HashSet::new(),
             paths: keys(&document["paths"]),
             operations: operations.collect(),
             schemas: keys(&document["components"]["schemas"])
@@ -157,6 +164,9 @@ impl Taken {
     /// For `una make module`, whose routes are `api`.
     pub(crate) fn refuse_plain(&self, module: &str, api: &str) -> anyhow::Result<()> {
         self.refuse_module(module)?;
+        if self.sections.contains(module) {
+            bail!("this site's configuration has a [{module}] already: choose another name");
+        }
         self.refuse_operations(api)?;
         let item = format!("{}Item", to_pascal_case(module));
         for name in [format!("New{item}"), item] {
@@ -169,6 +179,9 @@ impl Taken {
 
     fn refuse(&self, module: &str, kind: &str) -> anyhow::Result<()> {
         self.refuse_module(module)?;
+        if self.settings.contains(module) {
+            bail!("this site has settings named `{module}` already: choose another name");
+        }
         validate_module_name(kind).map_err(|_| {
             anyhow::anyhow!("invalid kind `{kind}`: use lowercase ASCII letters, digits and single underscores, starting with a letter, and no Rust keyword")
         })?;

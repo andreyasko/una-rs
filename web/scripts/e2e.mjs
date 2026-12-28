@@ -966,6 +966,18 @@ async function guestScenarios() {
         drawn,
     );
 
+    // The header, a wide page and the footer are one column (`--site-width`), wider than it and narrower.
+    const edges = [];
+    for (const width of [1600, 1100]) {
+        await viewport(width, 800);
+        await go('/posts');
+        await until(`document.querySelector('.layout-page[data-width="wide"]') && document.querySelector('.site-footer-inner')?.offsetWidth`, 10000);
+        edges.push(await js(`['header.bar', '.layout-page', '.site-footer-inner'].map((q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(), c = getComputedStyle(e); return [Math.round(r.left + parseFloat(c.paddingLeft)), Math.round(r.right - parseFloat(c.paddingRight))]; })`));
+    }
+    check(s, "a visitor's header, page and footer have the same edges", edges.every(([bar, ...rest]) => rest.every((e) => e.join() === bar.join())), edges);
+    await viewport(1280, 800);
+    await go('/about');
+
     // The footer's display tools (frame/display-tools.tsx), by keyboard: Enter opens the theme's menu above its button
     // with focus inside, choosing Dark sets it and closes the menu, and focus goes back to the button.
     await until(`(${ui('footer-theme')}?.getAttribute('aria-label') ?? '').includes(':')`, 10000);

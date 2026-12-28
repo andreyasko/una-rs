@@ -107,6 +107,9 @@ fn install_kind(r: &mut Registrar<'_>) {
         state
             .ext::<una_social::ModerationRegistry>()
             .install(KIND, Arc::new(AlbumModeration));
+        if let Some(holds) = state.try_ext::<una_social::erase::ErasureHolds>() {
+            holds.install(Arc::new(AlbumParts));
+        }
         Ok(())
     });
 }
@@ -237,6 +240,42 @@ pub(crate) async fn delete_items(conn: &mut sqlx::PgConnection, album: Id) -> un
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// An album deleted long ago takes the rows of its photos and videos along
+/// when it is erased, so it stays while one of them does: one with an open
+/// report, or one that isn't deleted.
+struct AlbumParts;
+
+impl una_social::erase::ErasureHold for AlbumParts {
+    fn held<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _items: &'a [Id],
+    ) -> BoxFuture<'a, una_core::Result<Vec<Id>>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn stays_for_parts<'a>(
+        &'a self,
+        state: &'a AppState,
+        items: &'a [Id],
+        reported: &'a [Id],
+    ) -> BoxFuture<'a, una_core::Result<Vec<Id>>> {
+        Box::pin(async move {
+            let items: Vec<i64> = items.iter().map(|id| id.get()).collect();
+            let reported: Vec<i64> = reported.iter().map(|id| id.get()).collect();
+            Ok(sqlx::query_scalar!(
+                r#"SELECT DISTINCT f.album_id AS "album!: Id"
+                   FROM file_items f JOIN content c ON c.id = f.id
+                   WHERE f.album_id = ANY($1) AND (c.state <> 'deleted' OR c.id = ANY($2))"#,
+                &items,
+                &reported,
+            )
+            .fetch_all(state.db().rw())
+            .await?)
+        })
+    }
 }
 
 /// An album approved in the shared queue is announced, and its media,

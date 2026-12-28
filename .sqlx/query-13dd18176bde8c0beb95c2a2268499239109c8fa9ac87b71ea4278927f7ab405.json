@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profiles SET avatar_media_id = NULL, cover_media_id = NULL WHERE id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "13dd18176bde8c0beb95c2a2268499239109c8fa9ac87b71ea4278927f7ab405"
+}

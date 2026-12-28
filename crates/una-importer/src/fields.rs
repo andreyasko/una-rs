@@ -1909,6 +1909,12 @@ async fn values(
         };
         after = last;
         let chosen = privacy_choices(import, &private, &rows).await?;
+        let profiles: Vec<i64> = rows
+            .iter()
+            .filter_map(|r| import.id(Entity::Profile, int(r, "una_profile_id")))
+            .map(Id::get)
+            .collect();
+        let gone = crate::people::gone(import.state.db().rw(), &profiles).await?;
         let mut reading = Reading {
             snapshot,
             inputs,
@@ -1916,6 +1922,7 @@ async fn values(
             private: &private,
             today,
             chosen,
+            gone,
             missing: &mut missing,
         };
         let read = read_values(import, &mut reading, &rows);
@@ -1996,6 +2003,8 @@ struct Reading<'a> {
     today: NaiveDate,
     /// The owners' choices, for fields that let them choose.
     chosen: HashMap<(i64, i64), String>,
+    /// The profiles deleted here, whose values went with them.
+    gone: HashSet<Id>,
     /// Inputs whose column the source lacks, noted once a run.
     missing: &'a mut HashSet<i64>,
 }
@@ -2017,6 +2026,8 @@ struct Owner {
     profile: i64,
     legacy: i64,
     audience: FieldAudience,
+    /// Deleted here: its values are counted, and none is written.
+    gone: bool,
 }
 
 fn read_values(import: &mut Import<'_>, reading: &mut Reading<'_>, rows: &[MySqlRow]) -> Read {
@@ -2027,8 +2038,11 @@ fn read_values(import: &mut Import<'_>, reading: &mut Reading<'_>, rows: &[MySql
         let Some(profile) = import.id(Entity::Profile, legacy) else {
             continue;
         };
+        let gone = reading.gone.contains(&profile);
         let profile = profile.get();
-        read.profiles.push(profile);
+        if !gone {
+            read.profiles.push(profile);
+        }
         // UNA hides the whole profile from those its privacy leaves out.
         let profile_audience = match raw(row, "allow_view_to") {
             Raw::Missing | Raw::Null => FieldAudience::Public,
@@ -2042,6 +2056,7 @@ fn read_values(import: &mut Import<'_>, reading: &mut Reading<'_>, rows: &[MySql
             profile,
             legacy,
             audience: profile_audience,
+            gone,
         };
         for field in fields {
             read_value(import, reading, &mut read, row, field, owner);
@@ -2063,6 +2078,7 @@ fn read_value(
         profile,
         legacy,
         audience: profile_audience,
+        gone,
     } = owner;
     let input = &reading.inputs[held.input];
     let key = (profile, def.id.get());
@@ -2095,6 +2111,10 @@ fn read_value(
     };
     read.present.insert(key);
     import.report.counts(VALUE).read += 1;
+    if gone {
+        import.report.skip(VALUE, "deleted_in_una_rs");
+        return;
+    }
     for _ in 0..dropped {
         import.report.note(VALUE, "unknown_choice");
     }

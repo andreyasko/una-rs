@@ -11,6 +11,7 @@ pub mod categories;
 mod comments;
 pub mod defaults;
 pub mod erase;
+mod erase_deleted;
 pub mod events;
 mod export;
 mod fetch;
@@ -242,6 +243,12 @@ fn jobs(r: &mut Registrar<'_>) {
         "0 25 * * * *",
         comments::SweepCommentRows,
     );
+    r.job::<erase_deleted::EraseDeleted>();
+    r.cron(
+        "social.erase_deleted",
+        "0 45 * * * *",
+        erase_deleted::EraseDeleted,
+    );
     r.job::<links::FetchLinkPreview>();
     r.job::<links::PruneLinkPreviews>();
     r.cron(
@@ -335,6 +342,9 @@ pub struct SocialSettings {
     /// Friends and roles one item with the audience `selected` may be
     /// shown to, together.
     pub max_selected: u32,
+    /// How many days a deleted item or comment is kept, out of sight,
+    /// before it is erased with its files.
+    pub deleted_items_days: u32,
 }
 
 impl Default for SocialSettings {
@@ -345,6 +355,7 @@ impl Default for SocialSettings {
                 .to_vec(),
             max_comment_depth: 4,
             max_selected: 200,
+            deleted_items_days: 30,
         }
     }
 }
@@ -379,6 +390,13 @@ impl SettingsGroup for SocialSettings {
                 "max_selected",
                 "out_of_range",
                 "Must be 1 to 5000.",
+            ));
+        }
+        if !(1..=365).contains(&self.deleted_items_days) {
+            errors.push(FieldError::new(
+                "deleted_items_days",
+                "out_of_range",
+                "Must be 1 to 365.",
             ));
         }
         if errors.is_empty() {

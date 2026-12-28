@@ -649,7 +649,9 @@ so), 8 and 10 before 4l, 11 is its own slice.
     follows both ways, friendships, friend requests, the mutes and blocks
     it made; `groups.forget_member`: its memberships, as leaving goes, an
     owner's kept), for account deletion too, which kept them before;
-    conversations stay. It is recorded
+    conversations stay. Its avatar and cover go too
+    (`media.forget_profile`, docs/access-model.md, "Pictures of who is
+    gone"). It is recorded
     in the audit log every time (`profile.delete`, about the profile, with
     its roles and `delete_content`), the owner's own deletion too: a
     profile going is what a data access request asks about. Every profile
@@ -691,7 +693,8 @@ so), 8 and 10 before 4l, 11 is its own slice.
     under the conversation's lock, its members told), each a minute at a
     time, queueing the rest. As the user answered on 24 November:
     erasing an item takes others' comments on it and an event's chat with
-    it; the uploads of an item deleted for good expire at once (a trigger
+    it; the uploads of an item deleted for good expire at once, unless
+    something else shows them, as a profile's picture (a trigger
     on `media`, which covers a deleted group's content too) and
     `media.prune_uploads` deletes them with their files; a placeholder
     goes once its last reply does (deleted by its author, a moderator or

@@ -32,13 +32,13 @@ use crate::comments;
 use crate::interactions::lock_counters;
 
 /// Items deleted per statement.
-const ITEM_BATCH: i64 = 200;
+pub(crate) const ITEM_BATCH: i64 = 200;
 /// Comments on those items deleted per statement, before the items.
 const ITEM_COMMENT_BATCH: i64 = 1_000;
 /// Comments read per query, each then erased in its own transaction.
 const COMMENT_BATCH: i64 = 100;
 /// How long a run goes on before it queues the rest.
-const BUDGET: Duration = Duration::from_mins(1);
+pub(crate) const BUDGET: Duration = Duration::from_mins(1);
 
 /// Queues the erasure of what `profile` marked, and of what it wrote too
 /// with `content`, once however many times it's asked while one is queued
@@ -66,6 +66,19 @@ pub trait ErasureHold: Send + Sync + 'static {
     /// holds, having started to let go of them. They're deleted on a later
     /// run; the rest now.
     fn held<'a>(&'a self, state: &'a AppState, items: &'a [Id]) -> BoxFuture<'a, Result<Vec<Id>>>;
+
+    /// Those of `items`, their time as deleted items over
+    /// ([`crate::erase_deleted`]), that stay for something inside them that
+    /// would go along: an album for a photo that isn't deleted, or that is
+    /// among `reported`, the items with an open report.
+    fn stays_for_parts<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _items: &'a [Id],
+        _reported: &'a [Id],
+    ) -> BoxFuture<'a, Result<Vec<Id>>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 /// The holds modules install (in `Registrar::install`).
@@ -77,13 +90,29 @@ impl ErasureHolds {
         self.0.write().unwrap_or_else(|e| e.into_inner()).push(hold);
     }
 
-    async fn held(&self, state: &AppState, items: &[Id]) -> Result<HashSet<Id>> {
-        let all = self.0.read().unwrap_or_else(|e| e.into_inner()).clone();
+    fn all(&self) -> Vec<Arc<dyn ErasureHold>> {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub(crate) async fn held(&self, state: &AppState, items: &[Id]) -> Result<HashSet<Id>> {
         let mut held = HashSet::new();
-        for hold in all {
+        for hold in self.all() {
             held.extend(hold.held(state, items).await?);
         }
         Ok(held)
+    }
+
+    pub(crate) async fn stay_for_parts(
+        &self,
+        state: &AppState,
+        items: &[Id],
+        reported: &[Id],
+    ) -> Result<HashSet<Id>> {
+        let mut stay = HashSet::new();
+        for hold in self.all() {
+            stay.extend(hold.stays_for_parts(state, items, reported).await?);
+        }
+        Ok(stay)
     }
 }
 
@@ -203,20 +232,9 @@ async fn delete_items(
             .filter(|id| !kept.contains(id))
             .map(|id| id.get())
             .collect();
-        delete_comments_on(state, &doomed, BUDGET.saturating_sub(started.elapsed())).await?;
-        if started.elapsed() >= BUDGET {
+        if !delete_for_good(state, &doomed, started).await? {
             return Ok(None);
         }
-        // An album before the photos in it, as `hide_items`.
-        sqlx::query!(
-            "WITH held AS MATERIALIZED (
-                 SELECT id FROM content WHERE id = ANY($1) ORDER BY kind <> 'album', id FOR UPDATE
-             )
-             DELETE FROM content WHERE id IN (SELECT id FROM held)",
-            &doomed
-        )
-        .execute(state.db().rw())
-        .await?;
         match items.last() {
             Some(last) if items.len() as i64 == ITEM_BATCH => after_item = last.get(),
             _ => break,
@@ -226,6 +244,30 @@ async fn delete_items(
         }
     }
     Ok(Some(held))
+}
+
+/// Deletes `items` for good, the comments on them first. Answers whether it
+/// did, which it doesn't when the run's time ran out on the comments.
+pub(crate) async fn delete_for_good(
+    state: &AppState,
+    items: &[i64],
+    started: Instant,
+) -> anyhow::Result<bool> {
+    delete_comments_on(state, items, BUDGET.saturating_sub(started.elapsed())).await?;
+    if started.elapsed() >= BUDGET {
+        return Ok(false);
+    }
+    // An album before the photos in it, as `hide_items`.
+    sqlx::query!(
+        "WITH held AS MATERIALIZED (
+             SELECT id FROM content WHERE id = ANY($1) ORDER BY kind <> 'album', id FOR UPDATE
+         )
+         DELETE FROM content WHERE id IN (SELECT id FROM held)",
+        items
+    )
+    .execute(state.db().rw())
+    .await?;
+    Ok(true)
 }
 
 /// Deletes the comments on `items`, whoever wrote them: they go with the
@@ -282,7 +324,7 @@ async fn erase_comments(
         .fetch_all(state.db().rw())
         .await?;
         for id in &comments {
-            erase_comment(state, Id::from_raw(*id)).await?;
+            erase_comment(state, Id::from_raw(*id), &[]).await?;
             after = *id;
         }
         if (comments.len() as i64) < COMMENT_BATCH {
@@ -490,11 +532,15 @@ async fn again(state: &AppState, job: EraseProfile) -> Result<()> {
 /// Erases one comment: deleted when nothing answers it, a placeholder
 /// otherwise. Under the comment's lock, which a reply being written takes
 /// too, so a reply can't land under a comment being deleted, and those of the
-/// placeholders above it, in the order a delete by hand takes them.
-async fn erase_comment(state: &AppState, id: Id) -> Result<()> {
+/// placeholders above it, in the order a delete by hand takes them. One
+/// deleted before stays if it, or a deleted reply that would go along, is
+/// among `reported`.
+pub(crate) async fn erase_comment(state: &AppState, id: Id, reported: &[Id]) -> Result<()> {
     let mut tx = state.db().rw().begin().await?;
     match comments::lock_up(&mut tx, id).await? {
         comments::Held::Gone => {}
+        comments::Held::Deleted(going)
+            if going.iter().any(|id| reported.contains(&Id::from_raw(*id))) => {}
         // Out of the counts already, and what it answered doesn't stay for
         // it, so it goes alone, the deleted replies to it with it.
         comments::Held::Deleted(going) => {

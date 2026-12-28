@@ -1,15 +1,15 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE profiles SET status = 'suspended', updated_at = now()\n           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'\n           RETURNING id AS \"id: Id\"",
+  "query": "SELECT id FROM media WHERE id = $1 AND account_id = $2 FOR UPDATE",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id: Id",
+        "name": "id",
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "profiles",
+            "table": "media",
             "name": "id"
           }
         }
@@ -17,6 +17,7 @@
     ],
     "parameters": {
       "Left": [
+        "Int8",
         "Int8"
       ]
     },
@@ -24,5 +25,5 @@
       false
     ]
   },
-  "hash": "1b26b1e371c4f28087f2c27d125dfc533ccdf35da15aa9d61d6737ddb3e2ca37"
+  "hash": "8fe5e50a5a0699e1eb4c7782fad657128bfaa7d5c132b0bb9c1b0fe58d742159"
 }

@@ -1,7 +1,7 @@
 /**
  * The sidebar's Create menu: what a member can make, from the site's add
  * menu (`GET /layout/navigation`'s `add`, UNA's Plus menu), each item with
- * its icon, leading to its form. Loaded when its button is hovered,
+ * its icon, leading to its form, beside the sidebar. Loaded when its button is hovered,
  * focused or pressed (create.tsx, `OnIntent`), so the first view carries none
  * of it. A choice is a link: it goes to its form as any link does.
  */
@@ -23,13 +23,13 @@ export function CreateMenu(props: { trigger: JSX.Element; label: string; opened?
         <Menu
             trigger={props.trigger}
             label={props.label}
-            triggerClass="button primary rail-create"
+            triggerClass="u-tab nav-item rail-create"
             popupClass="ui-menu-create"
             native={false}
             entries={entries()}
             openOnMount={props.opened}
             pendingLabel={t('web.pending')}
-            side="top"
+            side="end"
             align="start"
         />
     );

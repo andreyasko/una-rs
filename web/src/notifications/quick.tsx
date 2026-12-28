@@ -21,7 +21,8 @@ import { failure, held, load, open, phase, readAll, showWaiting } from './store'
 /** Rows the quick view shows. */
 const LATEST = 6;
 
-export function Quick(props: { trigger: JSX.Element; label: string; triggerClass?: string; side?: 'bottom' | 'top'; align?: 'start' | 'end' }): JSX.Element {
+/** `rail`: its button is a row of the sidebar, which it opens beside; the top bar's opens it below. */
+export function Quick(props: { trigger: JSX.Element; label: string; rail: boolean }): JSX.Element {
     let close = () => {};
     const show = () => {
         open();
@@ -37,9 +38,9 @@ export function Quick(props: { trigger: JSX.Element; label: string; triggerClass
             trigger={props.trigger}
             label={props.label}
             title={t('page.notifications')}
-            triggerClass={props.triggerClass ?? 'button ghost icon bell-button'}
-            side={props.side}
-            align={props.align}
+            triggerClass={props.rail ? 'u-tab nav-item' : 'button ghost icon bell-button'}
+            side={props.rail ? 'end' : 'bottom'}
+            align={props.rail ? 'start' : 'end'}
             openOnMount
             onOpenChange={(opened) => opened && show()}
             api={(api) => (close = api.close)}

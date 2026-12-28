@@ -10,6 +10,10 @@ body { margin: 0; background: var(--bg); color: var(--text); font: var(--text-m)
 /* With viewport-fit=cover (index.html) the page reaches under a phone's notch in landscape; the insets keep it out.
    Physical sides, as the insets are. */
 body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+/* What scrolls inside the page has a thin bar in the tokens' greys; the page's own is the browser's. A rounded box (a popup, a dialog)
+   draws its own, round its corners (ui/scrollbar.tsx). */
+body { scrollbar-color: var(--scroll-thumb) transparent; }
+:where(body *) { scrollbar-width: thin; }
 a { color: var(--accent-strong); }
 /* A link in running text, hovered, one step darker; links with a class of their own (the brand, rows, buttons) keep theirs. */
 a:not([class]):hover { color: var(--link-hover); }

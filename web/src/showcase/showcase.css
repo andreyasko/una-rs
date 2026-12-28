@@ -341,6 +341,14 @@
 .ui-account-measure tr[data-ok='false'] td:last-child { color: var(--danger-text); font-weight: 600; }
 .ui-account-measure tr[data-ok='true'] td:last-child { color: var(--ok); }
 
+/* The Create row's (sections/side-menu.tsx): as wide as a narrow sidebar's rows. */
+.ui-side-row { inline-size: 184px; }
+
+/* The scrollbars' (sections/scroll.tsx): a rounded card and a square box, each shorter than what it holds. */
+.ui-scroll-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-4); }
+.ui-scroll-box { block-size: 220px; overflow-y: auto; overscroll-behavior: contain; }
+.ui-scroll-box.square { padding: var(--space-3); border: 1px solid var(--line); }
+
 /* The site footer's specimens (sections/frame.tsx): each in a framed box the size of a page's foot. */
 .ui-footer-specimens { max-inline-size: none; }
 .ui-footer-case { display: grid; gap: var(--space-2); }

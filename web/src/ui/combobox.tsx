@@ -33,6 +33,7 @@ import {
     ComboboxStatus,
     ComboboxTrigger,
 } from '@ui-sdk/solid/combobox';
+import { ScrollBar } from './scrollbar';
 import './ui.css';
 
 export type Option = { value: string; label: string; hint?: string };
@@ -138,6 +139,7 @@ export function AsyncCombobox(props: {
                         </For>
                     )}
                 </ComboboxList>
+                <ScrollBar />
             </ComboboxContent>
         </Combobox>
     );

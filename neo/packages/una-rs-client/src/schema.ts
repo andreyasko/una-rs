@@ -5395,8 +5395,8 @@ export interface paths {
         put?: never;
         /**
          * Approves or rejects an item of any kind waiting for a moderator, such as
-         *     one the spam check held. Its module learns of an approval through its
-         *     moderation hook. Moderators only.
+         *     one the spam check held. An album's photos and videos are decided with
+         *     it. Moderators only.
          */
         post: operations["decidePendingContent"];
         delete?: never;

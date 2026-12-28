@@ -30,8 +30,8 @@ use serde::{Deserialize, Serialize};
 use una_content::{Card, CardSource, Cards};
 use una_core::{FieldError, Id};
 use una_kernel::{
-    AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemListParams, ItemParams, Manifest,
-    Module, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
+    AppState, BlockSpec, Enqueue, Envelope, FieldHint, FormMethod, FormSpec, ItemListParams,
+    ItemParams, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -80,6 +80,22 @@ impl Module for EventsModule {
         r.requires::<una_identity::export::ExportSources>();
         r.requires::<una_social::ModerationRegistry>();
         r.settings::<EventsSettings>();
+        r.job::<attendance::ForgetAttendee>();
+        r.on(
+            "forget_attendee",
+            |state: AppState, e: Envelope<una_identity::events::ProfileDeleted>| async move {
+                let mut tx = state.db().rw().begin().await?;
+                let job = attendance::ForgetAttendee {
+                    profile_id: e.event.profile_id,
+                };
+                Enqueue::new(&job)?
+                    .unique_key(format!("events.forget_attendee:{}", job.profile_id))
+                    .send(&mut tx, state.ids())
+                    .await?;
+                tx.commit().await?;
+                Ok(())
+            },
+        );
         install_kind(r);
         rows::install(r);
         declare_permissions(r);

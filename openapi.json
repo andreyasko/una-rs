@@ -29231,7 +29231,7 @@
         "tags": [
           "moderation"
         ],
-        "summary": "Approves or rejects an item of any kind waiting for a moderator, such as\none the spam check held. Its module learns of an approval through its\nmoderation hook. Moderators only.",
+        "summary": "Approves or rejects an item of any kind waiting for a moderator, such as\none the spam check held. An album's photos and videos are decided with\nit. Moderators only.",
         "operationId": "decidePendingContent",
         "parameters": [
           {

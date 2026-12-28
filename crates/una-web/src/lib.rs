@@ -120,7 +120,8 @@ pub struct WebConfig {
 /// with payments': the roles on sale and an order, where the provider sends
 /// the buyer back (docs/payments.md, "The pages"), and inviting people,
 /// asking for an invitation, writing to the site and an email's unsubscribe link
-/// (docs/web-member-forms.md, "Forms with an outcome"). A
+/// (docs/web-member-forms.md, "Forms with an outcome"), and the pages every
+/// site has about itself: About, Terms and Privacy. A
 /// module's own type of profile adds its paths to `[web] member_routes`
 /// (docs/web-member-profiles.md, "Types of profile").
 pub const MEMBER_ROUTES: &[&str] = &[
@@ -210,6 +211,9 @@ pub const MEMBER_ROUTES: &[&str] = &[
     "/messages/{id}",
     "/messages/{id}/details",
     "/search",
+    "/about",
+    "/terms",
+    "/privacy",
 ];
 
 impl Default for WebConfig {

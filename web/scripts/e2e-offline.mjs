@@ -349,6 +349,7 @@ export async function offlineChecks(t) {
         await tab.js(`(window.__page = 'the same', true)`);
         try {
             // An open socket outlives DevTools' "no network": the server starting again ends it.
+            await tab.js(`(() => { const from = performance.now(); const seen = (window.__seen = []); let last; setInterval(() => { const now = ${ui('live')}?.textContent ?? null; if (now !== last) seen.push([Math.round(performance.now() - from), (last = now)]); }, 50); })()`);
             await setOffline(true);
             await restartServer(null);
             const lost = await tab.until(`${ui('live')}?.textContent !== ${JSON.stringify(t.words['web.live.live'])}`, 15_000);
@@ -357,7 +358,7 @@ export async function offlineChecks(t) {
             const held = await tab.js(react);
             await setOffline(false);
             const followed = await tab.until(`!(${react})`, 30_000);
-            check(s, 'reactions switched off while the network was gone: back online, the open page offers them no more, with no reload', offered && lost && held && followed && (await tab.js(`window.__page === 'the same'`)), { offered, lost, held, followed });
+            check(s, 'reactions switched off while the network was gone: back online, the open page offers them no more, with no reload', offered && lost && held && followed && (await tab.js(`window.__page === 'the same'`)), { offered, lost, held, followed, seen: await tab.js('window.__seen') });
         } finally {
             if (offline) await setOffline(false);
             await api('PUT', '/admin/settings/feature_switches', were, admin.token);

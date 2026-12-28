@@ -285,6 +285,12 @@ async fn a_deleted_profiles_ties_go_with_their_counts(pool: PgPool) {
     let group_id = group.parse::<i64>().unwrap();
     let members = "SELECT member_count::bigint FROM groups WHERE id = $1";
     assert_eq!(count(&pool, members, group_id).await, 2);
+    let event = app.event_by(&bob).set("capacity", 1).create().await.id;
+    let rsvp = format!("/api/v1/events/{event}/rsvp");
+    let going = json!({ "status": "going" });
+    app.put(&rsvp, &ana.auth, going.clone()).await.assert_ok();
+    let full = app.put(&rsvp, &dan.auth, going.clone()).await;
+    assert_eq!(full.code(), Some("event_full"), "{}", full.body);
     act_as(&app, &ana, ana.profile_id).await;
     app.confirm(&ana).await;
 
@@ -306,9 +312,13 @@ async fn a_deleted_profiles_ties_go_with_their_counts(pool: PgPool) {
         "SELECT count(*) FROM mutes WHERE muter_id = $1",
         "SELECT count(*) FROM blocks WHERE blocker_id = $1",
         "SELECT count(*) FROM group_members WHERE profile_id = $1",
+        "SELECT count(*) FROM event_attendees WHERE profile_id = $1",
     ] {
         assert_eq!(count(&pool, sql, o).await, 0, "{sql}");
     }
+    // Its place at an event is free for someone else.
+    let taken = app.put(&rsvp, &dan.auth, going).await;
+    assert_eq!(taken.assert_ok()["going_count"], 1, "{}", taken.body);
     assert_eq!(count(&pool, members, group_id).await, 1);
     // What it marked stays: it asked for nothing more.
     let reactions = "SELECT count(*) FROM reactions WHERE profile_id = $1";
@@ -590,4 +600,69 @@ async fn an_erased_events_talk_goes_first(pool: PgPool) {
         .await
         .unwrap();
     assert!(!left);
+}
+
+/// Places kept by profiles deleted before events gave them up go with the
+/// migration, the counts and their places in the events' talks with them;
+/// nobody else's does, and an organizer stays in theirs.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn places_deleted_profiles_kept_are_freed(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let (cyd, dan) = (app.member("cyd").await, app.member("dan").await);
+    let event = app.event_by(&ana).create().await.id;
+    let rsvp = format!("/api/v1/events/{event}/rsvp");
+    for who in [&bob, &cyd, &dan] {
+        let going = json!({ "status": "going" });
+        app.put(&rsvp, &who.auth, going).await.assert_ok();
+    }
+    let theirs = app.event_by(&bob).create().await.id;
+    for (event, who) in [(&event, &ana), (&theirs, &bob)] {
+        let talk = format!("/api/v1/events/{event}/conversation");
+        let opened = app.put(&talk, &who.auth, json!({})).await;
+        assert!(opened.status.is_success(), "{}", opened.body);
+    }
+    app.kernel.run_pending().await.unwrap();
+    let talking = async |event: &str| -> Vec<i64> {
+        sqlx::query_scalar(
+            "SELECT m.profile_id FROM conversation_members m
+             JOIN conversations c ON c.id = m.conversation_id
+             WHERE c.event_id = $1 AND m.left_at IS NULL ORDER BY m.profile_id",
+        )
+        .bind(event.parse::<i64>().unwrap())
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(talking(&event).await.len(), 4);
+    for (sql, who) in [
+        (
+            "UPDATE profiles SET status = 'deleted' WHERE id = $1",
+            bob.profile_id,
+        ),
+        (
+            "UPDATE accounts SET status = 'deleted' WHERE id = $1",
+            cyd.account_id,
+        ),
+    ] {
+        sqlx::query(sql)
+            .bind(who.get())
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let migration = include_str!("../../../migrations/20261227000153_events_deleted_seats.sql");
+    sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+
+    let left: Vec<i64> = sqlx::query_scalar("SELECT profile_id FROM event_attendees")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, [dan.profile_id.get()]);
+    let going = "SELECT going_count::bigint FROM events WHERE id = $1";
+    assert_eq!(count(&pool, going, event.parse().unwrap()).await, 1);
+    let mut staying = [ana.profile_id.get(), dan.profile_id.get()];
+    staying.sort_unstable();
+    assert_eq!(talking(&event).await, staying);
+    assert_eq!(talking(&theirs).await, [bob.profile_id.get()]);
 }

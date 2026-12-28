@@ -4792,6 +4792,7 @@ dependencies = [
 name = "una-events"
 version = "0.6.0"
 dependencies = [
+ "anyhow",
  "axum",
  "chrono",
  "futures",

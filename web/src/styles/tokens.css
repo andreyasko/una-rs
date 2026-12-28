@@ -276,6 +276,8 @@
     --rail-icons: 64px;
     --tabbar-height: 56px;
     --content-width: 768px;
+    /* A website's header, a wide page and the footer, one column with the same edges. */
+    --site-width: 1280px;
 
     /* UNA's and NEO's: colours 150 ms, controls 200, popups opening 250, on one curve. */
     --dur-fast: 150ms;

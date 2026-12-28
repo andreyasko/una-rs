@@ -8,6 +8,8 @@
 //! - Joining with an invitation isn't tied to the invited address; people
 //!   often sign up with another one.
 //! - Invitation codes for groups are the groups module's invite links.
+//! - Neither is kept for good: an invitation goes 90 days after its link ran
+//!   out, and a request 90 days after staff decided it.
 //! - The inviter and the new member become friends when the site keeps
 //!   UNA's "automatically befriend" option on (`befriend_inviter`), and the
 //!   inviter is notified either way.
@@ -15,6 +17,7 @@
 mod api;
 mod erase;
 pub mod events;
+mod prune;
 
 use std::sync::Arc;
 
@@ -33,6 +36,7 @@ use una_kernel::{
 };
 
 use crate::events::InviteAccepted;
+pub use crate::prune::PruneInvites;
 
 pub const KIND: &str = "invites";
 
@@ -91,6 +95,8 @@ impl Module for InvitesModule {
             sensitive: false,
         });
         subscribers(r);
+        r.job::<PruneInvites>();
+        r.cron("invites.prune", "0 35 4 * * *", PruneInvites);
         r.form(FormSpec::new::<api::NewInvite>(
             "invites.invite",
             "Invite someone by email, or make a link to share.",

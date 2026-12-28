@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+anyhow = { workspace = true }
 una-acl = { workspace = true }
 una-content = { workspace = true }
 una-core = { workspace = true }

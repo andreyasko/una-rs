@@ -6,13 +6,13 @@
 import { createUniqueId, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
-import { can } from '../app/session';
+import { can, mayShow } from '../app/session';
 import { refusalWords } from '../social/words';
 import type * as api from './api';
 import { changePicture, type Changed } from './change-picture';
 import './profiles.css';
 
-type Pictured = Pick<api.Profile, 'id' | 'avatar' | 'cover'>;
+type Pictured = Pick<api.Profile, 'id' | 'avatar' | 'cover'> & { status?: string };
 
 /** The picture and the cover: each replaced or taken off at once, as una-rs answers. */
 export function Pictures(props: { of: Pictured; onAnswer: (now: Changed) => void }): JSX.Element {
@@ -28,7 +28,7 @@ function Picture(props: { which: 'avatar' | 'cover'; of: Pictured; onAnswer: (no
     let input: HTMLInputElement | undefined;
     const id = createUniqueId();
     const path = () => props.of[props.which];
-    const noUpload = () => (can('media.upload') ? undefined : t('problem.permission_denied'));
+    const noUpload = () => (!mayShow(props.of) ? t('problem.account_suspended') : can('media.upload') ? undefined : t('problem.permission_denied'));
     const pick = () => document.getElementById(`${id}-pick`);
     const { busy, progress, error, take, remove, Dialog } = changePicture(props.which, { of: () => props.of.id, opener: pick, onAnswer: (now) => props.onAnswer(now) });
     onSettled(() => {

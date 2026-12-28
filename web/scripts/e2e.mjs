@@ -185,6 +185,17 @@ function verifyEmail(email) {
     execFileSync(UNA_BIN, ['admin', 'revoke-role', email, 'premium'], { stdio: 'ignore' });
 }
 
+/** Suspends an account of the run or lifts it, as a moderator's decision on a report does; its open pages are told. */
+function stand(account, status) {
+    const email = account.email.replaceAll("'", "''");
+    execFileSync('bash', ['-c', process.env.E2E_SQL], { input: `UPDATE accounts SET status = '${status}' WHERE email = '${email}';`, stdio: ['pipe', 'ignore', 'inherit'] });
+}
+
+/** The same for one profile of an account, by its id: its other profiles stand as they did. */
+function standProfile(id, status) {
+    execFileSync('bash', ['-c', process.env.E2E_SQL], { input: `UPDATE profiles SET status = '${status}' WHERE id = ${BigInt(id)};`, stdio: ['pipe', 'ignore', 'inherit'] });
+}
+
 console.log(`Setting up accounts on ${BASE}`);
 const member = await register('Mira Member', 'mira');
 // Signed up and confirmed: una-rs's members may make more profiles.
@@ -493,6 +504,8 @@ const pausedIn = new Map();
  * that asked and the run goes on (one call once hung a run for fourteen hours).
  */
 const CALL_TIMEOUT_MS = 60_000;
+/** When the page crashed or was loaded, for what is said of a call without an answer: either takes the answer with it. */
+const loads = [];
 /** A DevTools call: to the page, or to `sessionId`. The page's interception is its workers' too (above). */
 function send(method, params = {}, sessionId) {
     if (!sessionId && method.startsWith('Fetch.')) {
@@ -510,10 +523,12 @@ function send(method, params = {}, sessionId) {
 const call = (method, params = {}, sessionId) =>
     new Promise((r) => {
         const i = ++seq;
+        const asked = Date.now();
         const timer = setTimeout(() => {
             if (!waits.has(i)) return;
             waits.delete(i);
-            console.error(`DevTools call ${method} gave no answer in ${CALL_TIMEOUT_MS / 1000} s`);
+            const since = loads.filter((l) => l.at >= asked).map((l) => l.what);
+            console.error(`DevTools call ${method} gave no answer in ${CALL_TIMEOUT_MS / 1000} s: ${String(params.expression ?? '').slice(0, 200)}; since then ${since.join(', ') || 'the page neither crashed nor loaded again'}`);
             r({ id: i, error: { code: -1, message: `timeout: ${method}` } });
         }, CALL_TIMEOUT_MS);
         waits.set(i, (msg) => {
@@ -743,6 +758,8 @@ workerHandlers.set('Network.requestWillBeSent', [
     },
 ]);
 await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+on('Inspector.targetCrashed', () => loads.push({ at: Date.now(), what: 'the page crashed' }));
+on('Page.frameNavigated', (p) => p.frame.parentId || loads.push({ at: Date.now(), what: `${p.frame.url} was loaded` }));
 // A page leaving unsaved changes asks before it unloads (Studio's editors): accepted, and counted, so a navigation
 // the script makes never waits on a dialog nobody answers.
 const unloadDialogs = [];
@@ -823,6 +840,16 @@ await media();
  * for paused requests are set aside meanwhile (some are never removed, and one letting a request go on would let
  * through the request this holds). It ends signed out.
  */
+let unbuiltPages;
+/** Three addresses the site has a page at and the app doesn't answer (`[web] member_routes` lacks them), made once a run. */
+async function unbuilt() {
+    if (unbuiltPages) return unbuiltPages;
+    const tag = Date.now().toString(36);
+    const uris = ['one', 'two', 'three'].map((n) => `/unbuilt-${n}-${tag}`);
+    await confirmed(admin);
+    for (const uri of uris) await api('POST', '/admin/layout/pages', { uri, layout: 'single', title: 'Unbuilt', blocks: [{ cell: 'main', kind: 'layout.text', params: { body_html: '<p>Not in the app.</p>' } }] }, admin.token);
+    return (unbuiltPages = uris);
+}
 async function memberScenarios() {
     const others = handlers.get('Fetch.requestPaused') ?? [];
     handlers.set('Fetch.requestPaused', []);
@@ -830,11 +857,11 @@ async function memberScenarios() {
     handlers.set('Fetch.requestPaused', [...others, ...(handlers.get('Fetch.requestPaused') ?? [])]);
     await clearSession();
 }
-const memberCtx = { API, api, reader: other, author: member, js, until, go, key, clickOn, check, signInAs, clearSession, viewport, hold, shot, sent, sleep, ui, words };
+const memberCtx = { API, api, reader: other, author: member, js, until, go, key, clickOn, check, signInAs, clearSession, viewport, hold, shot, sent, sleep, ui, words, unbuilt };
 /** Stage 4c's scenarios (scripts/e2e-compose.mjs). They start from no session and end with none. */
 const composeScenarios = () => composeChecks({ api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other, writer, admin, confirmed });
 /** Stage 4e's scenarios (scripts/e2e-groups.mjs). They end in the session they started in. */
-const groupScenarios = () => groupChecks({ API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew, other, writer, member });
+const groupScenarios = () => groupChecks({ API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew, other, writer, member, stand, standProfile });
 
 // The app's own words are compiled into the server (crates/una-web/i18n). Every check compares what a page says
 // with the catalog the server serves, so a binary built before the tree's keys would fail them one by one, or
@@ -848,13 +875,13 @@ if (group('catalog')) {
 /** The member pages' forms (scripts/e2e-forms.mjs). They end in the session they started in. */
 const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, sleep, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer, words });
 /** Stage 4h's scenarios (scripts/e2e-messages.mjs), as whoever the browser's session is (`me`); they stay in it. */
-const messageScenarios = (me) => messagesChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed });
+const messageScenarios = (me) => messagesChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed, stand });
 /** Stage 4j's scenarios (scripts/e2e-search.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const searchScenarios = (me) => searchChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, tag, alone, BASE, me, other, writer });
 /** Layout shift on a member's pages (scripts/e2e-layout.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const layoutScenarios = (me) => layoutChecks({ api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, sent, me, other: me === other ? member : other });
 /** View transitions on a member's pages (scripts/e2e-transitions.mjs), as whoever the browser's session is (`me`); they stay in it. */
-const transitionScenarios = (me) => transitionChecks({ API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, hold, key, typeText, nextCode, media, errors, logs, alone, me, other: me === other ? member : other, transitionChunk: chunkOf('src/app/transition.ts') });
+const transitionScenarios = (me) => transitionChecks({ API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, hold, key, typeText, nextCode, media, errors, logs, alone, me, other: me === other ? member : other, transitionChunk: chunkOf('src/app/transition.ts'), unbuilt });
 /** The hover highlight (scripts/e2e-hover.mjs), in the owner's session, whose tabs have menus of their own; they stay in it. */
 const hoverScenarios = () => hoverChecks({ js, until, go, check, send, sleep, key, clickOn, staff: true });
 /** A list's rows in every frame its block may have (scripts/e2e-frames.mjs), in the owner's session; they stay in it. */
@@ -955,6 +982,18 @@ async function guestScenarios() {
             served.includes('data-ui="footer-access"'),
         drawn,
     );
+
+    // The header, a wide page and the footer are one column (`--site-width`), wider than it and narrower.
+    const edges = [];
+    for (const width of [1600, 1100]) {
+        await viewport(width, 800);
+        await go('/posts');
+        await until(`document.querySelector('.layout-page[data-width="wide"]') && document.querySelector('.site-footer-inner')?.offsetWidth`, 10000);
+        edges.push(await js(`['header.bar', '.layout-page', '.site-footer-inner'].map((q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(), c = getComputedStyle(e); return [Math.round(r.left + parseFloat(c.paddingLeft)), Math.round(r.right - parseFloat(c.paddingRight))]; })`));
+    }
+    check(s, "a visitor's header, page and footer have the same edges", edges.every(([bar, ...rest]) => rest.every((e) => e.join() === bar.join())), edges);
+    await viewport(1280, 800);
+    await go('/about');
 
     // The footer's display tools (frame/display-tools.tsx), by keyboard: Enter opens the theme's menu above its button
     // with focus inside, choosing Dark sets it and closes the menu, and focus goes back to the button.
@@ -1643,7 +1682,13 @@ if (group('studio-areas')) {
     await go('/studio/permissions');
     await until(`${ui('permission-grid')} && document.querySelector('[data-ui="permission-cell"]')`, 8000);
     const grid = await js(`(() => { const g = ${ui('permission-grid')}; return { role: g.getAttribute('role'), label: g.getAttribute('aria-label'), roles: [...g.querySelectorAll('thead th[data-role]')].map((t) => t.dataset.role), modules: g.querySelectorAll('tbody[data-module]').length, tabbable: g.querySelectorAll('[data-r][tabindex="0"]').length }; })()`);
-    check(s, 'permissions: a named grid, roles as columns (none for suspended), permissions grouped by module, one cell in the Tab order', grid.role === 'grid' && grid.roles.includes('member') && !grid.roles.includes('suspended') && grid.modules > 3 && grid.tabbable === 1, grid);
+    check(s, 'permissions: a named grid, roles as columns, permissions grouped by module, one cell in the Tab order', grid.role === 'grid' && grid.roles.includes('member') && grid.roles.includes('suspended') && grid.modules > 3 && grid.tabbable === 1, grid);
+    // Of what a suspended account may do, only what a module declares for it is the site's to change.
+    const cells = await js(`[...document.querySelectorAll('[data-ui="permission-cell"][data-role="suspended"]')].map((c) => [c.closest('tr').dataset.permission, c.dataset.state, c.getAttribute('aria-disabled')])`);
+    const open = cells.filter(([, state]) => state !== 'fixed');
+    await clickOn('tr[data-permission="posts.create"] [data-role="suspended"]');
+    const unmoved = await js(`document.querySelector('tr[data-permission="posts.create"] [data-role="suspended"]').dataset.state`);
+    check(s, 'permissions: a suspended account holds the contact form alone, and no other cell of it can be pressed', open.length === 1 && open[0][0] === 'contact.send' && open[0][1] === 'allowed' && cells.every(([, state, off]) => (state === 'fixed') === (off === 'true')) && unmoved === 'fixed', { open, unmoved });
     await js(`document.querySelector('[data-ui="permission-grid"] [data-r="0"][data-c="0"]').focus()`);
     await key('ArrowRight');
     const right = await js(`[document.activeElement?.dataset.r, document.activeElement?.dataset.c]`);
@@ -3939,6 +3984,8 @@ if (providers && offeredHere) {
     const expired = await settled('failed');
     await send('Fetch.disable');
     off('Fetch.requestPaused', spent);
+    // Its button's name comes with what the site offers, an answer of its own.
+    await until(`document.querySelector('${button}')`, 8000);
     const stale = await js(`[document.querySelector('[data-ui="external"] [role=alert]')?.textContent.trim(), document.querySelector('${button}')?.textContent.trim(), location.search, sessionStorage.getItem('una.external')]`);
     check(s, "an expired or spent sign-in (external_state_invalid) is said in the catalog's words, with the provider's button to start again", expired && stale[0] === words['problem.external_state_invalid'] && stale[1] === fill('web.external.again', { name: offeredHere.name }) && stale[2] === '' && stale[3] === null, stale);
 

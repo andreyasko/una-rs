@@ -403,7 +403,9 @@ components:
         it carries something: a change, a list entry or gap, a badge that
         differs from the last one sent, `reset` or `more`. The exception is
         the frame that answers `hello`: it is always sent, and it alone
-        carries `protocol`. Keep `cursor` for the next `hello`.
+        carries `protocol`. It also carries `rights`, what the account may
+        do by now, and a later frame does once that is another: where
+        `getMe` answered another, ask it again. Keep `cursor` for the next `hello`.
 
         A round started by a held item changing carries `changes` only: its
         `lists` is empty, `more` and `reset` are false, and `cursor` and
@@ -697,6 +699,9 @@ components:
           description: 'On the first `sync` frame after each `hello` only: the version the connection uses, the lower of the client''s and the server''s.'
           type: integer
           minimum: 1
+        rights:
+          description: 'What the account may do, as `Me.rights` names it: on the first `sync` frame after each `hello`, and on a later one once it is another. Where `getMe` answered another, ask it again.'
+          type: string
     ErrorFrame:
       type: object
       required: [type, data]

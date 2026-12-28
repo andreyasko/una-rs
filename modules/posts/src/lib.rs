@@ -50,6 +50,7 @@ pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
     kind: KIND,
     noun: "post",
     plural: "posts",
+    create: permissions::CREATE,
     edit_any: permissions::EDIT_ANY,
     delete_any: permissions::DELETE_ANY,
     spam_kind: "blog-post",

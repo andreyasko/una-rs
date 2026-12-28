@@ -614,6 +614,10 @@ async fn hydrate_items(
         .0
         .as_ref()
         .is_some_and(|v| acl.allows(&v.roles, permissions::EDIT_ANY));
+    let may_change_own = viewer
+        .0
+        .as_ref()
+        .is_some_and(|v| acl.may_change_own(&v.roles, permissions::CREATE));
     let can_delete_any = viewer
         .0
         .as_ref()
@@ -638,7 +642,15 @@ async fn hydrate_items(
             moderation: meta.moderation,
             comments_enabled: meta.comments_enabled,
             comment_count: raw.comment_count,
-            can_edit: is_author || can_edit_any,
+            can_edit: is_author
+                && may_change_own
+                && una_social::kind::author_stands(
+                    &acl,
+                    ctx,
+                    authors.get(&meta.author_id),
+                    permissions::CREATE,
+                )
+                || can_edit_any,
             can_delete: is_author || can_delete_any,
             created_at: raw.created_at,
             updated_at: raw.updated_at,

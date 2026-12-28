@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM invite_requests WHERE id IN (\n                     SELECT id FROM invite_requests\n                     WHERE status <> 'pending'\n                       AND COALESCE(handled_at, created_at) < now() - interval '90 days' LIMIT $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0e130c1453349c67bf552723c4fcdc83e7d696583be39e8cf19fda1db4d4134d"
+}

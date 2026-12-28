@@ -108,6 +108,8 @@ export async function forgetSelectedChecks(t) {
         const one = [];
         for (const n of [1, 2, 3]) one.push(await question(() => clickOn(`${row(n)} [data-ui="job-forget"]`)));
         const says = (text) => /\bworkflows? .*cancelled too/i.test(text);
+        const lost = (text) => /failed workflow can.t be retried/i.test(text);
+        check(s, "Forgetting a dead workflow job says its workflow can't be retried, and a queued one's or another kind's doesn't", !lost(one[0]) && !lost(one[1]) && lost(one[2]), one);
         check(s, "Forgetting a queued workflow job says its workflow is cancelled, and a dead one's or another kind's doesn't", !says(one[0]) && says(one[1]) && !says(one[2]), one);
         const picked = [];
         for (const pick of [[1, 3], [1, 2, 3]]) {
@@ -115,7 +117,7 @@ export async function forgetSelectedChecks(t) {
             picked.push(await question(() => clickOn('[data-ui="jobs-bulk-forget"]')));
             for (const n of pick) await clickOn(`${row(n)} .manage-check`);
         }
-        check(s, 'and so does forgetting a selection that has one', !says(picked[0]) && says(picked[1]), picked);
+        check(s, 'and so does forgetting a selection that has one', !says(picked[0]) && says(picked[1]) && picked.every(lost), picked);
     } finally {
         await stop();
     }

@@ -115,7 +115,7 @@ const median = (xs) => {
 };
 
 export async function transitionChecks(ctx) {
-    const { API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, hold, key, typeText, nextCode, media, errors, logs, me, other, transitionChunk, alone } = ctx;
+    const { API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, hold, key, typeText, nextCode, media, errors, logs, me, other, transitionChunk, alone, unbuilt } = ctx;
     const S = 'transitions';
     const profile = (await api('GET', '/me', undefined, me.token)).active_profile_id;
     const form = new FormData();
@@ -257,7 +257,8 @@ export async function transitionChecks(ctx) {
 
         // ---------- Between pages this app doesn't answer yet ----------
         // The layout says what is at each, so the one being left stays until it has.
-        await ready('/about', `[data-ui="not-here-yet"]`);
+        const [here, there] = await unbuilt();
+        await ready(here, `[data-ui="not-here-yet"]`);
         const elsewhere = async (go) => {
             await js(`window.__vts.length = 0; window.__left = document.querySelector('[data-ui="not-here-yet"]'); window.__blank = 0; window.__see = new MutationObserver(() => { if (document.querySelector('main > [aria-busy]:empty, main .page[aria-busy]:empty')) window.__blank++; }); window.__see.observe(document.querySelector('main'), { childList: true, subtree: true })`);
             await go();
@@ -265,10 +266,10 @@ export async function transitionChecks(ctx) {
             await sleep(450);
             return { vts: await records(), blank: await js(`window.__see.disconnect(), window.__blank`), path: await js(`location.pathname`), focus: await js(`document.activeElement === document.querySelector('main h1')`) };
         };
-        const toTerms = () => js(`(() => { const a = document.createElement('a'); a.href = '/terms'; document.querySelector('main').append(a); a.click(); a.remove(); })()`);
-        const onward = await elsewhere(toTerms);
+        const toThere = () => js(`(() => { const a = document.createElement('a'); a.href = '${there}'; document.querySelector('main').append(a); a.click(); a.remove(); })()`);
+        const onward = await elsewhere(toThere);
         const homeward = await elsewhere(() => js(`history.back()`));
-        check(S, 'About → Terms, pages this app doesn’t answer, crossfades once, the page left shown until the next is known, and back', [[onward, 'forward', '/terms'], [homeward, 'back', '/about']].every(([r, way, path]) => r.path === path && r.blank === 0 && r.focus && ranOne(r.vts)?.vt === way && unique(ranOne(r.vts).old) && unique(ranOne(r.vts).new)), [onward, homeward].map((r) => ({ ...r, vts: r.vts.map((v) => ({ vt: v.vt, ready: v.ready })) })));
+        check(S, 'a move between two pages this app doesn’t answer crossfades once, the page left shown until the next is known, and back', [[onward, 'forward', there], [homeward, 'back', here]].every(([r, way, path]) => r.path === path && r.blank === 0 && r.focus && ranOne(r.vts)?.vt === way && unique(ranOne(r.vts).old) && unique(ranOne(r.vts).new)), [onward, homeward].map((r) => ({ ...r, vts: r.vts.map((v) => ({ vt: v.vt, ready: v.ready })) })));
         // The layout's answer held back once: the page left stays, and nothing starts before it has come.
         const wait = 150;
         await js(`window.__fetch = window.fetch; window.__asked = window.__came = null; window.fetch = async (what, how) => {
@@ -280,27 +281,35 @@ export async function transitionChecks(ctx) {
             window.fetch = window.__fetch;
             return answer;
         }`);
-        const later = await elsewhere(toTerms);
+        const later = await elsewhere(toThere);
         const heldBack = await js(`({ waited: Math.round(window.__came - window.__asked), came: window.__came })`);
         const started = later.vts.map((v) => ({ vt: v.vt, ready: v.ready, after: v.at - heldBack.came }));
-        check(S, 'About → Terms with the answer held back: no transition before it, one with it, the page left shown until then', later.path === '/terms' && later.blank === 0 && heldBack.waited >= wait - 1 && ranOne(later.vts)?.vt === 'forward' && started[0].after >= 0, { ...heldBack, started, blank: later.blank });
+        check(S, 'the same with the answer held back: no transition before it, one with it, the page left shown until then', later.path === there && later.blank === 0 && heldBack.waited >= wait - 1 && ranOne(later.vts)?.vt === 'forward' && started[0].after >= 0, { ...heldBack, started, blank: later.blank });
         await elsewhere(() => js(`history.back()`));
 
         // The answer came in time, and the browser is slow to take the pictures: the time limit passes under them.
         await js(`document.startViewTransition = function (arg) { const update = typeof arg === 'function' ? arg : arg.update; const slow = async () => { await new Promise((r) => setTimeout(r, ${READY_MS + 100})); await update(); }; delete document.startViewTransition; return document.startViewTransition(typeof arg === 'function' ? slow : { ...arg, update: slow }); }`);
-        const slowly = await elsewhere(toTerms);
-        check(S, 'and an answer that has come isn’t preceded by a blank page, however long its transition takes to start', slowly.path === '/terms' && slowly.blank === 0 && ranOne(slowly.vts)?.vt === 'forward', { blank: slowly.blank, vts: slowly.vts.map((v) => ({ vt: v.vt, ready: v.ready, took: v.readyAt - v.at })) });
+        const slowly = await elsewhere(toThere);
+        check(S, 'and an answer that has come isn’t preceded by a blank page, however long its transition takes to start', slowly.path === there && slowly.blank === 0 && ranOne(slowly.vts)?.vt === 'forward', { blank: slowly.blank, vts: slowly.vts.map((v) => ({ vt: v.vt, ready: v.ready, took: v.readyAt - v.at })) });
         await elsewhere(() => js(`history.back()`));
+
+        // Two it answers: what the site says about itself.
+        await ready('/about', '[data-ui="member-page"] .block-text');
+        await js(`(() => { const a = document.createElement('a'); a.href = '/terms'; document.querySelector('main').append(a); a.click(); a.remove(); })()`);
+        await until(`location.pathname === '/terms' && document.querySelector('[data-ui="member-page"] .block-text')`, 5000);
+        await sleep(450);
+        const terms = await records();
+        check(S, 'About → Terms crossfades once, unique names', ranOne(terms)?.vt === 'forward' && unique(ranOne(terms).old) && unique(ranOne(terms).new), terms.map((v) => ({ vt: v.vt, ready: v.ready })));
 
         // From a page this app does answer, and back to it.
         await ready('/people', `[data-ui="people-list"] a`);
-        const from = await elsewhere(() => js(`(() => { const a = document.createElement('a'); a.href = '/about'; document.querySelector('main').append(a); a.click(); a.remove(); })()`));
-        check(S, 'People → About, a page this app doesn’t answer, crossfades once, People shown until the answer', from.path === '/about' && from.blank === 0 && from.focus && ranOne(from.vts)?.vt === 'forward' && unique(ranOne(from.vts).old) && unique(ranOne(from.vts).new), { ...from, vts: from.vts.map((v) => ({ vt: v.vt, ready: v.ready })) });
+        const from = await elsewhere(() => js(`(() => { const a = document.createElement('a'); a.href = '${here}'; document.querySelector('main').append(a); a.click(); a.remove(); })()`));
+        check(S, 'a move from People to a page this app doesn’t answer crossfades once, People shown until the answer', from.path === here && from.blank === 0 && from.focus && ranOne(from.vts)?.vt === 'forward' && unique(ranOne(from.vts).old) && unique(ranOne(from.vts).new), { ...from, vts: from.vts.map((v) => ({ vt: v.vt, ready: v.ready })) });
 
-        await ready('/about', `[data-ui="not-here-yet"]`);
+        await ready(here, `[data-ui="not-here-yet"]`);
         await media({ reduce: true });
-        const plainly = await elsewhere(toTerms);
-        check(S, 'and with reduced motion without one', plainly.path === '/terms' && plainly.vts.length === 0, plainly);
+        const plainly = await elsewhere(toThere);
+        check(S, 'and with reduced motion without one', plainly.path === there && plainly.vts.length === 0, plainly);
         await media();
 
         // ---------- The picture into the viewer, and back ----------

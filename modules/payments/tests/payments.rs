@@ -697,6 +697,20 @@ async fn held(app: &TestApp, profile: Id, role: &str) -> Option<Option<DateTime<
     .unwrap()
 }
 
+/// Whether the profile holds `role` now, by the database's clock, which set
+/// when it ends: this machine's may be behind it.
+async fn holds(app: &TestApp, profile: Id, role: &str) -> bool {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM profile_roles WHERE profile_id = $1 AND role = $2
+                          AND (expires_at IS NULL OR expires_at > now()))",
+    )
+    .bind(profile.get())
+    .bind(role)
+    .fetch_one(app.state().db().rw())
+    .await
+    .unwrap()
+}
+
 async fn terms(app: &TestApp, profile: Id) -> i64 {
     sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!" FROM role_terms WHERE profile_id = $1"#,
@@ -1801,10 +1815,6 @@ async fn term_of(app: &TestApp, order: Id) -> (bool, Option<String>) {
     (row.queued, row.ended_why)
 }
 
-fn held_now(hold: Option<Option<DateTime<Utc>>>) -> bool {
-    matches!(hold, Some(None)) || matches!(hold, Some(Some(end)) if end > Utc::now())
-}
-
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_second_paid_role_waits_for_the_first(pool: PgPool) {
     let (fake, base) = stripe().await;
@@ -1857,8 +1867,8 @@ async fn a_second_paid_role_waits_for_the_first(pool: PgPool) {
         .unwrap();
     run_lapse(&app).await;
     app.sync().await;
-    assert!(held_now(held(&app, ana.profile_id, "gold").await));
-    assert!(!held_now(held(&app, ana.profile_id, "premium").await));
+    assert!(holds(&app, ana.profile_id, "gold").await);
+    assert!(!holds(&app, ana.profile_id, "premium").await);
     assert_eq!(term_of(&app, second).await, (false, None));
     let started = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!" FROM admin_audit WHERE action = 'payments.role_started'"#
@@ -1893,9 +1903,9 @@ async fn an_immediate_price_replaces_the_paid_role_now(pool: PgPool) {
     let first = buy(&app, &fake, &ana, premium, "evt_1").await;
     buy(&app, &fake, &ana, gold, "evt_2").await;
     app.sync().await;
-    assert!(held_now(held(&app, ana.profile_id, "gold").await));
+    assert!(holds(&app, ana.profile_id, "gold").await);
     assert!(
-        !held_now(held(&app, ana.profile_id, "premium").await),
+        !holds(&app, ana.profile_id, "premium").await,
         "replaced now"
     );
     assert_eq!(term_of(&app, first).await, (false, Some("replaced".into())));
@@ -1968,7 +1978,7 @@ async fn a_subscription_bought_while_paid_time_runs_starts_when_it_ends(pool: Pg
     invoice_paid(&app, &fake, "evt_3", &invoice).await;
     app.kernel.run_pending().await.unwrap();
     app.sync().await;
-    assert!(held_now(held(&app, ana.profile_id, "gold").await));
+    assert!(holds(&app, ana.profile_id, "gold").await);
 
     // Cancelled before it started, it would have ended now and taken nothing.
     let id = listed["items"][0]["id"].as_str().unwrap().to_owned();
@@ -1981,7 +1991,7 @@ async fn a_subscription_bought_while_paid_time_runs_starts_when_it_ends(pool: Pg
         .await;
     assert_eq!(cancelled.status, StatusCode::OK, "{}", cancelled.body);
     assert!(
-        held_now(held(&app, ana.profile_id, "premium").await),
+        holds(&app, ana.profile_id, "premium").await,
         "premium stays"
     );
 }
@@ -2181,7 +2191,7 @@ async fn a_partial_refund_is_money_only(pool: PgPool) {
     assert_eq!(fake.lock().unwrap().refunds["re_test_2"]["amount"], 499);
     app.sync().await;
     assert!(
-        !held_now(held(&app, ana.profile_id, "premium").await),
+        !holds(&app, ana.profile_id, "premium").await,
         "then it goes"
     );
 }
@@ -2416,7 +2426,7 @@ async fn studio_refunds_a_subscriptions_charge_through_its_invoice(pool: PgPool)
     assert_eq!(sent["payment_intent"], json!(format!("pi_{first_invoice}")));
     app.sync().await;
     assert!(
-        !held_now(held(&app, ana.profile_id, "premium").await),
+        !holds(&app, ana.profile_id, "premium").await,
         "nothing paid is left"
     );
 }
@@ -2752,7 +2762,7 @@ async fn a_refund_told_before_its_checkout_settles_leaves_nothing_given(pool: Pg
     let order = order(&app, &ana, id).await;
     assert_eq!(order["status"], "paid", "{order}");
     assert_eq!(order["refunded_amount"], 999, "{order}");
-    assert!(!held_now(held(&app, ana.profile_id, "premium").await));
+    assert!(!holds(&app, ana.profile_id, "premium").await);
 
     // The same for a subscription, whose payment leads to its invoice.
     let monthly = price_of(&app, &boss, monthly()).await;
@@ -2770,7 +2780,7 @@ async fn a_refund_told_before_its_checkout_settles_leaves_nothing_given(pool: Pg
     app.sync().await;
     let order = self::order(&app, &ben, id).await;
     assert_eq!(order["refunded_amount"], 999, "{order}");
-    assert!(!held_now(held(&app, ben.profile_id, "premium").await));
+    assert!(!holds(&app, ben.profile_id, "premium").await);
     assert_eq!(
         fake.lock().unwrap().subscriptions[&sub]["status"],
         "canceled"
@@ -2836,7 +2846,7 @@ async fn refunding_one_of_two_purchases_for_good_leaves_the_other(pool: PgPool) 
     }
     refund(&app, &boss, orders[1].0, json!({})).await;
     app.sync().await;
-    assert!(!held_now(held(&app, ana.profile_id, "premium").await));
+    assert!(!holds(&app, ana.profile_id, "premium").await);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -3029,7 +3039,7 @@ async fn a_role_doesnt_wait_for_a_grant_a_payment_added_nothing_to(pool: PgPool)
     let bought = buy(&app, &fake, &ana, gold, "evt_2").await;
     app.sync().await;
     assert_eq!(term_of(&app, bought).await, (false, None));
-    assert!(held_now(held(&app, ana.profile_id, "gold").await));
+    assert!(holds(&app, ana.profile_id, "gold").await);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -3072,7 +3082,7 @@ async fn cancelling_a_trial_waits_for_what_else_changes_the_profiles_terms(pool:
     let cancelled = cancel.await;
     assert_eq!(cancelled.status, StatusCode::OK, "{}", cancelled.body);
     app.sync().await;
-    assert!(!held_now(held(&app, ana.profile_id, "premium").await));
+    assert!(!holds(&app, ana.profile_id, "premium").await);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -3108,7 +3118,7 @@ async fn a_month_recorded_as_for_good_before_refunds_takes_no_grant(pool: PgPool
     // A purchase for good stays one, and is taken back.
     refund(&app, &boss, kept, json!({})).await;
     app.sync().await;
-    assert!(!held_now(held(&app, ben.profile_id, "premium").await));
+    assert!(!holds(&app, ben.profile_id, "premium").await);
 }
 
 /// The mails about payments sent to `name` so far, oldest first.

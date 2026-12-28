@@ -137,7 +137,10 @@ max_connections_per_profile = 8
 
 [mail]
 transport = "log"              # log (writes emails to the log) | smtp | capture (tests)
-# smtp://user:pass@host:587 (STARTTLS), smtps://... (TLS) or a local catcher.
+# smtps://user:pass@host:465 (TLS from the start) or
+# smtp://user:pass@host:587?tls=required (STARTTLS). Without tls=required an
+# smtp:// address isn't encrypted: it is for a local catcher, and the server
+# refuses to start on one with a user name or password for another machine.
 # This one is the compose Mailpit; its UI is at http://localhost:58025.
 # smtp_url = "smtp://localhost:51025"
 from = "UNA <no-reply@localhost>"

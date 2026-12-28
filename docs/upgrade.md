@@ -651,3 +651,12 @@ This is for sites with modules of their own; nothing changes in the database or 
 ## From 0.6: About, Terms and Privacy for members
 
 - **A site that sets `[web] member_routes`** in its `una.toml` adds `/about`, `/terms` and `/privacy` (`una.example.toml` has the list). Left as it was, a member opening one is sent to `neo_url`, or told the page isn't here yet; guests have them either way. A site that doesn't set the list has nothing to do: signed-in members now read the three pages in the web app, also where `neo_url` is set.
+
+## From 0.6: mail passwords are not sent unencrypted
+
+`una.example.toml` said that `smtp://user:pass@host:587` uses STARTTLS. It didn't: such an address is never encrypted, so the mail server's password and every email crossed the network readable. A server or worker with `mail.transport = "smtp"` now refuses to start on an `smtp://` address that has a user name or password and no `tls=required`, unless its host is `localhost` or a loopback address. `tls=opportunistic` is refused the same way, since it goes on without encryption when it is offered none.
+
+- **Before upgrading, look at `mail.smtp_url`** (or `UNA_MAIL__SMTP_URL`). Write `smtps://user:pass@host:465`, or `smtp://user:pass@host:587?tls=required` for STARTTLS, whichever the mail server takes. Both work with 0.6 too, so the change can be made first.
+- **A site that used the old form changes its mail password**: the one it had was sent in the clear.
+- **A mail server inside a private network that has a password but no TLS** needs one of the two: TLS on it, or an address without credentials, for a relay that lets una-rs in by its network address.
+- An address without credentials, such as a local catcher's (`smtp://localhost:51025`, `smtp://mailpit:1025`), works as before.

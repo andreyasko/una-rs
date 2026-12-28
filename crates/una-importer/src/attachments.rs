@@ -1348,34 +1348,32 @@ impl Slot {
     }
 
     /// Lets go of pictures slots no longer show (`(owner, media)` pairs),
-    /// as the API does, in one statement: a profile's expires unless it is
-    /// still a picture somewhere, a post's is detached from the post.
-    /// Either is then removed with its copies by the uploads' cleanup.
-    /// Returns how many were let go.
-    async fn release(self, conn: &mut PgConnection, pairs: &[(i64, i64)]) -> anyhow::Result<u64> {
+    /// as the API does: a profile's expires unless something still shows
+    /// it, a post's is detached from the post. Either is then removed with
+    /// its copies by the uploads' cleanup.
+    async fn release(self, conn: &mut PgConnection, pairs: &[(i64, i64)]) -> anyhow::Result<()> {
         if pairs.is_empty() {
-            return Ok(0);
+            return Ok(());
         }
         let (owners, media): (Vec<i64>, Vec<i64>) = pairs.iter().copied().unzip();
-        let released = match self {
-            Self::Avatar | Self::ProfileCover => sqlx::query!(
-                "UPDATE media m SET expires_at = now() + interval '1 hour'
-                 WHERE m.id = ANY($1) AND m.content_id IS NULL
-                   AND NOT EXISTS (SELECT 1 FROM profiles WHERE avatar_media_id = m.id)
-                   AND NOT EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = m.id)",
-                &media,
-            ),
-            Self::PostCover | Self::EventCover => sqlx::query!(
-                "UPDATE media m SET content_id = NULL, expires_at = now() + interval '1 hour'
-                 FROM UNNEST($1::bigint[], $2::bigint[]) AS u (owner, media)
-                 WHERE m.id = u.media AND m.content_id = u.owner",
-                &owners,
-                &media,
-            ),
+        match self {
+            Self::Avatar | Self::ProfileCover => {
+                let media: Vec<Id> = media.into_iter().map(Id::from_raw).collect();
+                una_media::release_pictures(conn, &media).await?;
+            }
+            Self::PostCover | Self::EventCover => {
+                sqlx::query!(
+                    "UPDATE media m SET content_id = NULL, expires_at = now() + interval '1 hour'
+                     FROM UNNEST($1::bigint[], $2::bigint[]) AS u (owner, media)
+                     WHERE m.id = u.media AND m.content_id = u.owner",
+                    &owners,
+                    &media,
+                )
+                .execute(conn)
+                .await?;
+            }
         }
-        .execute(conn)
-        .await?;
-        Ok(released.rows_affected())
+        Ok(())
     }
 }
 
@@ -1652,6 +1650,43 @@ const PICTURE_SLOTS: [(Slot, &str, i64); 2] = [
     (Slot::ProfileCover, "cover", 1),
 ];
 
+/// A profile's pictures as they are in una-rs.
+struct HeldPictures {
+    account: Id,
+    avatar: Option<Id>,
+    cover: Option<Id>,
+    /// Deleted in una-rs, alone or with its account. A group outlives the
+    /// account that made it.
+    deleted: bool,
+}
+
+async fn held_pictures(
+    pool: &sqlx::PgPool,
+    profiles: &[i64],
+) -> anyhow::Result<HashMap<Id, HeldPictures>> {
+    Ok(sqlx::query!(
+        r#"SELECT p.id AS "id: Id", p.account_id AS "account: Id",
+                  p.avatar_media_id AS "avatar: Id", p.cover_media_id AS "cover: Id",
+                  (p.status = 'deleted' OR (p.kind <> 'group' AND a.status = 'deleted')) AS "deleted!"
+           FROM profiles p JOIN accounts a ON a.id = p.account_id
+           WHERE p.id = ANY($1)"#,
+        profiles,
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .map(|r| {
+        let pictures = HeldPictures {
+            account: r.account,
+            avatar: r.avatar,
+            cover: r.cover,
+            deleted: r.deleted,
+        };
+        (r.id, pictures)
+    })
+    .collect())
+}
+
 /// A batch of profiles' pictures: read and stored, then each written in a
 /// transaction of its own.
 async fn profile_batch(
@@ -1693,17 +1728,7 @@ async fn profile_batch(
         .filter_map(|r| import.id(Entity::Profile, int(r, "profile")))
         .map(Id::get)
         .collect();
-    let held: HashMap<Id, (Id, Option<Id>, Option<Id>)> = sqlx::query!(
-        r#"SELECT id AS "id: Id", account_id AS "account_id: Id",
-                          avatar_media_id AS "avatar: Id", cover_media_id AS "cover: Id"
-                   FROM profiles WHERE id = ANY($1)"#,
-        &profiles,
-    )
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .map(|r| (r.id, (r.account_id, r.avatar, r.cover)))
-    .collect();
+    let held = held_pictures(pool, &profiles).await?;
     let mut existing = Held::default();
     candidates.extend(
         refs.covers
@@ -1720,19 +1745,24 @@ async fn profile_batch(
             let Some(wanted) = refs.covers.get(&(legacy * 2 + bit)) else {
                 continue;
             };
-            let Some((id, (account, avatar, cover))) = profile else {
+            let Some((id, pictures)) = profile else {
                 skip(import, wanted.kind.name(), "no_profile");
                 continue;
             };
+            // Its deletion let its pictures go; one set now would stay.
+            if pictures.deleted {
+                skip(import, wanted.kind.name(), "deleted_in_una_rs");
+                continue;
+            }
             let owner = Owner {
                 legacy,
                 id,
-                account: *account,
+                account: pictures.account,
                 profile: id,
                 current: if slot == Slot::Avatar {
-                    *avatar
+                    pictures.avatar
                 } else {
-                    *cover
+                    pictures.cover
                 },
             };
             let stored = refs.stored.get(&(wanted.storage, wanted.file));
@@ -2196,6 +2226,23 @@ pub(crate) async fn remove_dropped(import: &mut Import<'_>) -> anyhow::Result<()
             forget(import, &keys).await?;
         }
     }
+    dropped_accounts_pictures(import).await
+}
+
+/// An account a full run deletes, as UNA no longer has it, takes the
+/// pictures its member set in una-rs too: what UNA had is cleared by then,
+/// and no event is published for the rest to follow.
+async fn dropped_accounts_pictures(import: &Import<'_>) -> anyhow::Result<()> {
+    let mut tx = import.state.db().rw().begin().await?;
+    let gone = sqlx::query_scalar!(
+        r#"SELECT p.id AS "id: Id" FROM profiles p JOIN accounts a ON a.id = p.account_id
+           WHERE a.status = 'deleted' AND p.kind <> 'group'
+             AND (p.avatar_media_id IS NOT NULL OR p.cover_media_id IS NOT NULL)"#,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    una_media::forget_pictures(&mut tx, &gone).await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -2609,7 +2656,7 @@ pub(crate) async fn release_message_files(
         return Ok(());
     }
     let media: Vec<Id> = gone.iter().map(|g| g.1).collect();
-    una_media::release(&mut *conn, &media).await?;
+    una_media::release_pictures(&mut *conn, &media).await?;
     let keys: Vec<i64> = gone.iter().map(|g| g.0).collect();
     for key in &keys {
         import.uploads.remove(key);

@@ -304,7 +304,7 @@ was brought and why the rest wasn't:
 | `not_an_image` | a picture or cover that isn't an image |
 | `over_limit` | the item already holds as many files as una-rs lets one hold (posts: the `max_attachments` setting; discussions 20; timeline posts 10). The first ones in UNA's order are brought; a run with `--full` brings more once there is room |
 | `no_profile`, `no_item` | the profile or item wasn't imported |
-| `deleted_in_una_rs` | the item was deleted in una-rs. It stays deleted, with the files it had |
+| `deleted_in_una_rs` | the item was deleted in una-rs. It stays deleted, with the files it had. Of a picture or cover: the profile or its account was, which let its pictures go; none is brought for it again |
 | `in_another_item` | the file is already another item's: a file belongs to one. Said on every run that reads the second item. When the first item no longer names it in UNA, a full run takes it off that item and the next run gives it to the one that still does |
 | `changed_here` | someone changed the picture, the cover or the item's files in una-rs; they stay as they are |
 | `other_member` (`embedded_picture`) | a picture of UNA's editor that the item's author didn't upload |

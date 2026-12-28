@@ -16,6 +16,7 @@ una-db = { workspace = true }
 una-graph = { workspace = true }
 una-identity = { workspace = true }
 una-kernel = { workspace = true }
+una-media = { workspace = true }
 una-realtime = { workspace = true }
 una-social = { workspace = true }
 
@@ -44,7 +45,6 @@ una-events = { workspace = true }
 una-fields = { workspace = true }
 una-graph = { workspace = true }
 una-groups = { workspace = true }
-una-media = { workspace = true }
 una-messages = { workspace = true }
 una-notify = { workspace = true }
 una-posts = { workspace = true }
@@ -53,6 +53,8 @@ una-search = { workspace = true }
 una-social = { workspace = true }
 una-testkit = { workspace = true }
 una-timeline = { workspace = true }
+
+image = { workspace = true }
 serde_json = { workspace = true }
 
 [lints]

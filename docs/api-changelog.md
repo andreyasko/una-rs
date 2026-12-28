@@ -206,6 +206,10 @@ before, and by reading the commits between them.
   the account uploaded, the new group's from the start. `422 invalid_input`
   names the field, with `unknown_media` or `not_an_image`; no group is made
   then.
+- Changed: a deleted profile's `avatar` and `cover` become `null`, where it
+  is still named (as the author of what it wrote), and `setProfileAvatar`,
+  `clearProfileAvatar`, `setProfileCover` and `clearProfileCover` answer
+  `404` for one, or for one whose account is deleted, to staff too.
 - New: `/events/{id}/attendees` and `/events/{id}/comments` resolve to the
   event's page with `ResolvedPage.section` naming the part, as a profile's
   sections do.
@@ -303,6 +307,12 @@ before, and by reading the commits between them.
   result is recorded; deciding again meanwhile is `409 approval_not_pending`.
 - New: `AgentApprovalInfo.run_error`, why the run an approval belongs to
   failed or was stopped, `null` when it didn't.
+- Fixed: a profile's `avatar` or `cover` became `null` when a message or an
+  item that had the same upload attached was deleted, or was edited to no
+  longer have it. It stays until the profile lets it go.
+- Fixed: `deleteMedia` deleted an upload that was in use as an avatar, a
+  cover, one of the site's images or a message's file. It is `404` until
+  nothing uses it, as one attached to an item already was.
 - Fixed: `listDiscussions` left out discussions pinned past the site's
   `max_pinned`. They keep their own place in the list now, and only those put
   first are left out further down.

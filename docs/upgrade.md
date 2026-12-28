@@ -647,3 +647,17 @@ This is for sites with modules of their own; nothing changes in the database or 
 ## From 0.6: About, Terms and Privacy for members
 
 - **A site that sets `[web] member_routes`** in its `una.toml` adds `/about`, `/terms` and `/privacy` (`una.example.toml` has the list). Left as it was, a member opening one is sent to `neo_url`, or told the page isn't here yet; guests have them either way. A site that doesn't set the list has nothing to do: signed-in members now read the three pages in the web app, also where `neo_url` is set.
+
+## From 0.6: pictures of deleted profiles
+
+Deleting a profile or an account left its avatar and cover in storage. From this release they expire with it (`media.forget_profile`, docs/access-model.md, "Pictures of who is gone"). `20261228000157_media_deleted_profiles_pictures.sql` does the same for the people and organizations deleted before: it takes the pictures off their rows and gives the uploads nothing else shows an expiry an hour away. The migration deletes no file; `media.prune_uploads` does, on its next runs, so the media store gets as many deletions as there are such pictures. Profiles that are only suspended, and groups, keep theirs.
+
+**In a rolling upgrade** a worker of the last release that is still running hands `identity.profile_deleted` only to the subscribers it knows, so the pictures of a profile deleted between the migration and that worker's stop stay. If someone deleted a profile in that time, run the migration's two statements again once no old worker is left: they find what is left by what the rows say, and change nothing when run once more.
+
+## From 0.6: uploads used in two places
+
+An upload that was both a message's file and a profile's picture, or a picture and a post's attachment, was deleted when the message or the post went, and the profile lost its picture. From `20261228000158_media_held_uploads_stay.sql` on, it stays while anything still shows it (docs/access-model.md, "One upload, several uses"). The migration replaces two trigger functions and the trigger `media_orphaned`, which locks `media` for a moment, and keeps uploads let go this way that `media.prune_uploads` hasn't deleted yet. Pictures lost before can't be brought back.
+
+**In a rolling upgrade** a server or worker of the last release that is still running can still expire a picture when a message with the same upload is deleted. If that may have happened, run the migration's last statement (the `UPDATE`) again once no old one is left, within an hour: it keeps what something still shows, and changes nothing else.
+
+**A module outside this repository** that let go of uploads with `una_media::release` calls `una_media::release_pictures`, after the change that stops naming them. `media_held` doesn't know such a module's own tables: an upload it keeps by id can still go when something else that shows it lets it go.

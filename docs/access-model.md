@@ -647,6 +647,42 @@ How A5 built it (22 November):
   the subject item too: `profile.picture` (which one, and whether it was
   removed), `profile.tab_add`, `profile.tab_edit`, `profile.tab_remove` and
   `profile.tab_order`. The page's own people record nothing.
+- **Pictures of who is gone (24 December).** Deleting a profile, alone or
+  with its account, deletes its avatar and cover: `media.forget_profile`
+  hears `identity.profile_deleted`, takes both off the profile's row and
+  lets the uploads go (`una_media::release_pictures`), in one transaction.
+  They expire in an hour and `media.prune_uploads` deletes them with their
+  stored files within the quarter after. The address `/images/{id}` is `404`
+  as soon as the profile is gone; a browser that fetched the picture may
+  keep its copy for the day the answer allows. An upload something else
+  still shows stays until that lets it go: another of the account's
+  profiles, a group (a group outlives the account that made it), the site's
+  branding, a page's or section's cover, a message. Nothing else is told:
+  the change to the row drops the profile from memory on every node and
+  queues its pages' purge at the CDN (triggers on `profiles`), and an
+  item's stored document (`content_docs`) names its author by id, so what
+  the profile wrote shows no picture from the next read. A deleted profile
+  takes no new picture either: staff get `404`, and the importer skips one
+  that is deleted, or whose account is (`deleted_in_una_rs`). An account a
+  full import deletes, as UNA no longer has it, publishes no event; the
+  same run takes its profiles' pictures off. Profiles deleted before this
+  had theirs let go by a migration (docs/upgrade.md, "pictures of deleted
+  profiles").
+- **One upload, several uses (24 December).** An upload may be a message's
+  file and then its author's avatar, or an avatar and then a post's
+  attachment. It goes when the last thing showing it lets it go, whichever
+  that is: a message deleted or erased, an attachment taken off an item, an
+  item deleted for good, a picture replaced. The database's `media_held`
+  lists what else may show an upload, and is asked everywhere one is let go
+  (`una_media::release_pictures`, and the triggers `message_media_released`
+  and `media_orphaned`), with the upload's row locked. `deleteMedia` asks it
+  too, and refuses its uploader (`404`) while anything uses the upload or a
+  module has claimed it. A new column that
+  names an upload not attached to an item is added there. Sharing isn't
+  refused instead: that would not keep the uploads sites already share, and
+  each place that takes an upload would have to know all the others. Two
+  orders are refused, as before: a message doesn't take an upload something
+  keeps already, and a profile doesn't take one attached to an item.
 - **Sensitive grants are owners'.** `setGrant` of a sensitive permission
   and `createRole` copying one are owners' alone (`403 owners_only`), and
   never to `guest`, `account`, `unconfirmed`, `pending`, `suspended` or

@@ -13135,3 +13135,135 @@ async fn a_deleted_members_choices_are_not_brought(pool: PgPool) {
         );
     }
 }
+
+/// A picture the importer replaces, or removes once UNA has none, stays
+/// while anything else of the site shows it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_replaced_picture_something_else_shows_stays(pool: PgPool) {
+    let Some((fixture, files)) = fixture_files() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "held", None).await;
+    let app = app(&pool).await;
+    import_from(&app, &source.url(), false, Some(&files)).await;
+    sqlx::query(
+        "INSERT INTO site_images (slot, media_id)
+         SELECT 'cover', avatar_media_id FROM profiles WHERE id = $1
+         UNION ALL SELECT 'logo', cover_media_id FROM profiles WHERE id = $1",
+    )
+    .bind(member(BROOK))
+    .execute(&pool)
+    .await
+    .unwrap();
+    for change in [
+        "INSERT INTO bx_persons_pictures (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+           (11, 2, 'personpic0011', 'a/b/ada-cover.png', 'brook-new.jpg', 'image/jpeg', 'jpg', 96, '48x16', 1751000020, 1751000020, 0)",
+        "UPDATE bx_persons_data SET picture = 11, cover = 0 WHERE id = 2",
+    ] {
+        source.run(change).await;
+    }
+    import_from(&app, &source.url(), true, Some(&files)).await;
+    assert_eq!(
+        picture_of(&pool, member(BROOK), "avatar_media_id")
+            .await
+            .as_deref(),
+        Some("brook-new.jpg")
+    );
+    assert_eq!(
+        picture_of(&pool, member(BROOK), "cover_media_id").await,
+        None
+    );
+    let expiring: Vec<bool> = sqlx::query_scalar(
+        "SELECT m.expires_at IS NOT NULL FROM site_images s JOIN media m ON m.id = s.media_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(expiring, [false, false]);
+}
+
+/// A member who deleted their account gets no picture from UNA: not one
+/// back that the deletion let go, nor one the import hadn't brought yet.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_members_pictures_are_not_brought(pool: PgPool) {
+    let Some((source, files)) = fixture_files() else {
+        return;
+    };
+    let app = app(&pool).await;
+    // The files come with a later run than the members.
+    import_from(&app, &source, false, None).await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let gone = app
+        .post(
+            "/api/v1/me/delete",
+            &brook,
+            serde_json::json!({ "current_password": "battery staple" }),
+        )
+        .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    app.kernel.run_pending().await.unwrap();
+    for full in [false, true] {
+        let report = import_from(&app, &source, full, Some(&files)).await;
+        for column in ["avatar_media_id", "cover_media_id"] {
+            assert_eq!(picture_of(&pool, member(BROOK), column).await, None);
+        }
+        assert!(
+            counts(&report, "profile_picture").skipped["deleted_in_una_rs"] >= 1,
+            "{report}"
+        );
+    }
+    assert!(
+        picture_of(&pool, member(ADA), "avatar_media_id")
+            .await
+            .is_some()
+    );
+}
+
+/// An account UNA no longer has is deleted by a full run, and the pictures
+/// its member set in una-rs, which the importer never brought, go with it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_account_una_dropped_takes_its_own_pictures(pool: PgPool) {
+    let Some((fixture, files)) = fixture_files() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "dropped_pictures", None).await;
+    let app = app(&pool).await;
+    import_from(&app, &source.url(), false, Some(&files)).await;
+    app.kernel.run_pending().await.unwrap();
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let png = std::fs::read(files.join("bx_photos_photos/a/b/lighthouse.png")).unwrap();
+    let mine = app.upload(&brook, "mine.png", &png).await;
+    let set = app
+        .put(
+            &format!("/api/v1/profiles/{}/avatar", member(BROOK)),
+            &brook,
+            serde_json::json!({ "media_id": mine.body["id"] }),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+    let expiring = async || -> bool {
+        sqlx::query_scalar(
+            "SELECT expires_at IS NOT NULL FROM media WHERE original_name = 'mine.png'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    assert!(!expiring().await);
+
+    source.run("DELETE FROM sys_accounts WHERE id = 2").await;
+    source
+        .run("DELETE FROM sys_profiles WHERE account_id = 2 AND type <> 'bx_groups'")
+        .await;
+    import_from(&app, &source.url(), true, Some(&files)).await;
+    for column in ["avatar_media_id", "cover_media_id"] {
+        assert_eq!(picture_of(&pool, member(BROOK), column).await, None);
+    }
+    assert!(expiring().await);
+    // Ada is still there, with hers.
+    assert!(
+        picture_of(&pool, member(ADA), "avatar_media_id")
+            .await
+            .is_some()
+    );
+}

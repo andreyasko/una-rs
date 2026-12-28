@@ -5285,3 +5285,81 @@ async fn the_categories_frame_leaves_what_admins_chose(pool: PgPool) {
         ]
     );
 }
+
+/// A page's or a section's cover is let go when another takes its place or
+/// it is taken off, unless something else still shows it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_replaced_cover_goes_unless_something_shows_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let mut cover = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(48, 16, image::Rgb([30, 60, 90]))
+        .write_to(&mut cover, image::ImageFormat::Png)
+        .unwrap();
+    let cover = cover.into_inner();
+    let upload = async || {
+        let reply = app.upload(&boss.auth, "cover.png", &cover).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+        reply.body["id"].as_str().unwrap().to_owned()
+    };
+    let expires = async |media: &str| -> bool {
+        sqlx::query_scalar("SELECT expires_at IS NOT NULL FROM media WHERE id = $1")
+            .bind(media.parse::<i64>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let section = async |cover: Option<&str>| {
+        let saved = app
+            .put(
+                "/api/v1/admin/layout/sections/harbour",
+                &boss.auth,
+                json!({ "title": "Harbour", "cover_media_id": cover }),
+            )
+            .await;
+        assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    };
+    let page = |cover: Option<&str>| {
+        json!({
+            "uri": "/harbour", "layout": "single", "title": "Harbour",
+            "cover_media_id": cover, "blocks": [],
+        })
+    };
+    let (first, second, face) = (upload().await, upload().await, upload().await);
+    let made = app
+        .post("/api/v1/admin/layout/pages", &boss.auth, page(Some(&first)))
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let uri = format!(
+        "/api/v1/admin/layout/pages/{}",
+        made.body["id"].as_str().unwrap()
+    );
+    let save = async |cover: Option<&str>| {
+        let saved = app.put(&uri, &boss.auth, page(cover)).await;
+        assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    };
+    section(Some(&first)).await;
+    assert!(!expires(&first).await, "a cover is kept");
+
+    save(Some(&second)).await;
+    assert!(!expires(&first).await, "the section shows it");
+    section(Some(&second)).await;
+    assert!(expires(&first).await, "nothing shows it");
+    save(None).await;
+    assert!(!expires(&second).await, "the section shows it");
+    section(None).await;
+    assert!(expires(&second).await, "nothing shows it");
+
+    // A profile's picture stays the profile's.
+    let set = app
+        .put(
+            &format!("/api/v1/profiles/{}/avatar", boss.profile_id),
+            &boss.auth,
+            json!({ "media_id": face }),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+    save(Some(&face)).await;
+    save(None).await;
+    assert!(!expires(&face).await, "a profile shows it");
+}

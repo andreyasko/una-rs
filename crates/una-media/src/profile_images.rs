@@ -174,11 +174,14 @@ async fn set(
     } else {
         profile.account_id
     };
-    let previous = match image {
-        ProfileImage::Avatar => profile.avatar,
-        ProfileImage::Cover => profile.cover,
+    let shown = lock_pictures(&mut tx, id).await?;
+    if gone(&mut tx, id).await? {
+        return Err(Error::not_found("profile").into());
     }
-    .map(|p| p.0);
+    let previous = match image {
+        ProfileImage::Avatar => shown.avatar,
+        ProfileImage::Cover => shown.cover,
+    };
     if let Some(media_id) = media_id {
         claim_picture(&mut tx, uploader, media_id, "media_id").await?;
     }
@@ -205,6 +208,82 @@ async fn set(
         .await?
         .ok_or(Error::not_found("profile"))?;
     Ok(Json(updated))
+}
+
+/// The uploads a profile shows.
+#[derive(Debug, Default)]
+struct Pictures {
+    avatar: Option<Id>,
+    cover: Option<Id>,
+}
+
+/// A profile's pictures, its row locked until the transaction ends, so a
+/// change of them and the profile's deletion happen one after the other.
+async fn lock_pictures(conn: &mut PgConnection, profile: Id) -> Result<Pictures> {
+    Ok(sqlx::query_as!(
+        Pictures,
+        r#"SELECT avatar_media_id AS "avatar: Id", cover_media_id AS "cover: Id"
+           FROM profiles WHERE id = $1 FOR NO KEY UPDATE"#,
+        profile.get(),
+    )
+    .fetch_optional(conn)
+    .await?
+    .unwrap_or_default())
+}
+
+/// Whether a profile was deleted, alone or with its account: a picture set
+/// now, by staff or by a request that overlapped the deletion, would outlive
+/// [`forget`]. Read after [`lock_pictures`], so a deletion that held the row
+/// is seen. A group outlives the account that made it.
+async fn gone(conn: &mut PgConnection, profile: Id) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM profiles p JOIN accounts a ON a.id = p.account_id
+               WHERE p.id = $1 AND (p.status = 'deleted'
+                                    OR (p.kind <> 'group' AND a.status = 'deleted'))) AS "gone!""#,
+        profile.get(),
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
+/// A deleted profile's avatar and cover go with it. Again, it finds none.
+pub(crate) async fn forget(state: &AppState, profile: Id) -> Result<()> {
+    let mut tx = state.db().rw().begin().await?;
+    forget_pictures(&mut tx, &[profile]).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Takes the avatar and cover off profiles that are gone: their rows name
+/// them no more, and each upload expires unless something else shows it.
+pub async fn forget_pictures(conn: &mut PgConnection, profiles: &[Id]) -> Result<()> {
+    let ids: Vec<i64> = profiles.iter().map(|id| id.get()).collect();
+    let shown = sqlx::query_as!(
+        Pictures,
+        r#"SELECT avatar_media_id AS "avatar: Id", cover_media_id AS "cover: Id"
+           FROM profiles
+           WHERE id = ANY($1) AND (avatar_media_id IS NOT NULL OR cover_media_id IS NOT NULL)
+           ORDER BY id FOR NO KEY UPDATE"#,
+        &ids,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let pictures: Vec<Id> = shown
+        .into_iter()
+        .flat_map(|p| [p.avatar, p.cover])
+        .flatten()
+        .collect();
+    if pictures.is_empty() {
+        return Ok(());
+    }
+    sqlx::query!(
+        "UPDATE profiles SET avatar_media_id = NULL, cover_media_id = NULL WHERE id = ANY($1)",
+        &ids,
+    )
+    .execute(&mut *conn)
+    .await?;
+    crate::release_pictures(conn, &pictures).await
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]

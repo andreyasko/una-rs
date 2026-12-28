@@ -493,6 +493,8 @@ const pausedIn = new Map();
  * that asked and the run goes on (one call once hung a run for fourteen hours).
  */
 const CALL_TIMEOUT_MS = 60_000;
+/** When the page crashed or was loaded, for what is said of a call without an answer: either takes the answer with it. */
+const loads = [];
 /** A DevTools call: to the page, or to `sessionId`. The page's interception is its workers' too (above). */
 function send(method, params = {}, sessionId) {
     if (!sessionId && method.startsWith('Fetch.')) {
@@ -510,10 +512,12 @@ function send(method, params = {}, sessionId) {
 const call = (method, params = {}, sessionId) =>
     new Promise((r) => {
         const i = ++seq;
+        const asked = Date.now();
         const timer = setTimeout(() => {
             if (!waits.has(i)) return;
             waits.delete(i);
-            console.error(`DevTools call ${method} gave no answer in ${CALL_TIMEOUT_MS / 1000} s`);
+            const since = loads.filter((l) => l.at >= asked).map((l) => l.what);
+            console.error(`DevTools call ${method} gave no answer in ${CALL_TIMEOUT_MS / 1000} s: ${String(params.expression ?? '').slice(0, 200)}; since then ${since.join(', ') || 'the page neither crashed nor loaded again'}`);
             r({ id: i, error: { code: -1, message: `timeout: ${method}` } });
         }, CALL_TIMEOUT_MS);
         waits.set(i, (msg) => {
@@ -743,6 +747,8 @@ workerHandlers.set('Network.requestWillBeSent', [
     },
 ]);
 await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+on('Inspector.targetCrashed', () => loads.push({ at: Date.now(), what: 'the page crashed' }));
+on('Page.frameNavigated', (p) => p.frame.parentId || loads.push({ at: Date.now(), what: `${p.frame.url} was loaded` }));
 // A page leaving unsaved changes asks before it unloads (Studio's editors): accepted, and counted, so a navigation
 // the script makes never waits on a dialog nobody answers.
 const unloadDialogs = [];

@@ -1,5 +1,5 @@
 // The app in a real browser against a real una serve: headless Chrome over
-// the DevTools protocol (as spike/solid/a11y.mjs drives it), with trusted
+// the DevTools protocol (no driver library), with trusted
 // key and mouse events, so Tab moves focus as it does for a person. It
 // prints each check as PASS or FAIL with what it saw, and exits 1 if any
 // failed.

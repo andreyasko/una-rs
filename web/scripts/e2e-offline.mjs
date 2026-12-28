@@ -67,6 +67,8 @@ export async function offlineChecks(t) {
     const troubles = [];
     const logs = [];
     let offline = false;
+    /** Realtime streams the server answered, in every tab and worker. */
+    let streams = 0;
     /** The sessions whose network follows `offline`: the tabs, their workers, the service workers. */
     const sessions = new Set();
     const attached = new Set();
@@ -89,6 +91,7 @@ export async function offlineChecks(t) {
             void b.send('Target.attachToTarget', { targetId: msg.params.targetInfo.targetId, flatten: true });
         }
         if (msg.method === 'Target.detachedFromTarget') sessions.delete(msg.params.sessionId);
+        if (msg.method === 'Network.webSocketHandshakeResponseReceived') streams++;
         if (msg.method === 'Runtime.exceptionThrown') {
             const what = msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text;
             // Chrome's own word on a navigation preload the offline emulation failed, which the worker answers from
@@ -348,17 +351,18 @@ export async function offlineChecks(t) {
         const offered = await tab.until(react, 10_000);
         await tab.js(`(window.__page = 'the same', true)`);
         try {
-            // An open socket outlives DevTools' "no network": the server starting again ends it.
-            await tab.js(`(() => { const from = performance.now(); const seen = (window.__seen = []); let last; setInterval(() => { const now = ${ui('live')}?.textContent ?? null; if (now !== last) seen.push([Math.round(performance.now() - from), (last = now)]); }, 50); })()`);
+            // An open socket outlives DevTools' "no network": the server starting again ends it. Whether the page hears
+            // of that while it is offline is Chrome's: with a frame on its way as the network goes, it holds the end
+            // back until the network is there again. So what counts is that a stream opened after the restart.
             await setOffline(true);
-            await restartServer(null);
-            const lost = await tab.until(`${ui('live')}?.textContent !== ${JSON.stringify(t.words['web.live.live'])}`, 15_000);
+            const restarted = await restartServer(null);
+            const before = streams;
             await api('PUT', '/admin/settings/feature_switches', { ...were, reactions_enabled: false }, admin.token);
             await sleep(500);
             const held = await tab.js(react);
             await setOffline(false);
             const followed = await tab.until(`!(${react})`, 30_000);
-            check(s, 'reactions switched off while the network was gone: back online, the open page offers them no more, with no reload', offered && lost && held && followed && (await tab.js(`window.__page === 'the same'`)), { offered, lost, held, followed, seen: await tab.js('window.__seen') });
+            check(s, 'reactions switched off while the network was gone: back online, the open page offers them no more, with no reload', offered && restarted && held && followed && streams > before && (await tab.js(`window.__page === 'the same'`)), { offered, restarted, held, followed, reopened: streams - before });
         } finally {
             if (offline) await setOffline(false);
             await api('PUT', '/admin/settings/feature_switches', were, admin.token);

@@ -11,15 +11,18 @@ same spike:
 - a Studio settings form built from the settings JSON Schema
 - a reaction that works offline and is replayed with `Idempotency-Key`
 
+Their code was removed from the repository on 28 December 2026; the links below
+go to the last commit that had it.
+
 All three are served on una-rs's origin and run against the same seeded
 `una serve`.
 
 | Candidate | Code |
 |---|---|
-| Solid 2 + TanStack Router 2.0.0-rc.11 | [`spike/solid/web`](../../spike/solid/web) |
-| Solid 2 + Solid Router 2.0.0 | [`spike/solid/web-router`](../../spike/solid/web-router) |
-| Leptos 0.8.23, server-rendered in axum and hydrated | [`spike/leptos`](../../spike/leptos) |
-| Dioxus 0.7.10: web (wasm, rendered in the client, public post from una-rs's HTML) and desktop | [`spike/dioxus`](../../spike/dioxus) |
+| Solid 2 + TanStack Router 2.0.0-rc.11 | [`spike/solid/web`](https://github.com/andreyasko/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/spike/solid/web) |
+| Solid 2 + Solid Router 2.0.0 | [`spike/solid/web-router`](https://github.com/andreyasko/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/spike/solid/web-router) |
+| Leptos 0.8.23, server-rendered in axum and hydrated | [`spike/leptos`](https://github.com/andreyasko/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/spike/leptos) |
+| Dioxus 0.7.10: web (wasm, rendered in the client, public post from una-rs's HTML) and desktop | [`spike/dioxus`](https://github.com/andreyasko/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/spike/dioxus) |
 
 ## Recommendation
 

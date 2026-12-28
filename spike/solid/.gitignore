@@ -1,6 +1,0 @@
-node_modules/
-dist/
-server/Cargo.lock
-server/target/
-web-router/node_modules/
-web-router/dist/

@@ -2936,16 +2936,20 @@ if (group('studio-tools')) {
     await until(`${ui('settings-form')}`, 8000);
     menus.settings = await highlit('.settings-groups a');
     check(s, "Studio's app switcher and settings menu light the row under the pointer with their one highlight", Object.values(menus).flat().every((m) => m && m.lit === '1' && m.off <= 1 && m.own === 'rgba(0, 0, 0, 0)'), menus);
-    // The panel left goes at once, whatever still moves in it (a row's hover fading out): over the new one it would
-    // push it down, and then away from under a press.
-    await js(`(() => { ${ui('settings')}.animate({ opacity: [0.99, 1] }, 1500); window.__panels = 0;
-        const count = () => { window.__panels = Math.max(window.__panels, [...document.querySelectorAll('[data-ui="tab-panel"]')].filter((p) => p.offsetHeight).length); if (window.__panels < 2) window.__counting = requestAnimationFrame(count); }; count(); })()`);
-    await clickOn('[role="tab"][data-value="revisions"]');
+    // A panel is out of the page's flow the moment another tab is chosen, whatever in it still moves (a row's hover fading):
+    // left there, it held the new one below it until that was over, and what was about to be pressed jumped away.
+    const panels = await js(`(async () => {
+        const shown = () => [...document.querySelectorAll('[data-ui="tab-panel"]')].filter((p) => p.getClientRects().length).length;
+        const frame = () => new Promise((r) => requestAnimationFrame(r));
+        document.querySelector('[data-ui="tab-panel"] [data-ui="settings-group"]').animate({ opacity: [0.5, 1] }, 1000);
+        const seen = [shown()];
+        document.querySelector('[role="tab"][data-value="revisions"]').click();
+        for (let i = 0; i < 6; i++) { await frame(); seen.push(shown()); }
+        return seen;
+    })()`);
+    check(s, 'choosing another tab takes the last one off the page at once, though something in it still moves', panels.every((n) => n === 1), panels);
     const revReady = await until(`${ui('revisions-overview')} && ${ui('revisions-list')}`, 8000);
     check(s, 'Studio Settings Revisions tab loads overview and timeline', revReady, revReady);
-    await sleep(100);
-    const panels = await js(`cancelAnimationFrame(window.__counting), window.__panels`);
-    check(s, 'one panel is drawn at a time as the tab changes, with something still moving in the one left', panels === 1, panels);
     await clickOn('[data-ui="revision-new"]');
     await until(`${ui('revision-create-dialog')} && !document.querySelector('[data-ui="revision-create-dialog"]')?.closest('[inert]')`, 5000);
     await js(`document.querySelector('[data-ui="revision-create-dialog"] input[name="title"]').focus()`);

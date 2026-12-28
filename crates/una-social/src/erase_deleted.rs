@@ -100,9 +100,9 @@ async fn date_earlier(state: &AppState) -> anyhow::Result<()> {
 /// What an open report keeps: the item or comment it is about, and the item
 /// a comment it is about is on. No report is made of something deleted, so
 /// one opened during the run is about nothing the run erases.
-async fn reported(state: &AppState) -> anyhow::Result<Vec<i64>> {
+async fn reported(state: &AppState) -> anyhow::Result<Vec<Id>> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT target_id AS "id!" FROM reports WHERE status = 'open' AND subject_type = 'content'
+        r#"SELECT target_id AS "id!: Id" FROM reports WHERE status = 'open' AND subject_type = 'content'
            UNION
            SELECT cm.target_id FROM reports r JOIN comments cm ON cm.id = r.target_id
            WHERE r.status = 'open' AND r.subject_type = 'content'"#,
@@ -116,9 +116,10 @@ async fn reported(state: &AppState) -> anyhow::Result<Vec<i64>> {
 async fn due(
     state: &AppState,
     after: (DateTime<Utc>, Id),
-    reported: &[i64],
+    reported: &[Id],
 ) -> anyhow::Result<Vec<Due>> {
     let days = state.settings().get::<SocialSettings>().deleted_items_days;
+    let reported: Vec<i64> = reported.iter().map(|id| id.get()).collect();
     Ok(sqlx::query_as!(
         Due,
         r#"SELECT c.id AS "id: Id", c.kind, c.deleted_at AS "deleted_at!"
@@ -130,7 +131,7 @@ async fn due(
         after.0,
         after.1.get(),
         i32::try_from(days)?,
-        reported,
+        &reported,
         ITEM_BATCH,
     )
     .fetch_all(state.db().rw())

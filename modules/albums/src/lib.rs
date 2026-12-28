@@ -259,16 +259,17 @@ impl una_social::erase::ErasureHold for AlbumParts {
         &'a self,
         state: &'a AppState,
         items: &'a [Id],
-        reported: &'a [i64],
+        reported: &'a [Id],
     ) -> BoxFuture<'a, una_core::Result<Vec<Id>>> {
         Box::pin(async move {
             let items: Vec<i64> = items.iter().map(|id| id.get()).collect();
+            let reported: Vec<i64> = reported.iter().map(|id| id.get()).collect();
             Ok(sqlx::query_scalar!(
                 r#"SELECT DISTINCT f.album_id AS "album!: Id"
                    FROM file_items f JOIN content c ON c.id = f.id
                    WHERE f.album_id = ANY($1) AND (c.state <> 'deleted' OR c.id = ANY($2))"#,
                 &items,
-                reported,
+                &reported,
             )
             .fetch_all(state.db().rw())
             .await?)

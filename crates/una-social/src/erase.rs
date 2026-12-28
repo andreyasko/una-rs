@@ -75,7 +75,7 @@ pub trait ErasureHold: Send + Sync + 'static {
         &'a self,
         _state: &'a AppState,
         _items: &'a [Id],
-        _reported: &'a [i64],
+        _reported: &'a [Id],
     ) -> BoxFuture<'a, Result<Vec<Id>>> {
         Box::pin(async { Ok(Vec::new()) })
     }
@@ -106,7 +106,7 @@ impl ErasureHolds {
         &self,
         state: &AppState,
         items: &[Id],
-        reported: &[i64],
+        reported: &[Id],
     ) -> Result<HashSet<Id>> {
         let mut stay = HashSet::new();
         for hold in self.all() {
@@ -535,11 +535,12 @@ async fn again(state: &AppState, job: EraseProfile) -> Result<()> {
 /// placeholders above it, in the order a delete by hand takes them. One
 /// deleted before stays if it, or a deleted reply that would go along, is
 /// among `reported`.
-pub(crate) async fn erase_comment(state: &AppState, id: Id, reported: &[i64]) -> Result<()> {
+pub(crate) async fn erase_comment(state: &AppState, id: Id, reported: &[Id]) -> Result<()> {
     let mut tx = state.db().rw().begin().await?;
     match comments::lock_up(&mut tx, id).await? {
         comments::Held::Gone => {}
-        comments::Held::Deleted(going) if going.iter().any(|id| reported.contains(id)) => {}
+        comments::Held::Deleted(going)
+            if going.iter().any(|id| reported.contains(&Id::from_raw(*id))) => {}
         // Out of the counts already, and what it answered doesn't stay for
         // it, so it goes alone, the deleted replies to it with it.
         comments::Held::Deleted(going) => {

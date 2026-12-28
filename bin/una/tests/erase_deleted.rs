@@ -165,6 +165,11 @@ async fn every_kind_goes_with_its_files_when_its_time_is_over(pool: PgPool) {
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn the_setting_says_how_long(pool: PgPool) {
+    // Saved by a release that had no such setting: what was chosen stays.
+    sqlx::query("INSERT INTO settings (key, value) VALUES ('social', '{\"max_selected\": 7}')")
+        .execute(&pool)
+        .await
+        .unwrap();
     let app = app(&pool).await;
     let ana = app.member("ana").await;
     let studio = una_admin::StudioSettings {
@@ -180,6 +185,12 @@ async fn the_setting_says_how_long(pool: PgPool) {
     let groups = groups.assert_ok().as_array().unwrap();
     let social = groups.iter().find(|g| g["key"] == "social").unwrap();
     let mut settings = social["value"].clone();
+    assert_eq!(settings["max_selected"], 7);
+    // Studio draws its form from this.
+    assert!(
+        social["schema"].to_string().contains("deleted_items_days"),
+        "{social}"
+    );
     assert_eq!(settings["deleted_items_days"], 30);
     for days in [0, 366] {
         settings["deleted_items_days"] = json!(days);

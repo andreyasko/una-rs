@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id AS \"id!: Id\" FROM UNNEST($1::bigint[]) AS u (id)\n           WHERE NOT EXISTS (SELECT 1 FROM polls p WHERE p.id = u.id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "da3f1ea8c4962f9f36e42a17426703f8bb088750624b5248c8a017e1806d70ad"
+}

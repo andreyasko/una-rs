@@ -444,9 +444,10 @@ export async function groupChecks(t) {
         await api('PATCH', `/groups/${open.id}`, { display_name }, owner.token);
         await js(`document.dispatchEvent(new Event('visibilitychange'))`);
     };
-    // Drawn anew when a page of other blocks comes: without its composer, and the next time with it again.
-    let bare = false;
-    const pushAnother = (id = open.id) => pushPage(`/groups/${id}`, (bare = !bare) ? 'timeline.post' : null);
+    // Drawn anew when a page of other blocks comes: without its composer, or with it again. What is shown is looked at,
+    // not counted: the stream may answer the page as it is in between, and one like it is put in place, drawing nothing.
+    const composed = () => js(`!!${ui('compose-open')}`);
+    const pushAnother = async (shown) => pushPage(`/groups/${open.id}`, (shown ?? (await composed())) ? 'timeline.post' : null);
     // Drawn anew when nothing holds it, which is what the checks below hold back.
     const pushed = await pushAnother();
     check(s, 'a newer page of other blocks is drawn anew', pushed && (await drawnAnew(4000)));
@@ -471,9 +472,12 @@ export async function groupChecks(t) {
     const shownNow = await drawnAnew(6000);
     check(s, 'and with the picker given up, it is drawn', waited && shownNow, { waited, shownNow });
     await send('Page.setInterceptFileChooserDialog', { enabled: false });
-    await pushAnother();
-    await drawnAnew(4000);
-    await sleep(1000);
+    // The page as una-rs has it again, which a newer copy is put in the place of: one of other blocks waits to be drawn.
+    if (!(await composed())) {
+        await pushAnother();
+        await drawnAnew(4000);
+        await sleep(1000);
+    }
     // The group renamed elsewhere, twice: the header says so each time, and what is open on the page stays open.
     await js(`window.__page = ${ui('member-page')}; ${ui('cover-change')}.focus()`);
     await give('[data-ui="cover-change-file"]', 'gave-up.png', newCover);
@@ -505,13 +509,14 @@ export async function groupChecks(t) {
     await until(`location.pathname === '/groups/${open.id}' && ${ui('cover-change')}`, 8000);
     check(s, 'and Back to the group shows it still', (await coverPaths()) === nowCover, await coverPaths());
 
-    // Edit group, in the menu, is its Settings.
+    // Edit group, in the menu, is its Settings, which don't show the composer: whether the page has it is seen before.
+    const hadComposer = await until(ui('compose-open'), 2000);
     await menu(header, `/groups/${open.id}/edit`);
     const editing = await until(`location.pathname === '/groups/${open.id}/edit' && ${ui('group-form')}`, 8000);
     check(s, 'Edit group in the menu opens the group’s settings', editing, await js('location.pathname'));
     // Settings left while a cover is being placed, with another page waiting: it waits for the cover too.
     await until(q('[data-ui="group-form"] [data-ui="profile-cover-pick"]'), 8000);
-    await pushAnother();
+    await pushAnother(hadComposer);
     await sleep(800);
     await give('[data-ui="cover-change-file"]', 'left.png', newCover);
     await until(ui('cover-crop-stage'), 8000);
@@ -618,8 +623,7 @@ export async function groupChecks(t) {
     // A page of other blocks that came meanwhile is drawn anew once the settings are left.
     await clickOn('[data-ui="group-sections"] a[data-section="settings"]');
     await until(q('[data-ui="group-form"] input[name="handle"]'), 8000);
-    bare = false;
-    await pushAnother(unnamed.id);
+    await pushPage(`/groups/${unnamed.id}`, 'timeline.post');
     const under2 = await drawnAnew(1500);
     await clickOn('[data-ui="group-sections"] a[data-section="about"]');
     const after2 = await drawnAnew(6000);

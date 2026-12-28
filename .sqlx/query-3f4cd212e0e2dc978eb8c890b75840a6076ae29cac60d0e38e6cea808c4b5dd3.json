@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profiles SET status = 'suspended', updated_at = now()\n         WHERE id = ANY($1) AND status <> 'deleted'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3f4cd212e0e2dc978eb8c890b75840a6076ae29cac60d0e38e6cea808c4b5dd3"
+}

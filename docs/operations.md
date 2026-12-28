@@ -433,6 +433,38 @@ one go 90 days after they are over ("Invitations" below), and what is
 written through the contact form after 30 days, whoever wrote it ("The
 contact form" below).
 
+## Erasing deleted items
+
+What someone deletes is out of sight at once and kept for a while, for a
+second look. `social.erase_deleted` runs hourly at minute 45, for a minute
+at most, and deletes for good what was deleted longer ago than "Keep deleted
+items for, days" says (Studio, Settings, "Reactions and comments";
+`social.deleted_items_days`, 1 to 365, 30 unless changed), the longest
+deleted first: the item, the comments on it and all that is counted on it.
+Its uploads expire with it, and `media.prune_uploads` deletes their files on
+its next run. What stays longer (docs/access-model.md, "Deleted items"):
+
+- an item with an open report on it or on a comment on it, until the report
+  is closed;
+- an album, while a photo in it stays;
+- an event, until its talk is deleted, which the job starts.
+
+Shortening the setting erases on the next run what is then over its time,
+and nothing brings it back but a backup. How much is waiting, and since when:
+
+```sql
+SELECT count(*), min(deleted_at) FROM content WHERE state = 'deleted';
+```
+
+Comments that stay without their words, for the answers to them, are in that
+count and are not erased while the answers are there. Backups hold what was
+erased since they were made: count their age on top of the setting when you
+say how long deleted things are kept.
+
+A member's storage limit stops counting a deleted item's files at once,
+though they are stored until the item is erased, so an account can have more
+stored than its limit for that long. Studio's figures say what is stored.
+
 ## Members' data exports
 
 "Download your data" (`POST /me/export`, docs/web-member-settings.md, "S3

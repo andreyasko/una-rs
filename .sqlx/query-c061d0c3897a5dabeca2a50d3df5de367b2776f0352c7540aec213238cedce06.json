@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE media SET state = 'failed', expires_at = now()\n         WHERE id = $1 AND account_id = $2 AND content_id IS NULL AND expires_at IS NOT NULL\n         RETURNING storage_key, variants",
+  "query": "UPDATE media SET state = 'failed', expires_at = now()\n         WHERE id = $1 AND content_id IS NULL AND expires_at IS NOT NULL AND NOT media_held(id)\n         RETURNING storage_key, variants",
   "describe": {
     "columns": [
       {
@@ -28,7 +28,6 @@
     ],
     "parameters": {
       "Left": [
-        "Int8",
         "Int8"
       ]
     },
@@ -37,5 +36,5 @@
       false
     ]
   },
-  "hash": "ad62b81382a1737fc75e30aa2011f39bb5375709906ab0ec2e225eed1cecb0c8"
+  "hash": "c061d0c3897a5dabeca2a50d3df5de367b2776f0352c7540aec213238cedce06"
 }

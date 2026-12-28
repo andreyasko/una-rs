@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id AS \"id!: Id\" FROM UNNEST($1::bigint[]) AS u (id)\n           WHERE NOT EXISTS (SELECT 1 FROM comments cm WHERE cm.id = u.id)",
+  "query": "SELECT u.id AS \"id!: Id\" FROM UNNEST($1::bigint[]) AS u (id)\n           WHERE NOT EXISTS (SELECT 1 FROM poll_options o WHERE o.id = u.id)",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "0479bb168e0b07bb50f4838b80d5eba6521c66e2eb09de1bea099f462fa45da2"
+  "hash": "f08adaf0265fc6024688aee008f3dfcad8e0b39a730a796cbaf2c1d01b623769"
 }

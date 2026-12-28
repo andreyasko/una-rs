@@ -652,6 +652,10 @@ This is for sites with modules of their own; nothing changes in the database or 
 
 - **A site that sets `[web] member_routes`** in its `una.toml` adds `/about`, `/terms` and `/privacy` (`una.example.toml` has the list). Left as it was, a member opening one is sent to `neo_url`, or told the page isn't here yet; guests have them either way. A site that doesn't set the list has nothing to do: signed-in members now read the three pages in the web app, also where `neo_url` is set.
 
+## From 0.6: a site's other names
+
+- **`http.redirect_hosts`** lists names such as `www.example.com` that point at una-rs beside the site's own address; requests to them are redirected there ([operations.md](operations.md#what-answers-what)). It is empty by default, so nothing changes until it is set.
+
 ## From 0.6: mail passwords are not sent unencrypted
 
 `una.example.toml` said that `smtp://user:pass@host:587` uses STARTTLS. It didn't: such an address is never encrypted, so the mail server's password and every email crossed the network readable. A server or worker with `mail.transport = "smtp"` now refuses to start on an `smtp://` address that has a user name or password and no `tls=required`, unless its host is `localhost` or a loopback address. `tls=opportunistic` is refused the same way, since it goes on without encryption when it is offered none.

@@ -1,10 +1,11 @@
 //! The middleware stack, outermost first: panic recovery, request ids,
-//! header redaction, tracing, security headers, CORS, compression, the cap
-//! on requests in flight, timeout, the default body limit, which upload
-//! routes raise for themselves, and `ETag`s on GETs. Around each matched route: metrics. Outside all of it:
-//! the headers of a deprecated route, so the answers these layers make
-//! themselves carry them too. And around the stack: the request's
-//! OpenTelemetry span, when the server exports traces.
+//! header redaction, tracing, security headers, CORS, compression, the
+//! redirect from the site's other names, the cap on requests in flight,
+//! timeout, the default body limit, which upload routes raise for
+//! themselves, and `ETag`s on GETs. Around each matched route: metrics.
+//! Outside all of it: the headers of a deprecated route, so the answers
+//! these layers make themselves carry them too. And around the stack: the
+//! request's OpenTelemetry span, when the server exports traces.
 
 use std::any::Any;
 use std::collections::HashMap;
@@ -17,10 +18,11 @@ use axum::Router;
 use axum::body::{Body, HttpBody};
 use axum::extract::{DefaultBodyLimit, MatchedPath, Request};
 use axum::http::header::{
-    AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, COOKIE, ETAG, IF_NONE_MATCH, LINK, ORIGIN,
-    REFERRER_POLICY, RETRY_AFTER, SET_COOKIE, STRICT_TRANSPORT_SECURITY, VARY,
+    AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, COOKIE, ETAG, HOST, IF_NONE_MATCH, LINK, LOCATION,
+    ORIGIN, REFERRER_POLICY, RETRY_AFTER, SET_COOKIE, STRICT_TRANSPORT_SECURITY, VARY,
     X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
+use axum::http::uri::{Authority, PathAndQuery};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -47,6 +49,9 @@ const IDEMPOTENCY_KEY: HeaderName = HeaderName::from_static("idempotency-key");
 const CSRF_TOKEN: HeaderName = HeaderName::from_static("x-csrf-token");
 const DEPRECATION: HeaderName = HeaderName::from_static("deprecation");
 const SUNSET: HeaderName = HeaderName::from_static("sunset");
+/// How long a redirect from another name of the site is kept: a day, as for
+/// UNA's old addresses, since a name can move back.
+const REDIRECT_KEPT: HeaderValue = HeaderValue::from_static("public, max-age=86400");
 /// Largest answer given an `ETag`; bigger ones, and streams, go as they are.
 const MAX_TAGGED_BYTES: u64 = 1024 * 1024;
 
@@ -100,6 +105,13 @@ pub(crate) fn apply(
     let origins = Arc::new(http.clone());
     let in_flight = in_flight.clone();
     let patience = Duration::from_millis(http.request_timeout_ms);
+    let elsewhere = (!http.redirect_hosts.is_empty()).then(|| {
+        let origins = origins.clone();
+        middleware::from_fn(move |request: Request, next: Next| {
+            let origins = origins.clone();
+            async move { to_the_sites_name(&origins, request, next).await }
+        })
+    });
     router
         .layer(middleware::from_fn(conditional))
         .layer(middleware::from_fn(move |request: Request, next: Next| {
@@ -117,6 +129,8 @@ pub(crate) fn apply(
             let in_flight = in_flight.clone();
             async move { admit(&in_flight, request, next).await }
         }))
+        // Outside the cap: a redirect costs nothing worth a place.
+        .layer(tower::util::option_layer(elsewhere))
         .layer(stack)
         // Around everything, so a panic, a timeout and a refusal are in
         // the trace as what they were answered with.
@@ -322,6 +336,50 @@ async fn time_limit(patience: Duration, request: Request, next: Next) -> Respons
             response
         }
     }
+}
+
+/// Redirects a request that came to one of `http.redirect_hosts` to the same
+/// path of the site's own address: `301` for a read, and `308` for the rest,
+/// which keeps the method and the body. The probes are answered whatever
+/// name they ask for. Any other name is served as it comes: a platform's
+/// health check, or the service's name on a private network.
+async fn to_the_sites_name(http: &HttpConfig, request: Request, next: Next) -> Response {
+    let listed = asked_host(&request).is_some_and(|asked| {
+        http.redirect_hosts
+            .iter()
+            .any(|host| host.eq_ignore_ascii_case(&asked))
+    });
+    if !listed || is_probe(&request) {
+        return next.run(request).await;
+    }
+    // `OPTIONS *` is about the server, not a path of it.
+    let path = request
+        .uri()
+        .path_and_query()
+        .map(PathAndQuery::as_str)
+        .filter(|path| path.starts_with('/'))
+        .unwrap_or("/");
+    let Ok(location) = HeaderValue::from_str(&format!("{}{path}", http.app_url())) else {
+        return ApiError::not_found().into_response();
+    };
+    let status = if request.method().is_safe() {
+        StatusCode::MOVED_PERMANENTLY
+    } else {
+        StatusCode::PERMANENT_REDIRECT
+    };
+    let headers = [(LOCATION, location), (CACHE_CONTROL, REDIRECT_KEPT)];
+    (status, headers).into_response()
+}
+
+/// The host a request asks for, without its port: HTTP/2 carries it in the
+/// address, HTTP/1 in `Host`. A final dot names the same host.
+fn asked_host(request: &Request) -> Option<String> {
+    let authority = request.uri().authority().cloned().or_else(|| {
+        let host = request.headers().get(HOST)?;
+        Authority::try_from(host.as_bytes()).ok()
+    })?;
+    let host = authority.host();
+    Some(host.strip_suffix('.').unwrap_or(host).to_owned())
 }
 
 /// Browsers send `Origin` on cross-site unsafe requests; refusing foreign

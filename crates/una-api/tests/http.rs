@@ -993,3 +993,88 @@ async fn api_document_and_docs_ui(pool: PgPool) {
         StatusCode::NOT_FOUND
     );
 }
+
+fn at(host: &str, mut request: Request<Body>) -> Request<Body> {
+    let host = HeaderValue::from_str(host).unwrap();
+    request.headers_mut().insert(header::HOST, host);
+    request
+}
+
+fn location(response: &Response) -> &str {
+    response.headers()[header::LOCATION].to_str().unwrap()
+}
+
+/// A request to another name of the site goes to the same path of its own
+/// address, whatever way the name is written.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn other_names_of_the_site_are_redirected_to_its_address(pool: PgPool) {
+    let app = una_api::app(
+        &mut kernel(&pool, |config| {
+            config.http.public_url = "https://api.example.com".into();
+            config.http.app_url = Some("https://example.com/".into());
+            config.http.redirect_hosts = vec!["www.example.com".into()];
+        })
+        .await,
+    );
+    for host in [
+        "www.example.com",
+        "WWW.Example.com:8080",
+        "www.example.com.",
+    ] {
+        let response = send(&app, at(host, get("/posts/1?a=b%20c&d"))).await;
+        assert_eq!(response.status(), StatusCode::MOVED_PERMANENTLY, "{host}");
+        assert_eq!(location(&response), "https://example.com/posts/1?a=b%20c&d");
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "public, max-age=86400"
+        );
+        assert!(response.headers().contains_key("x-request-id"));
+    }
+    // HTTP/2 says the host in the address. Two slashes stay a path.
+    let response = send(&app, get("https://www.example.com//evil.example")).await;
+    assert_eq!(location(&response), "https://example.com//evil.example");
+
+    // A write keeps its method and body, and isn't done here.
+    let response = send(
+        &app,
+        at(
+            "www.example.com",
+            post_json("/api/v1/probe/echo", r#"{"text":"hi"}"#),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(location(&response), "https://example.com/api/v1/probe/echo");
+
+    let mut server_wide = at("www.example.com", get("*"));
+    *server_wide.method_mut() = Method::OPTIONS;
+    let response = send(&app, server_wide).await;
+    assert_eq!(location(&response), "https://example.com/");
+}
+
+/// Only listed names are redirected: probes and private networks ask for
+/// names of their own, and some clients name none.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_isnt_another_name_of_the_site_is_served(pool: PgPool) {
+    let app = una_api::app(
+        &mut kernel(&pool, |config| {
+            config.http.redirect_hosts = vec!["www.example.com".into()];
+        })
+        .await,
+    );
+    let system = "/api/v1/system/info";
+    assert_eq!(send(&app, get(system)).await.status(), StatusCode::OK);
+    for host in [
+        "example.com",
+        "una.internal:8080",
+        "www.example.com.evil.example",
+        "not a host",
+    ] {
+        let response = send(&app, at(host, get(system))).await;
+        assert_eq!(response.status(), StatusCode::OK, "{host}");
+    }
+    for probe in ["/healthz", "/readyz"] {
+        let response = send(&app, at("www.example.com", get(probe))).await;
+        assert_eq!(response.status(), StatusCode::OK, "{probe}");
+    }
+}

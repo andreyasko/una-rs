@@ -19,6 +19,7 @@ admin_bind = "127.0.0.1:9464"  # to scrape /metrics, an address only the monitor
 public_url = "https://api.example.com"
 app_url = "https://example.com"
 cors_origins = ["https://example.com"]
+# redirect_hosts = ["www.example.com"]   # other names that point here, sent on to app_url
 # One for a single proxy or load balancer that appends to X-Forwarded-For.
 # The client's address is read from that header; too high a number lets
 # clients choose their own.

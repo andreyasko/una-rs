@@ -61,7 +61,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::MessagesSettings;
-use crate::conversations::{announce, leave, members};
+use crate::conversations::{announce, check_runs, leave, members};
 use crate::view::{self, Conversation};
 
 /// Messages a talk being deleted loses per statement.
@@ -571,7 +571,8 @@ pub async fn close_gone(state: &AppState) -> Result<u64> {
 /// everyone who belongs, or puts `me` back in it. Answers its id and
 /// whether it's new. 404 unless `me` belongs; 409 `talk_too_large` when
 /// more belong than a talk may have, or it's full.
-async fn open(state: &AppState, me: Id, context: Context) -> Result<(Id, bool)> {
+async fn open(state: &AppState, viewer: &Viewer, context: Context) -> Result<(Id, bool)> {
+    let me = viewer.require_profile()?;
     let max = i64::from(state.settings().get::<MessagesSettings>().max_talk_members);
     let mut tx = state.db().rw().begin().await?;
     lock(&mut tx, context).await?;
@@ -579,12 +580,19 @@ async fn open(state: &AppState, me: Id, context: Context) -> Result<(Id, bool)> 
         .await?
         .ok_or(Error::not_found("conversation"))?;
     if let Some(talk) = talk_of(&mut tx, context).await? {
-        if join(&mut tx, state, talk, me, true).await? == Joined::Full {
-            return Err(too_large());
+        match join(&mut tx, state, talk, me, true).await? {
+            Joined::Full => return Err(too_large()),
+            // Back in it they'd be shown to the others: a suspended viewer
+            // opens only a talk they are in.
+            Joined::Now => viewer.roles.check_not_suspended()?,
+            Joined::Already | Joined::Stayed => {}
         }
         tx.commit().await?;
         return Ok((talk, false));
     }
+    // Starting it brings everyone in, which a limited standing refuses as it
+    // does starting any conversation.
+    check_runs(state, viewer)?;
     // Everyone who belongs is in it from the start: no more than a talk
     // may have. Counted up to one past it.
     let belong = belonging(&mut tx, context, max).await?;
@@ -701,7 +709,7 @@ async fn opened(
     context: Context,
 ) -> ApiResult<(StatusCode, Json<Conversation>)> {
     let me = viewer.require_profile()?;
-    let (talk, created) = open(state, me, context).await?;
+    let (talk, created) = open(state, viewer, context).await?;
     let conversation = view::one(state, me, talk).await?;
     let status = if created {
         StatusCode::CREATED
@@ -725,6 +733,7 @@ async fn opened(
     responses(
         (status = 200, description = "The talk there was.", body = Conversation),
         (status = 201, body = Conversation),
+        (status = 403, description = "A limited standing starts no talk, and `account_suspended` doesn't get back in one.", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "No such group, or the viewer isn't an active member of it.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`talk_too_large`: the group has more active members than a talk may have (`messages.max_talk_members`), or its talk is full.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -748,6 +757,7 @@ async fn open_group_talk(
     responses(
         (status = 200, description = "The talk there was.", body = Conversation),
         (status = 201, body = Conversation),
+        (status = 403, description = "As for `openGroupConversation`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "No such event, or the viewer neither organizes nor answered it.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`talk_too_large`: more answered it than a talk may have members, or its talk is full.", body = Problem, content_type = "application/problem+json"),
     ),

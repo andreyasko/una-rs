@@ -42,7 +42,8 @@ pub struct ViewerCtx {
     pub picks: Option<una_acl::Elevation>,
     /// Contexts the acting profile is an active member of.
     pub contexts: Vec<Id>,
-    /// Those of `contexts` whose content it moderates.
+    /// Those of `contexts` whose content it moderates: none while its
+    /// standing limits it, as [`Contexts::moderates`] says.
     pub moderates: Vec<Id>,
     /// The requester's roles, for content limited to some roles.
     pub roles: Vec<String>,
@@ -117,7 +118,11 @@ impl ViewerCtx {
             private,
             picks,
             contexts: standing.contexts,
-            moderates: standing.moderates,
+            moderates: if viewer.roles.limited().is_none() {
+                standing.moderates
+            } else {
+                Vec::new()
+            },
             roles: viewer.roles.iter().map(str::to_owned).collect(),
         })
     }

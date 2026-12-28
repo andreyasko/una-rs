@@ -403,11 +403,10 @@ async fn a_site_may_take_the_form_from_guests(pool: PgPool) {
         .assert_status(StatusCode::ACCEPTED);
 }
 
-/// The form is meant for suspended people too, and their session reaches it;
-/// but `una_acl` gives a suspended session no permission, whoever is granted
-/// it. Signed out, the same person writes.
+/// The form is how someone suspended asks about it: signed in as they are,
+/// they are shown it and may send it, until the site takes it from them.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn a_suspended_session_reaches_the_form_and_is_refused_by_the_acl(pool: PgPool) {
+async fn someone_suspended_writes_while_signed_in(pool: PgPool) {
     let app = open(&pool).await;
     let ana = app.member("ana").await;
     sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = $1")
@@ -415,20 +414,26 @@ async fn a_suspended_session_reaches_the_form_and_is_refused_by_the_acl(pool: Pg
         .execute(&pool)
         .await
         .unwrap();
-    // Not turned away as a stranger (401), nor before the body was read:
-    // it got as far as the form.
-    let reply = send(&app, &ana.auth, with("name", "")).await;
-    assert_eq!(
-        failed(&reply),
-        [("name".to_owned(), "invalid_length".to_owned())]
-    );
+    app.sync().await;
+    let form = app.get("/api/v1/forms/contact.send", &ana.auth).await;
+    assert_eq!(form.assert_ok()["allowed"], true);
+    send(&app, &ana.auth, message())
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    assert_eq!(count(&pool, STORED).await, 1);
+
+    let acl = app.state().ext::<una_acl::Acl>();
+    let taken = una_acl::Grant {
+        allowed: false,
+        quota: None,
+    };
+    acl.set_grant(app.state().db(), "suspended", "contact.send", Some(taken))
+        .await
+        .unwrap();
     send(&app, &ana.auth, message())
         .await
         .assert_problem(StatusCode::FORBIDDEN, "account_suspended");
-    assert_eq!(count(&pool, STORED).await, 0);
-    send(&app, &Auth::None, message())
-        .await
-        .assert_status(StatusCode::ACCEPTED);
+    assert_eq!(count(&pool, STORED).await, 1);
 }
 
 /// A site that names no address and has no administrator to mail takes

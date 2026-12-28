@@ -150,10 +150,15 @@ impl Contexts {
         }
     }
 
-    pub async fn moderates(&self, state: &AppState, profile: Id, context: Id) -> Result<bool> {
-        match self.provider() {
-            Some(provider) => provider.moderates(state, profile, context).await,
-            None => Ok(false),
+    /// Whether the viewer moderates content in `context`, acting as a member
+    /// of it. Someone suspended, unconfirmed or waiting for approval
+    /// moderates nothing while that lasts, whatever their role there.
+    pub async fn moderates(&self, state: &AppState, viewer: &Viewer, context: Id) -> Result<bool> {
+        match (self.provider(), viewer.profile_id) {
+            (Some(provider), Some(profile)) if viewer.roles.limited().is_none() => {
+                provider.moderates(state, profile, context).await
+            }
+            _ => Ok(false),
         }
     }
 

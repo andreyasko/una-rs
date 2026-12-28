@@ -221,13 +221,14 @@ impl Menu {
         }
     }
 
-    fn decide(&self, r: &Row, v: &ViewerState, own: bool) -> Vec<RowAction> {
+    fn decide(&self, r: &Row, v: &ViewerState, own: bool, changes: bool) -> Vec<RowAction> {
         if self.shared.offered.is_empty() {
             return Vec::new();
         }
         let facts = Facts {
             item: self.shared.facts(&v.item, own, r.featured),
             moderates: v.can_moderate,
+            author: own && changes,
             pinned: r.pinned,
             locked: r.locked,
             resolvable: r.resolvable,
@@ -289,7 +290,7 @@ pub(crate) async fn hydrate(
             let own = loaded.owns(&subject);
             let actions = viewer_state
                 .as_ref()
-                .map(|v| menu.decide(&r, v, own))
+                .map(|v| menu.decide(&r, v, own, loaded.may_change(&SPEC, &subject)))
                 .unwrap_or_default();
             Discussion {
                 id: r.id,

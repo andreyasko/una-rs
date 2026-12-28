@@ -131,6 +131,22 @@ impl RoleSet {
             _ => None,
         }
     }
+
+    /// Whether these are a suspended account's or profile's roles.
+    pub fn suspended(&self) -> bool {
+        self.limited() == Some(Limited::Suspended)
+    }
+
+    /// `403 account_suspended` for someone suspended: asked where a change
+    /// takes no permission and others see what it makes of them, such as
+    /// their name or that they joined. What takes such a thing back, leaves
+    /// or is their own to see doesn't ask.
+    pub fn check_not_suspended(&self) -> Result<()> {
+        if self.suspended() {
+            return Err(denied(self));
+        }
+        Ok(())
+    }
 }
 
 /// A standing that replaces an account's roles until it changes: what
@@ -368,13 +384,20 @@ impl Acl {
     /// is granted, whether or not the site has it switched off
     /// ([`Acl::allows`]).
     pub fn grant(&self, roles: &RoleSet, permission: &str) -> Option<Option<Quota>> {
-        if roles.contains(roles::SUSPENDED) || is_studio(permission) {
+        if is_studio(permission) {
             return None;
         }
         let Some(defaults) = self.defaults.get(permission) else {
             tracing::warn!(permission, "checked a permission no module declares");
             return None;
         };
+        // Someone suspended holds only what its module says they do (the
+        // contact form): a site can take that away, and never give more.
+        if roles.contains(roles::SUSPENDED)
+            && !defaults.iter().any(|(role, _)| *role == roles::SUSPENDED)
+        {
+            return None;
+        }
         let overrides = self.overrides.load();
         let mut best: Option<Option<Quota>> = None;
         for role in roles.iter() {
@@ -421,6 +444,22 @@ impl Acl {
     pub fn check(&self, roles: &RoleSet, permission: &str) -> Result<()> {
         self.check_held(roles, permission)?;
         self.check_on(permission)
+    }
+
+    /// Whether `roles` may go on changing what they wrote under
+    /// `permission`: someone suspended, unconfirmed or waiting for approval
+    /// may only where they could write it now. Anyone else may, also once
+    /// the site no longer lets them write more, or anyone.
+    pub fn may_change_own(&self, roles: &RoleSet, permission: &str) -> bool {
+        roles.limited().is_none() || self.allows(roles, permission)
+    }
+
+    /// [`Acl::may_change_own`] as a check, refused as writing it is.
+    pub fn check_change_own(&self, roles: &RoleSet, permission: &str) -> Result<()> {
+        if roles.limited().is_none() {
+            return Ok(());
+        }
+        self.check(roles, permission)
     }
 
     /// Checks the permission and, if it carries a quota, counts one use

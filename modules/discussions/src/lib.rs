@@ -66,6 +66,7 @@ pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
     kind: KIND,
     noun: "discussion",
     plural: "discussions",
+    create: permissions::CREATE,
     edit_any: permissions::MODERATE,
     delete_any: permissions::MODERATE,
     spam_kind: "forum-post",

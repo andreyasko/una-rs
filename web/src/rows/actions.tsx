@@ -27,8 +27,9 @@ import { t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { send } from '../app/send';
+import { offeredTies, suspended } from '../app/session';
 import { OnIntent } from '../frame/intent';
-import { shown, split, step, type After, type RowAction } from './logic';
+import { offered, shown, split, step, type After, type RowAction } from './logic';
 import './rows.css';
 
 const Confirm = lazy(patient(() => import('../profiles/ask').then((m) => ({ default: m.Confirm }))));
@@ -59,7 +60,9 @@ export function RowActions(props: {
     /** What an action settled at, and the answer, for what the list keeps of it (a group joined). */
     onSettled?: (action: string, after: After, answer: unknown) => void;
 }): JSX.Element {
-    const [actions, setActions] = createSignal<RowAction[]>(props.actions ?? []);
+    const [all, setActions] = createSignal<RowAction[]>(props.actions ?? []);
+    const may = () => ({ connect: offeredTies(), join: !suspended() });
+    const actions = () => all().filter((a) => offered(a.action, a.state, may()));
     const [busy, setBusy] = createSignal(false);
     const [asking, setAsking] = createSignal<{ a: RowAction; opener: HTMLElement | null } | null>(null);
     let root: HTMLSpanElement | undefined;
@@ -95,12 +98,12 @@ export function RowActions(props: {
             setAsking({ a, opener: root?.querySelector<HTMLElement>(`[data-action="${CSS.escape(a.action)}"]`) ?? root?.querySelector<HTMLElement>('[data-ui="menu-trigger"]') ?? null });
             return;
         }
-        const before = actions();
+        const before = all();
         const focused = root?.contains(document.activeElement) ?? false;
         setBusy(true);
         // A row that leaves the list waits for the answer: it can't be put back where it was once gone.
         if (s.guess !== 'gone') put(a, s.guess);
-        if (s.guess === null && focused) queueMicrotask(() => nameLink()?.focus());
+        if (focused && (s.guess === null || !offered(a.action, s.guess, may()))) queueMicrotask(() => nameLink()?.focus());
         try {
             const answer = await send<unknown>(s.method, s.path, s.body);
             const after = s.settle(answer);
@@ -115,7 +118,7 @@ export function RowActions(props: {
                 setActions(before);
                 put(a, after);
             }
-            if (fromMenu) notify({ title: after === null ? t('web.rows.done', { name: props.name }) : t(shown(a, after).named_key, { name: props.name }), kind: 'success' });
+            if (fromMenu) notify({ title: after === null || !offered(a.action, after, may()) ? t('web.rows.done', { name: props.name }) : t(shown(a, after).named_key, { name: props.name }), kind: 'success' });
         } catch (e) {
             setActions(before);
             notify({ title: problemText(e), kind: 'error' });

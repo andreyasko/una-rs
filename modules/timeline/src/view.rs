@@ -12,6 +12,7 @@ use una_identity::Profile;
 use una_identity::row_actions::{FEED_ROW, RowAction, lists};
 use una_kernel::AppState;
 use una_media::Media;
+use una_social::kind::author_stands;
 use una_social::{ItemViewer, PollCounts, ViewerMarks};
 
 use crate::docs;
@@ -407,21 +408,33 @@ struct Shared<'a> {
 /// What one viewer's rows are rendered with.
 struct Seen<'a> {
     ctx: &'a ViewerCtx,
+    acl: std::sync::Arc<una_acl::Acl>,
     reposted: HashSet<Id>,
     voted: HashMap<Id, Id>,
     moderated: HashSet<Id>,
     poll_rights: una_social::PollRights,
     moderates_all: bool,
+    changes_own: bool,
     marks: ViewerMarks,
     menu: una_social::rows::Menu,
     /// For each kind on the page whose rules are known: whether the viewer
     /// may edit anyone's, and delete anyone's.
-    rights: HashMap<String, (bool, bool)>,
+    rights: HashMap<String, Rights>,
 }
 
-/// What the viewer may do with anyone's items of each kind in `rows`, by
-/// the kinds' rules ([`una_social::kind::Specs`]). Reads nothing.
-fn kind_rights(state: &AppState, ctx: &ViewerCtx, rows: &[Row]) -> HashMap<String, (bool, bool)> {
+/// What the viewer may do with items of one kind.
+#[derive(Clone, Copy, Default)]
+struct Rights {
+    /// The permission that makes one, which changing one's own asks for.
+    create: &'static str,
+    change_own: bool,
+    edit_any: bool,
+    delete_any: bool,
+}
+
+/// What the viewer may do with items of each kind in `rows`, by the kinds'
+/// rules ([`una_social::kind::Specs`]). Reads nothing.
+fn kind_rights(state: &AppState, ctx: &ViewerCtx, rows: &[Row]) -> HashMap<String, Rights> {
     let (specs, acl) = (
         state.ext::<una_social::kind::Specs>(),
         state.ext::<una_acl::Acl>(),
@@ -433,10 +446,12 @@ fn kind_rights(state: &AppState, ctx: &ViewerCtx, rows: &[Row]) -> HashMap<Strin
             continue;
         }
         if let Some(spec) = specs.get(&r.kind) {
-            let may = (
-                acl.allows(&roles, spec.edit_any),
-                acl.allows(&roles, spec.delete_any),
-            );
+            let may = Rights {
+                create: spec.create,
+                change_own: acl.may_change_own(&roles, spec.create),
+                edit_any: acl.allows(&roles, spec.edit_any),
+                delete_any: acl.allows(&roles, spec.delete_any),
+            };
             rights.insert(r.kind.clone(), may);
         }
     }
@@ -465,11 +480,12 @@ async fn seen_by<'a>(
         .moderated(state, ctx, rows.iter().map(|r| r.context_id))
         .await?;
     let poll_rights = una_social::poll_rights(state, ctx);
-    // The delete answer follows the write's check (`moderates`).
-    let moderates_all = state.ext::<una_acl::Acl>().allows(
-        &una_acl::RoleSet::from_names(ctx.roles.iter().cloned()),
-        crate::permissions::MODERATE,
-    );
+    let acl = state.ext::<una_acl::Acl>();
+    let roles = una_acl::RoleSet::from_names(ctx.roles.iter().cloned());
+    // The delete answer follows the write's check (`moderates`), and the
+    // edit's its own (`check_author`).
+    let moderates_all = acl.allows(&roles, crate::permissions::MODERATE);
+    let changes_own = acl.may_change_own(&roles, crate::permissions::POST);
     let marks = ViewerMarks::from_parts(state, ctx, reactions, favorites, votes);
     let menu = una_social::rows::Menu::new(state, ctx, FEED_ROW, lists::FEED);
     let rights = if menu.offered.is_empty() {
@@ -479,11 +495,13 @@ async fn seen_by<'a>(
     };
     Ok(Seen {
         ctx,
+        acl,
         reposted,
         voted,
         moderated,
         poll_rights,
         moderates_all,
+        changes_own,
         marks,
         menu,
         rights,
@@ -494,7 +512,13 @@ async fn seen_by<'a>(
 /// managed here, as `viewer` says; another kind's edit and delete are
 /// decided as its own module decides them (`require_edit`,
 /// `require_delete`), and a kind whose rules aren't known offers neither.
-fn row_actions(seen: &Seen<'_>, r: &Row, viewer: Option<&ItemViewer>, own: bool) -> Vec<RowAction> {
+fn row_actions(
+    seen: &Seen<'_>,
+    r: &Row,
+    viewer: Option<&ItemViewer>,
+    own: bool,
+    author: Option<&Profile>,
+) -> Vec<RowAction> {
     let Some(viewer) = viewer else {
         return Vec::new();
     };
@@ -509,7 +533,11 @@ fn row_actions(seen: &Seen<'_>, r: &Row, viewer: Option<&ItemViewer>, own: bool)
             viewer,
             &r.kind,
             own,
-            seen.rights.get(&r.kind).copied(),
+            seen.rights.get(&r.kind).map(|may| Rights {
+                change_own: may.change_own
+                    && author_stands(&seen.acl, seen.ctx, author, may.create),
+                ..*may
+            }),
             moderates,
         )
     };
@@ -518,18 +546,17 @@ fn row_actions(seen: &Seen<'_>, r: &Row, viewer: Option<&ItemViewer>, own: bool)
 }
 
 /// `viewer` with editing and deleting an item of another kind than a feed
-/// post decided by that kind's rules: `rights` says whether the viewer may
-/// edit anyone's and delete anyone's (`None` for a kind whose rules aren't
-/// known, which offers neither), and `moderates` that they moderate the
-/// group it is in.
+/// post decided by that kind's rules: `rights` says what the viewer may do
+/// with its items (`None` for a kind whose rules aren't known, which offers
+/// neither), and `moderates` that they moderate the group it is in.
 fn managed(
     viewer: &ItemViewer,
     kind: &str,
     own: bool,
-    rights: Option<(bool, bool)>,
+    rights: Option<Rights>,
     moderates: bool,
 ) -> ItemViewer {
-    let Some((edit_any, delete_any)) = rights else {
+    let Some(rights) = rights else {
         return ItemViewer {
             can_edit: false,
             can_delete: false,
@@ -538,10 +565,10 @@ fn managed(
     };
     // A discussion's author edits it only while it's unlocked, which the
     // feed doesn't read: staff alone are offered it here.
-    let author_edits = own && kind != "discussion";
+    let author_edits = own && rights.change_own && kind != "discussion";
     ItemViewer {
-        can_edit: edit_any || author_edits,
-        can_delete: own || delete_any || moderates,
+        can_edit: rights.edit_any || author_edits,
+        can_delete: own || rights.delete_any || moderates,
         ..viewer.clone()
     }
 }
@@ -559,6 +586,8 @@ fn render_row(page: &Shared<'_>, seen: &Seen<'_>, r: Row) -> Activity {
     // Feed posts are edited here; other kinds in their own module.
     let feed_post = r.kind == crate::KIND;
     let own = seen.ctx.owns(r.author_id);
+    let author = page.profiles.get(&r.author_id);
+    let post = crate::permissions::POST;
     let poll = doc.and_then(|d| d.poll.as_ref()).map(|def| {
         def.to_poll(
             r.object_id,
@@ -572,14 +601,14 @@ fn render_row(page: &Shared<'_>, seen: &Seen<'_>, r: Row) -> Activity {
     let viewer = seen.marks.viewer(
         r.object_id,
         r.comments_enabled,
-        feed_post && own,
+        feed_post && own && seen.changes_own && author_stands(&seen.acl, seen.ctx, author, post),
         // Group moderators delete feed posts in their group.
         feed_post
             && (own
                 || seen.moderates_all
                 || r.context_id.is_some_and(|c| seen.moderated.contains(&c))),
     );
-    let actions = row_actions(seen, &r, viewer.as_ref(), own);
+    let actions = row_actions(seen, &r, viewer.as_ref(), own, author);
     let mut activity = Activity {
         id: r.id,
         verb: r.verb,
@@ -652,10 +681,19 @@ mod tests {
             can_delete: true,
             ..ItemViewer::default()
         };
-        let may = |kind, own, rights, moderates| {
+        let may = |kind, own, rights: Option<(bool, bool)>, moderates| {
+            let rights = rights.map(|(edit_any, delete_any)| Rights {
+                create: "posts.create",
+                change_own: true,
+                edit_any,
+                delete_any,
+            });
             let m = managed(&viewer, kind, own, rights, moderates);
             (m.can_edit, m.can_delete)
         };
+        // Suspended: they may still delete their own.
+        let own = managed(&viewer, "post", true, Some(Rights::default()), false);
+        assert_eq!((own.can_edit, own.can_delete), (false, true));
         // Rules unknown: neither, even their own.
         assert_eq!(may("poll", true, None, true), (false, false));
         // A member: their own post; nobody else's, in a group they don't moderate.

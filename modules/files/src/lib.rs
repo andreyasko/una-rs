@@ -128,6 +128,7 @@ impl Family {
             kind: self.kind(),
             noun: self.kind(),
             plural: self.module(),
+            create: permissions.create,
             edit_any: permissions.edit_any,
             delete_any: permissions.delete_any,
             spam_kind: self.spam_kind(),

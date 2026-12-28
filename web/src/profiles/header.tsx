@@ -39,7 +39,7 @@ import { notify } from '../app/notify';
 import * as outbox from '../app/outbox';
 import { problemText } from '../app/problems';
 import type { Where } from '../app/router';
-import { can } from '../app/session';
+import { can, mayShow, offeredTies } from '../app/session';
 import { addedTabs, Lead, tabAt, type HeadTab, type Subject } from '../blocks/subject';
 import { HeadMenu } from '../member/head-menu';
 import type { MenuEntry } from '../ui/menu';
@@ -96,6 +96,8 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
         const guess = after(r, { followers: l.followers, following: l.following, friends: l.friends }, last.method === 'DELETE' ? 'unfollow' : 'follow');
         return guess.relation.following === r.following ? l : { ...l, ...guess.counts, viewer: guess.relation };
     };
+    /** They couldn't be read: nothing more is on its way. */
+    const [unread, setUnread] = createSignal(false);
     const [busy, setBusy] = createSignal(false);
     const [asking, setAsking] = createSignal<Action | null>(null);
     const [reporting, setReporting] = createSignal(false);
@@ -124,7 +126,9 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
                 // Kept as a view (docs/web-offline.md, "Pages from the store"): Back to this profile draws them with no request.
                 if (viaWorker()) keepView('connections', id(), c);
             },
-            () => {},
+            () => {
+                if (!gone) setUnread(true);
+            },
         );
     if (!props.connections) void load();
     // Held while shown: the stream answers them when they differ from what is kept (what changed while the profile
@@ -148,6 +152,8 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
         setBusy(true);
         const guess = after(r, { followers: was.followers, following: was.following, friends: was.friends } satisfies Counts, action);
         setLinks({ ...was, ...guess.counts, viewer: guess.relation });
+        // One who may not follow again has no such button now: the menu beside it takes focus.
+        if (action === 'unfollow' && !offeredTies()) focusMenu();
         try {
             // Kept for later (offline): drawn as made, and read again once it is sent.
             if ((await api.act(id(), action)) === api.QUEUED) return;
@@ -219,7 +225,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
         if (compact && screen() === 'phone') {
             if (mayEdit() && !mine()) list.push({ kind: 'action', value: 'edit', label: t('web.profile.edit') });
             if (r && !mine() && !r.blocking) {
-                for (const action of friendActions(friendship(r))) if (action !== 'accept') list.push({ kind: 'action', value: action, label: t(`web.profile.friend.${action}`) });
+                for (const action of offeredFriend(friendship(r))) if (action !== 'accept') list.push({ kind: 'action', value: action, label: t(`web.profile.friend.${action}`) });
                 if (links()?.can_contact) list.push({ kind: 'link', href: messageHref(id()), label: t('web.profile.message') });
             }
         }
@@ -266,10 +272,12 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
               ];
     const waiting = () => (busy() ? 'true' : undefined);
 
+    const shows = () => mayShow(profile());
+
     const cover = coverButton({
         of: id,
         // Its own account's: una-rs takes only that account's uploads for it, so staff who may edit it can't.
-        may: mine,
+        may: () => mine() && shows(),
         onAnswer: (now) => setProfile({ ...profile(), ...now }),
         changed: props.changed,
         catchUp: props.catchUp,
@@ -301,7 +309,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
             </Lead>
         ),
         actions: (size) => (
-            <div class="page-head-group" role="group" aria-label={t('web.profile.actions')} data-ui="profile-actions" aria-busy={links() ? undefined : 'true'}>
+            <div class="page-head-group" role="group" aria-label={t('web.profile.actions')} data-ui="profile-actions" aria-busy={links() || unread() ? undefined : 'true'}>
                 <Show when={mayEdit()}>
                     <button type="button" class={`button ${mine() ? 'primary ' : ''}${size()}`} data-ui="profile-edit" data-secondary={mine() ? undefined : ''} onClick={() => props.onEdit()}>
                         {t('web.profile.edit')}
@@ -317,16 +325,18 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
                                 </button>
                             }
                         >
-                            <button
-                                type="button"
-                                class={`button ${r().following ? '' : 'primary '}${size()}`}
-                                data-ui="profile-follow"
-                                aria-pressed={r().following ? 'true' : 'false'}
-                                aria-disabled={waiting()}
-                                onClick={() => void press(r().following ? 'unfollow' : 'follow')}
-                            >
-                                {t(r().following ? 'web.profile.following' : 'web.profile.follow')}
-                            </button>
+                            <Show when={r().following || offeredTies()}>
+                                <button
+                                    type="button"
+                                    class={`button ${r().following ? '' : 'primary '}${size()}`}
+                                    data-ui="profile-follow"
+                                    aria-pressed={r().following ? 'true' : 'false'}
+                                    aria-disabled={waiting()}
+                                    onClick={() => void press(r().following ? 'unfollow' : 'follow')}
+                                >
+                                    {t(r().following ? 'web.profile.following' : 'web.profile.follow')}
+                                </button>
+                            </Show>
                             <FriendControl relation={r()} busy={busy()} size={size()} press={(a) => void press(a)} />
                             <Show when={links()?.can_contact}>
                                 <a class={`button ${size()}`} data-ui="profile-message" data-secondary="" href={messageHref(id())}>
@@ -358,7 +368,7 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
         ),
         tabs,
         label: () => t('web.profile.sections'),
-        ...changing({ id: id(), page, items: () => props.page().profile_tabs?.items ?? [], may: () => mayEdit() && tabs().length > 0, changed: props.changed }),
+        ...changing({ id: id(), page, items: () => props.page().profile_tabs?.items ?? [], may: () => mayEdit() && tabs().length > 0, mayWrite: shows, changed: props.changed }),
     };
 
     return (
@@ -396,6 +406,9 @@ export function ProfileHeader(props: HeaderProps): JSX.Element {
     );
 }
 
+/** What moves a friendship on, for one offered to connect; one who isn't only takes a request back or declines one. */
+const offeredFriend = (standing: ReturnType<typeof friendship>) => friendActions(standing).filter((a) => (a !== 'befriend' && a !== 'accept') || offeredTies());
+
 /** Where the two stand as friends, and the press (or two) that moves it on; ending a friendship is in the menu. */
 function FriendControl(props: { relation: Relation; busy: boolean; size: 'mini' | 'small'; press: (a: Action) => void }): JSX.Element {
     const standing = () => friendship(props.relation);
@@ -409,7 +422,7 @@ function FriendControl(props: { relation: Relation; busy: boolean; size: 'mini' 
                 </span>
             }
         >
-            <For each={friendActions(standing())}>
+            <For each={offeredFriend(standing())}>
                 {(action, i) => (
                     <button
                         type="button"

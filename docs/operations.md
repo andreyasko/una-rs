@@ -427,10 +427,11 @@ Backups made earlier still hold what was erased since: keep them no longer
 than you need to. Restoring one brings back an account deleted after it was
 made, to be deleted again.
 
-Invitations, requests for one and agents' run logs of accounts that aren't
-deleted have no retention of their own: they are kept until someone removes
-them. What is written through the contact form goes after 30 days, whoever
-wrote it ("The contact form" below).
+Agents' run logs of accounts that aren't deleted have no retention of their
+own: they are kept until someone removes them. Invitations and requests for
+one go 90 days after they are over ("Invitations" below), and what is
+written through the contact form after 30 days, whoever wrote it ("The
+contact form" below).
 
 ## Members' data exports
 
@@ -565,3 +566,11 @@ administrator doesn't read the site's mail.
   nobody has confirmed is theirs; `reply_to` in the settings leaves it out.
   An address a header can't carry (one that isn't ASCII, for example)
   leaves it out too, and stands in the email's text either way.
+
+## Invitations
+
+An invitation holds the address it was sent to, and a request for one the
+name, address and words of whoever asked. `invites.prune` deletes both once
+they are over, daily, a thousand at a time for at most a minute each a run: an
+invitation 90 days after its link ran out, used or not, and a request 90
+days after staff decided it. A request that waits for staff is kept.

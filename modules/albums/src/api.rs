@@ -216,15 +216,15 @@ async fn create_album(
         },
     )
     .await?;
-    acl.consume(
-        state.db(),
+    let id = state.new_id()?;
+    let mut tx = state.db().rw().begin().await?;
+    acl.consume_in(
+        &mut tx,
         viewer.account_id,
         &viewer.roles,
         permissions::CREATE,
     )
     .await?;
-    let id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await?;
     let moderation = kind::check_new(
         &mut tx,
         &state,
@@ -443,7 +443,7 @@ async fn add_items(
     if viewer.profile_id != Some(item.author_id) {
         return Err(Error::forbidden("not_album_author").into());
     }
-    kind::still_posts_in(&state, &item).await?;
+    kind::check_author(&state, &viewer, &SPEC, &item).await?;
     let settings = state.settings().get::<AlbumsSettings>();
     let mut tx = state.db().rw().begin().await?;
     // So concurrent additions take distinct positions, and an album taken

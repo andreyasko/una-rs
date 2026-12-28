@@ -172,3 +172,55 @@ async fn an_unconfirmed_address_takes_nobodys_request(pool: PgPool) {
     assert_eq!(delete(&app, &auth, PASSWORD).await, StatusCode::NO_CONTENT);
     assert_eq!(named(&pool).await, theirs);
 }
+
+/// Invitations go 90 days after their links ran out and requests 90 days
+/// after staff decided them; a request that waits is kept however old, and
+/// one decided before that was noted goes by when it was made.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_is_over_goes_after_ninety_days(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    for (email, days) in [("old@example.com", 91), ("new@example.com", 89)] {
+        invite(&app, &ana, email).await;
+        sqlx::query("UPDATE invites SET expires_at = now() - make_interval(days => $2) WHERE email = $1::citext")
+            .bind(email)
+            .bind(days)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    invite(&app, &ana, "open@example.com").await;
+    for (email, status, made, decided) in [
+        ("waits@example.com", "pending", 400, None),
+        ("long-ago@example.com", "rejected", 400, Some(91)),
+        ("lately@example.com", "approved", 400, Some(89)),
+        ("unnoted@example.com", "approved", 91, None),
+        ("unnoted-new@example.com", "rejected", 89, None),
+    ] {
+        request(&app, email, status, None).await;
+        sqlx::query(
+            "UPDATE invite_requests SET created_at = now() - make_interval(days => $2),
+                 handled_at = now() - make_interval(days => $3) WHERE email = $1::citext",
+        )
+        .bind(email)
+        .bind(made)
+        .bind(decided)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    una_kernel::Job::run(una_invites::PruneInvites, app.state().clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        named(&pool).await,
+        (
+            strings(&["new@example.com", "open@example.com"]),
+            strings(&[
+                "lately@example.com",
+                "unnoted-new@example.com",
+                "waits@example.com"
+            ]),
+        )
+    );
+}

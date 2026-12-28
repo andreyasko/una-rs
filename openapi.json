@@ -15831,7 +15831,7 @@
         "tags": [
           "social"
         ],
-        "summary": "Deletes a comment: its author, the author of the item it's on, or a\nmoderator. One with replies stays as a placeholder (`Comment.deleted`),\nso that they can still be read.",
+        "summary": "Deletes a comment: its author, the author of the item it's on, a\nmoderator of the group the item is in, or staff. One with replies stays\nas a placeholder (`Comment.deleted`), so that they can still be read.",
         "operationId": "deleteComment",
         "parameters": [
           {
@@ -18812,6 +18812,21 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
+          "403": {
+            "description": "`account_suspended`: who may send nothing isn't said to be typing.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -20844,6 +20859,21 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
+          "403": {
+            "description": "As for `openGroupConversation`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "404": {
             "description": "No such event, or the viewer neither organizes nor answered it.",
             "content": {
@@ -20941,7 +20971,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`profile_required`.",
+            "description": "`profile_required` or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -22984,6 +23014,21 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
+          "403": {
+            "description": "A limited standing starts no talk, and `account_suspended` doesn't get back in one.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "404": {
             "description": "No such group, or the viewer isn't an active member of it.",
             "content": {
@@ -23758,7 +23803,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff.",
+            "description": "`account_suspended`, `banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -24113,7 +24158,7 @@
         "tags": [
           "invites"
         ],
-        "summary": "The invitations the viewer sent, newest first.",
+        "summary": "The invitations the viewer sent, newest first. One is deleted 90 days\nafter `expires_at`, used or not.",
         "operationId": "listMyInvites",
         "parameters": [
           {
@@ -24347,7 +24392,7 @@
         "tags": [
           "invites"
         ],
-        "summary": "Requests for invitations, newest first. Staff with `invites.manage`, or\nStudio's extensions part.",
+        "summary": "Requests for invitations, newest first. One is deleted 90 days after it\nwas decided. Staff with `invites.manage`, or Studio's extensions part.",
         "operationId": "listInviteRequests",
         "parameters": [
           {
@@ -32648,7 +32693,7 @@
         "tags": [
           "profiles"
         ],
-        "summary": "Edits a profile the account owns, or any profile with `edit_any`.",
+        "summary": "Edits a profile the account owns, or any profile with `edit_any`. While\nthe profile or who acts is suspended, only its texts are cleared and who\nmay see or write to it changed.",
         "operationId": "updateProfile",
         "parameters": [
           {
@@ -32693,6 +32738,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
+            "description": "`permission_denied`, or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -32704,8 +32750,7 @@
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
-            },
-            "description": "Forbidden."
+            }
           },
           "404": {
             "content": {
@@ -32819,6 +32864,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
+            "description": "`permission_denied`, or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -32830,8 +32876,7 @@
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
-            },
-            "description": "Forbidden."
+            }
           },
           "404": {
             "content": {
@@ -33229,6 +33274,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
+            "description": "`permission_denied`, or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -33240,8 +33286,7 @@
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
-            },
-            "description": "Forbidden."
+            }
           },
           "404": {
             "content": {
@@ -34596,6 +34641,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
+            "description": "`permission_denied`, or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -34607,8 +34653,7 @@
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
-            },
-            "description": "Forbidden."
+            }
           },
           "404": {
             "content": {
@@ -34800,6 +34845,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
+            "description": "`permission_denied`, or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -34811,8 +34857,7 @@
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
-            },
-            "description": "Forbidden."
+            }
           },
           "404": {
             "content": {
@@ -35000,7 +35045,7 @@
           "realtime"
         ],
         "summary": "Opens a WebSocket that receives the acting profile's messages, as JSON\ntext frames `{\"type\": ..., \"data\": ...}`. Reconnect after switching\nprofiles.",
-        "description": "To receive the change stream, send `{\"type\": \"hello\", \"protocol\": 1,\n\"cursor\": ..., \"holds\": [...], \"heads\": {...}}` (as `POST /sync` takes\nthem). The answer is always a `sync` frame shaped like `POST /sync`'s,\nand more follow as things change. `protocol` is the frames' version the\nclient speaks, 1 when left out; that first `sync` frame says the version\nthe connection uses in its own `protocol`, beside `data`. A version the\nserver no longer speaks is answered with an `error` frame,\n`unsupported_protocol`, and the socket closes with 4400.\n\nThen `{\"type\": \"hold\", \"holds\": [...], \"heads\": {...}}` adds entities and\nlists, `{\"type\": \"release\", \"holds\": [...]}` drops them (versions ignored) and\n`{\"type\": \"sync\"}` asks for a round now, such as when the app returns to\nthe foreground. A refused message is answered with an `error` frame.\n\n`{\"type\": \"subscribe\", \"topics\": [...]}` subscribes to topics such as\n`admin.dashboard`, each checked against the viewer's permissions when\nasked and again every half minute; the answer is a `subscribed` frame\nlisting what was accepted and refused. Topic messages arrive as\n`{\"type\": <topic>, \"data\": ...}`. `unsubscribe` takes the same shape.\n\nWhen what the account may do changes (its email is confirmed, a\nmoderator approves or suspends it or its profile, a role is granted or\ntaken), the socket sends `{\"type\": \"me\", \"data\": ...}`, `getMe`'s answer\nwithout `csrf_token`, at once on every server holding one of the\naccount's sockets, and checks what it holds again.\n\nThe server closes with 4401 once the session ended (signed out or\nexpired: ask who is signed in before reconnecting) and with 4403 once\nthe session acts as another profile (reconnect at once). A suspended\naccount's session stays connected with the roles it has left, as the\nhandshake would admit it.\n\nA server holding as many connections as it may (`[realtime]\nmax_connections`) answers the handshake `503 overloaded` with\n`Retry-After`. A profile that already has as many as one profile may\n(discovery's `max_connections_per_profile`) is upgraded and closed at\nonce with 1013: a browser can't read a refused handshake's status, and\nthis refusal is one its client must tell from a server that is down. A\nserver that is stopping closes every socket with 1012.",
+        "description": "To receive the change stream, send `{\"type\": \"hello\", \"protocol\": 1,\n\"cursor\": ..., \"holds\": [...], \"heads\": {...}}` (as `POST /sync` takes\nthem). The answer is always a `sync` frame shaped like `POST /sync`'s,\nand more follow as things change. `protocol` is the frames' version the\nclient speaks, 1 when left out; that first `sync` frame says the version\nthe connection uses in its own `protocol`, beside `data`, and in `rights`\nwhat the account may do by now; a later one says `rights` again once that\nis another. Where `getMe` answered another, ask it again. A version the\nserver no longer speaks is answered with an `error` frame,\n`unsupported_protocol`, and the socket closes with 4400.\n\nThen `{\"type\": \"hold\", \"holds\": [...], \"heads\": {...}}` adds entities and\nlists, `{\"type\": \"release\", \"holds\": [...]}` drops them (versions ignored) and\n`{\"type\": \"sync\"}` asks for a round now, such as when the app returns to\nthe foreground. A refused message is answered with an `error` frame.\n\n`{\"type\": \"subscribe\", \"topics\": [...]}` subscribes to topics such as\n`admin.dashboard`, each checked against the viewer's permissions when\nasked and again every half minute; the answer is a `subscribed` frame\nlisting what was accepted and refused. Topic messages arrive as\n`{\"type\": <topic>, \"data\": ...}`. `unsubscribe` takes the same shape.\n\nWhen what the account may do changes (its email is confirmed, a\nmoderator approves or suspends it or its profile, a role is granted or\ntaken), the socket sends `{\"type\": \"me\", \"data\": ...}`, `getMe`'s answer\nwithout `csrf_token`, at once on every server holding one of the\naccount's sockets, and checks what it holds again.\n\nThe server closes with 4401 once the session ended (signed out or\nexpired: ask who is signed in before reconnecting) and with 4403 once\nthe session acts as another profile (reconnect at once). A suspended\naccount's session stays connected with the roles it has left, as the\nhandshake would admit it.\n\nA server holding as many connections as it may (`[realtime]\nmax_connections`) answers the handshake `503 overloaded` with\n`Retry-After`. A profile that already has as many as one profile may\n(discovery's `max_connections_per_profile`) is upgraded and closed at\nonce with 1013: a browser can't read a refused handshake's status, and\nthis refusal is one its client must tell from a server that is down. A\nserver that is stopping closes every socket with 1012.",
         "operationId": "connectRealtime",
         "responses": {
           "101": {
@@ -45711,6 +45756,7 @@
           "roles",
           "permissions",
           "studio_roles",
+          "rights",
           "standing",
           "active_profile_id",
           "csrf_token",
@@ -45761,6 +45807,10 @@
               "null"
             ],
             "description": "For web sessions: the token to send as `X-CSRF-Token`."
+          },
+          "rights": {
+            "type": "string",
+            "description": "Names `roles`, `permissions` and `studio_roles` together: another\nvalue, others. The realtime socket's first `sync` frame says it as it\nis then, in its own `rights`, and a later one once it is another, so a\nclient that got something else here asks again."
           },
           "confirmed_until": {
             "type": [

@@ -96,6 +96,8 @@ let memory = () => 0;
 /** The outbox's sender (sync/pump.ts), once the store is open. */
 let pump: Pump | null = null;
 const hub = new Hub();
+/** What the account may do, as the socket last said it (`Me.rights`): a tab that joins compares its own. */
+let rights: string | undefined;
 const watched = new Set<string>();
 
 // What this worker's own policy refuses (the page's listener never sees it): passed on, for the page to count.
@@ -258,13 +260,15 @@ async function quietly(what: string, run: () => Maybe<unknown>) {
 function frame(text: string) {
     // The heads the server was told before this frame: its list entries are above them (read before `listed` moves them).
     const told = JSON.stringify(hub.told());
-    let parsed: { type?: string; data?: { cursor?: string; badges?: Record<string, number>; changes?: { type: string; id: string; version?: string | null; gone?: boolean }[]; lists?: Record<string, { entries?: { id: string }[] }> } };
+    let parsed: { type?: string; rights?: string; data?: { rights?: string; cursor?: string; badges?: Record<string, number>; changes?: { type: string; id: string; version?: string | null; gone?: boolean }[]; lists?: Record<string, { entries?: { id: string }[] }> } };
     try {
         parsed = JSON.parse(text);
     } catch {
         return;
     }
     const data = parsed.type === 'sync' ? parsed.data : undefined;
+    if (data) rights = parsed.rights ?? rights;
+    else if (parsed.type === 'me') rights = parsed.data?.rights;
     if (data) {
         if (data.badges) badges = { ...badges, ...data.badges };
         hub.changed(data.changes ?? []);
@@ -430,7 +434,7 @@ function fromTab(m: ToWorker) {
             send(hub.join(m.tab, m.holds, m.heads));
             watch(m.tab);
             // Joined a socket that is live: what its first frame would have said, so the tab reads again what it read before.
-            const stand = live ? JSON.stringify({ type: 'sync', protocol: 1, data: { badges } }) : undefined;
+            const stand = live ? JSON.stringify({ type: 'sync', protocol: 1, rights, data: { badges } }) : undefined;
             broadcast({ t: 'joined', k, w: id, to: m.tab, frame: stand });
             broadcast({ t: 'status', k, status });
             return;

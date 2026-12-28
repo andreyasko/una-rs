@@ -173,7 +173,8 @@ job) when the next modules' groups land.
 set how often; see where the site differs from the defaults.
 
 **Pattern:** one grid (`listPermissions` by `listRoles`): roles as
-columns in their order (suspended accounts hold nothing, so no column),
+columns in their order (a suspended account's cells can be pressed only
+where a module declares the permission for it, as the contact form's does),
 permissions as rows grouped by module, each row's header the permission's
 key and its description. A cell is ✓ or –; a cell the site set itself is
 filled and outlined, and its name says "set on this site" (`allowed, by
@@ -416,7 +417,7 @@ account) and these added:
 |---|---|
 | studio-areas | home: notices, a tile for each area, the dashboard; pinning puts an area first and is the launcher bookmark; unpinning puts it back |
 | | configuration: every group listed; "password" finds fields across groups; a match opens its group with focus in the field, labelled `form.identity.*`; saving asks to confirm; una-rs's field error shows at its field in `problem.out_of_range`'s words, with focus there; confirmed, the change saves |
-| | permissions: a named grid, roles as columns but suspended, grouped by module, one Tab stop; arrows, End and Home; Space flips a cell to an override that looks and reads different, focus kept; Delete puts it back; a permission's name opens quotas and a quota saves |
+| | permissions: a named grid, roles as columns, grouped by module, one Tab stop; arrows, End and Home; Space flips a cell to an override that looks and reads different, focus kept; Delete puts it back; a permission's name opens quotas and a quota saves |
 | | member roles: New role in a dialog, shown in the table; Delete asks, then deletes |
 | | Studio roles: owner's column holds all nine parts and can't change; a new Studio role with a part chosen, a cell gives another; Delete asks, then deletes |
 | | accounts: an email finds that account; Give and × for a member role and for a Studio role; taking the owner's own owner role is refused in `problem.owners_only`'s words beside the account |

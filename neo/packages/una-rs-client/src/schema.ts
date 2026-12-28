@@ -2749,9 +2749,9 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Deletes a comment: its author, the author of the item it's on, or a
-         *     moderator. One with replies stays as a placeholder (`Comment.deleted`),
-         *     so that they can still be read.
+         * Deletes a comment: its author, the author of the item it's on, a
+         *     moderator of the group the item is in, or staff. One with replies stays
+         *     as a placeholder (`Comment.deleted`), so that they can still be read.
          */
         delete: operations["deleteComment"];
         options?: never;
@@ -4207,7 +4207,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The invitations the viewer sent, newest first. */
+        /**
+         * The invitations the viewer sent, newest first. One is deleted 90 days
+         *     after `expires_at`, used or not.
+         */
         get: operations["listMyInvites"];
         put?: never;
         /** Invites someone: emails them the sign-up link, or returns it to share. */
@@ -4246,8 +4249,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Requests for invitations, newest first. Staff with `invites.manage`, or
-         *     Studio's extensions part.
+         * Requests for invitations, newest first. One is deleted 90 days after it
+         *     was decided. Staff with `invites.manage`, or Studio's extensions part.
          */
         get: operations["listInviteRequests"];
         put?: never;
@@ -6093,7 +6096,11 @@ export interface paths {
         delete: operations["deleteProfile"];
         options?: never;
         head?: never;
-        /** Edits a profile the account owns, or any profile with `edit_any`. */
+        /**
+         * Edits a profile the account owns, or any profile with `edit_any`. While
+         *     the profile or who acts is suspended, only its texts are cleared and who
+         *     may see or write to it changed.
+         */
         patch: operations["updateProfile"];
         trace?: never;
     };
@@ -6502,7 +6509,9 @@ export interface paths {
          *     them). The answer is always a `sync` frame shaped like `POST /sync`'s,
          *     and more follow as things change. `protocol` is the frames' version the
          *     client speaks, 1 when left out; that first `sync` frame says the version
-         *     the connection uses in its own `protocol`, beside `data`. A version the
+         *     the connection uses in its own `protocol`, beside `data`, and in `rights`
+         *     what the account may do by now; a later one says `rights` again once that
+         *     is another. Where `getMe` answered another, ask it again. A version the
          *     server no longer speaks is answered with an `error` frame,
          *     `unsupported_protocol`, and the socket closes with 4400.
          *
@@ -10009,6 +10018,13 @@ export interface components {
             studio_roles: string[];
             /** @description For web sessions: the token to send as `X-CSRF-Token`. */
             csrf_token: string | null;
+            /**
+             * @description Names `roles`, `permissions` and `studio_roles` together: another
+             *     value, others. The realtime socket's first `sync` frame says it as it
+             *     is then, in its own `rights`, and a later one once it is another, so a
+             *     client that got something else here asks again.
+             */
+            rights: string;
             /**
              * Format: date-time
              * @description Until when this session may make sensitive changes without
@@ -28847,6 +28863,16 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description `account_suspended`: who may send nothing isn't said to be typing. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found. */
             404: {
                 headers: {
@@ -29957,6 +29983,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description As for `openGroupConversation`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No such event, or the viewer neither organizes nor answered it. */
             404: {
                 headers: {
@@ -30010,7 +30046,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `profile_required`. */
+            /** @description `profile_required` or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -31142,6 +31178,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description A limited standing starts no talk, and `account_suspended` doesn't get back in one. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No such group, or the viewer isn't an active member of it. */
             404: {
                 headers: {
@@ -31548,7 +31594,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff. */
+            /** @description `account_suspended`, `banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -36779,7 +36825,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description Forbidden. */
+            /** @description `permission_denied`, or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -36852,7 +36898,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description Forbidden. */
+            /** @description `permission_denied`, or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -37093,7 +37139,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description Forbidden. */
+            /** @description `permission_denied`, or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -37887,7 +37933,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description Forbidden. */
+            /** @description `permission_denied`, or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -37999,7 +38045,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description Forbidden. */
+            /** @description `permission_denied`, or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];

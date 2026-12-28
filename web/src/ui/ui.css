@@ -127,6 +127,9 @@
 /* Tabs (tabs.tsx): the list is `.u-tabs` (controls.css); its panels sit under it. */
 .ui-tabs > .u-tabs { margin-block-end: var(--space-4); }
 .ui-tab-panel:focus-visible { outline-offset: 4px; }
+/* The panel left goes at once. UI SDK keeps it until nothing in it moves any more, a row's hover fading out included,
+   and the new one would stand under it meanwhile and then jump up. */
+.ui-tab-panel[data-ending-style] { display: none; }
 
 /* Toolbar & icon toggle groups. */
 .ui-toolbar { display: inline-flex; align-items: center; gap: 2px; flex: none; block-size: var(--control-sm); padding: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control-sm); }

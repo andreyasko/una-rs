@@ -59,8 +59,9 @@ function light(r: HTMLElement, byKeys = false, still?: 'all' | 'plate') {
     const list = h.getBoundingClientRect();
     const box = r.getBoundingClientRect();
     const look = getComputedStyle(r);
-    const drawn = list.width / h.offsetWidth;
-    const zoom = Math.abs(drawn - 1) > 0.005 ? drawn : 1;
+    // By the height it is laid out at, which `offsetHeight` rounds and no scrollbar beside its rows changes: a menu a hair
+    // under its size counts too, or its highlight would stay that much too small on the row once it is grown.
+    const zoom = list.height / Number.parseFloat(getComputedStyle(h).height) || 1;
     const press = zoom * (Number.parseFloat(look.scale) || 1);
     const w = box.width / press;
     const t = box.height / press;

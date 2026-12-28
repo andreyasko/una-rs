@@ -87,6 +87,8 @@ function MemberList(props: { group: Group; status: MemberStatus }): JSX.Element 
     let next: HTMLElement | null = null;
     // The viewer's role, as the group the API answered says it: what each row offers follows it.
     const role = () => (props.group.viewer?.status === 'active' ? props.group.viewer.role : null);
+    /** Someone suspended has their role still and can't use it, but an owner may give the group away. */
+    const actionsOn = (m: Member) => memberActions(role(), self(), m).filter((a) => (a === 'make_owner' ? props.group.viewer?.can_delete : props.group.viewer?.can_moderate));
     const self = () => activeProfile()?.id;
 
     async function more(first = false) {
@@ -171,7 +173,7 @@ function MemberList(props: { group: Group; status: MemberStatus }): JSX.Element 
         else void act(action, m);
     };
     const entries = (m: Member): MenuEntry[] =>
-        memberActions(role(), self(), m)
+        actionsOn(m)
             .filter((a) => a !== 'approve' && a !== 'decline')
             .map((a) => ({ kind: 'action', value: a, label: t(`web.groups.member.${a}`), destructive: a === 'remove' || a === 'ban' }));
 
@@ -187,7 +189,7 @@ function MemberList(props: { group: Group; status: MemberStatus }): JSX.Element 
                             <For each={l().items}>
                                 {(m) => {
                                     let row: HTMLLIElement | undefined;
-                                    const actions = () => memberActions(role(), self(), m);
+                                    const actions = () => actionsOn(m);
                                     return (
                                         <PersonRow
                                             class="group-member"

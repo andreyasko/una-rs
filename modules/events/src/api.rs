@@ -391,16 +391,16 @@ async fn create_event(
     .await?;
     let media = una_media::with_cover(input.cover_media_id, &input.media_ids);
     una_media::check_count(media.len(), settings.max_attachments)?;
-    acl.consume(
-        state.db(),
+    let id = state.new_id()?;
+    let state_now: ContentState = input.status.into();
+    let mut tx = state.db().rw().begin().await?;
+    acl.consume_in(
+        &mut tx,
         viewer.account_id,
         &viewer.roles,
         permissions::CREATE,
     )
     .await?;
-    let id = state.new_id()?;
-    let state_now: ContentState = input.status.into();
-    let mut tx = state.db().rw().begin().await?;
     let moderation = kind::check_new(
         &mut tx,
         &state,

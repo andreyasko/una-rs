@@ -16,7 +16,7 @@ import { join } from 'node:path';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 export async function messagesChecks(t) {
-    const { api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed } = t;
+    const { api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed, stand } = t;
     const s = 'messages';
     const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
     const count = (selector) => js(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
@@ -345,6 +345,13 @@ export async function messagesChecks(t) {
     const eventChip = await textOf(`${thread} [data-ui="conversation-context"]`);
     check(s, "an event's organizer opens its chat from its page", eventTalk && eventChip === words['web.messages.event_chat'], eventChip);
 
+    const theirMeetup = await api('POST', '/events', { title: `Not mine ${tag}`, starts_at: '2027-02-01T18:00:00Z', timezone: 'UTC' }, writer.token);
+    const mayEdit = (await api('GET', `/events/${theirMeetup.id}`, undefined, me.token)).viewer.can_edit;
+    await go(`/events/${theirMeetup.id}`);
+    // The whole event, which is what would draw the chat, and not what a list held of it.
+    const drawn = await until(`${q('article [data-ui="event-facts"]')} && !${q('article[aria-busy="true"]')} && document.body.textContent.includes('Not mine ${tag}')`, 8000);
+    check(s, "staff who may edit another's event aren't offered its chat, which isn't theirs", mayEdit === true && !!drawn && (await count('[data-ui="event-chat"]')) === 0, { mayEdit, drawn });
+
     // ---------- Someone else's conversation, and a guest ----------
     const elsewhere = await api('POST', '/conversations', { member_ids: [ids.other], text: 'Just us' }, writer.token);
     await go(`/messages/${elsewhere.id}`);
@@ -404,6 +411,60 @@ export async function messagesChecks(t) {
     await sleep(300);
     const topAfter = await js(`Math.round(document.querySelector('#message-${anchor} .msg-bubble').getBoundingClientRect().bottom)`);
     check(s, 'scrolled to the top, older messages come above with the scroll kept: what was read stays where it was', more && Math.abs(topAfter - topBefore) <= 3, { shownBefore, topBefore, topAfter });
+
+    // The owner's account suspended while this is open: what older messages offer follows, not the newest alone.
+    {
+        const early = await js(`document.querySelector('${thread} [data-ui="message"]:not([data-mine])').dataset.id`);
+        const deletes = async () => {
+            await focusMessage(early);
+            await clickOn(`#message-${early} [data-ui="menu-trigger"]`);
+            await until(q('[data-ui="menu-item"]'), 4000);
+            const offered = await js(`!!${q('[data-ui="menu-item"][data-value="delete"]')}`);
+            await key('Escape');
+            await until(`!${q('[role=menu]')}`, 4000);
+            return offered;
+        };
+        /** Read again until it is as `want` says, or the time is up. */
+        const settles = async (want) => {
+            for (let i = 0; i < 12; i++) {
+                if ((await deletes()) === want) return true;
+                await sleep(400);
+            }
+            return false;
+        };
+        const before = await deletes();
+        stand(me, 'suspended');
+        let without = false;
+        try {
+            without = await settles(false);
+        } finally {
+            stand(me, 'active');
+        }
+        const again = await settles(true);
+        check(s, "an older message's Delete goes with the owner's standing and comes back with it, with no reload", before && without && again, { before, without, again });
+
+        // Suspended while the messages are on their way: they were answered as it stood before.
+        const paused = [];
+        const letGo = await intercept([{ urlPattern: `*/api/v1/conversations/${crew.id}/messages*`, requestStage: 'Response' }], (p) => paused.push(p));
+        let late = null;
+        let held = 0;
+        try {
+            await go('/messages');
+            await go(`/messages/${crew.id}#message-${early}`);
+            for (let i = 0; i < 50 && paused.length < 2; i++) await sleep(100);
+            held = paused.length;
+            stand(me, 'suspended');
+            await until(ui('standing'), 10000);
+            for (const p of paused) go_on(p);
+            await letGo();
+            await until(`${q(`${thread}[data-phase="ready"]`)} && document.getElementById('message-${early}')`, 10000);
+            late = await settles(false);
+        } finally {
+            stand(me, 'active');
+        }
+        const back = await settles(true);
+        check(s, 'messages answered before a suspension and shown after it lose their Delete too', held >= 2 && late === true && back, { held, late, back });
+    }
 
     // ==================== Stage 4i: finding and keeping ====================
     const s4 = 'messages 4i';

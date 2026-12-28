@@ -64,8 +64,7 @@ impl Module for ContactModule {
             key: permissions::SEND,
             description: "Write to the site through its contact form.",
             // `roles::EVERYONE` and suspended people, who may most need to
-            // write. `una_acl` refuses a suspended session every permission
-            // all the same, so today they write signed out.
+            // write: the one permission they hold.
             granted_to: &[
                 roles::GUEST,
                 roles::ACCOUNT,

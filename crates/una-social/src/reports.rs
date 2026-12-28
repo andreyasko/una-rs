@@ -880,8 +880,8 @@ pub struct DecisionRequest {
 }
 
 /// Approves or rejects an item of any kind waiting for a moderator, such as
-/// one the spam check held. Its module learns of an approval through its
-/// moderation hook. Moderators only.
+/// one the spam check held. An album's photos and videos are decided with
+/// it. Moderators only.
 #[utoipa::path(
     post, path = "/moderation/content/{id}", tag = "moderation", operation_id = "decidePendingContent",
     params(("id" = Id, Path)), request_body = DecisionRequest,
@@ -922,8 +922,9 @@ async fn decide(
     )
     .execute(&mut *tx)
     .await?;
+    let hooks = moderation_registry.hooks(&item.kind);
     if decision == Moderation::Approved {
-        let announce = match moderation_registry.hooks(&item.kind) {
+        let announce = match hooks {
             Some(hooks) => hooks.approved(&state, &mut tx, &item).await?,
             // A kind without hooks, such as comments, isn't announced.
             None => false,
@@ -932,6 +933,8 @@ async fn decide(
             let event = una_content::ItemPublished::of(&item);
             una_kernel::publish(&mut tx, state.ids(), &event).await?;
         }
+    } else if let Some(hooks) = hooks {
+        hooks.rejected(&state, &mut tx, &item).await?;
     }
     una_acl::Record {
         action: match request.decision {

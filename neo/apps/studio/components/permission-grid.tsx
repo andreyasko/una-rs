@@ -11,11 +11,12 @@ type Permission = Schema<'PermissionInfo'>;
 type Quota = Schema<'Quota'>;
 
 /**
- * Columns: the site's roles in their order. Suspended accounts hold nothing.
- * `admin` holds every member permission by default and can be narrowed like
- * any role; Studio's parts are Studio roles', not in this grid.
+ * Whether the role can hold the permission: a suspended account only what a
+ * module declares for it, whatever the site grants. `admin` holds every
+ * member permission by default and can be narrowed like any role; Studio's
+ * parts are Studio roles', not in this grid.
  */
-const FIXED = new Set(['suspended']);
+const canHold = (p: Permission, role: string) => role !== 'suspended' || p.default_roles.includes(role);
 
 function quotaText(quota?: Quota | null): string {
     if (!quota) return 'no limit';
@@ -41,7 +42,7 @@ export function PermissionGrid({ module }: { module?: string }) {
     const [saveError, setSaveError] = useState<unknown>(null);
     const [busy, setBusy] = useState(false);
 
-    const roles = (roleList.data ?? []).filter((r) => !FIXED.has(r.key)).map((r) => r.key);
+    const roles = (roleList.data ?? []).map((r) => r.key);
     const only = module ?? picked;
     const modules = [...new Set((data ?? []).map((p) => p.module))].sort();
     const shown = (data ?? []).filter(
@@ -86,7 +87,7 @@ export function PermissionGrid({ module }: { module?: string }) {
                             </Select>
                         )}
                     </div>
-                    <p className="text-xs text-muted">Admins hold every permission, and suspended accounts none, so they have no column.</p>
+                    <p className="text-xs text-muted">Admins hold every permission unless you change it. Suspended accounts can hold only what a module allows them.</p>
                     {!shown.length && <p className="text-sm text-muted">{module ? 'This module declares no permissions.' : 'No permissions match.'}</p>}
                     <div className="overflow-x-auto rounded-lg border border-line bg-panel">
                         <table className="w-full text-sm">
@@ -108,6 +109,7 @@ export function PermissionGrid({ module }: { module?: string }) {
                                             </button>
                                         </th>
                                         {roles.map((role) => {
+                                            if (!canHold(p, role)) return <td key={role} className="px-2 py-2 text-xs text-muted">Not allowed</td>;
                                             const override = p.overrides[role];
                                             const byDefault = p.default_roles.includes(role);
                                             const choice: Choice = override ? (override.allowed ? 'allow' : 'deny') : 'default';
@@ -147,7 +149,7 @@ function Quotas({ permission, roles, busy, onSave }: {
     busy: boolean;
     onSave: (role: string, quota: Quota | null) => Promise<void>;
 }) {
-    const allowed = roles.filter((r) => (permission.overrides[r] ? permission.overrides[r].allowed : permission.default_roles.includes(r)));
+    const allowed = roles.filter((r) => canHold(permission, r) && (permission.overrides[r] ? permission.overrides[r].allowed : permission.default_roles.includes(r)));
     return (
         <Card className="space-y-4">
             <div>

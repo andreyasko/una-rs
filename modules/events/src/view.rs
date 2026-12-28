@@ -183,6 +183,7 @@ pub(crate) async fn hydrate(
     )?;
     let menu = una_social::rows::Menu::new(state, ctx, EVENT_ROW, lists::EVENTS);
     let now = state.clock().now();
+    let suspended = una_acl::RoleSet::from_names(ctx.roles.iter().cloned()).suspended();
 
     Ok(rows
         .into_iter()
@@ -197,6 +198,7 @@ pub(crate) async fn hydrate(
                     let facts = Facts {
                         item: menu.facts(v, own, r.featured),
                         rsvp,
+                        suspended,
                         state: r.state,
                         ends: r.ends_at.unwrap_or(r.starts_at),
                         now,

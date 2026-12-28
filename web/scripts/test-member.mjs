@@ -334,10 +334,10 @@ test('an item’s page, from each block that is one', () => {
     assert.equal(photo.media.length, 1);
     const event = fromBlock('events.view', { id: '7', title: 'E', starts_at: '2027-01-01T10:00:00Z', timezone: 'Europe/Riga', going_count: 3, cover: { id: 'c' }, stats: {} });
     assert.equal(event.kind, 'event');
-    assert.deepEqual(event.event, { starts_at: '2027-01-01T10:00:00Z', ends_at: null, all_day: false, timezone: 'Europe/Riga', location: null, online_url: null, capacity: null, going: 3, chat: false, cover: { id: 'c' } });
-    // Its chat is its organizer's and those who answered going or maybe (stage 4h).
-    for (const [viewer, chat] of [[{ can_edit: true }, true], [{ rsvp: 'going' }, true], [{ rsvp: 'maybe' }, true], [{ rsvp: null }, false], [null, false]])
-        assert.equal(fromBlock('events.view', { id: '7', title: 'E', starts_at: '2027-01-01T10:00:00Z', viewer }).event.chat, chat, JSON.stringify(viewer));
+    assert.deepEqual(event.event, { starts_at: '2027-01-01T10:00:00Z', ends_at: null, all_day: false, timezone: 'Europe/Riga', location: null, online_url: null, capacity: null, going: 3, answered: false, cover: { id: 'c' } });
+    // Its chat is for those who answered going or maybe, and for who made it, whom the page knows; not for who may edit it.
+    for (const [viewer, answered] of [[{ can_edit: true }, false], [{ rsvp: 'going' }, true], [{ rsvp: 'maybe' }, true], [{ rsvp: null }, false], [null, false]])
+        assert.equal(fromBlock('events.view', { id: '7', title: 'E', starts_at: '2027-01-01T10:00:00Z', viewer }).event.answered, answered, JSON.stringify(viewer));
     const talk = fromBlock('discussions.view', { id: '8', title: 'D', locked: true, resolved: true, pinned: false, stats: { replies: 4 } });
     assert.deepEqual(talk.marks, ['locked', 'resolved']);
     assert.equal(talk.counts.comments, 4);

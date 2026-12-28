@@ -52,6 +52,8 @@ Requests the API's routes don't take go to the app, inside the API's middleware 
 | Any other path, from a browser with a session | The shell carrying `GET /me` and the page as they see it (`una-first`), no `ETag`. | `private, no-store` |
 | Any other path | The shell, `index.html`, the same bytes for every path and viewer, with an `ETag` of the whole build and of the configuration it carries; `304` on a matching `If-None-Match`. A deploy that changes any file changes the tag. | `no-cache` |
 
+A request to one of `http.redirect_hosts`, the site's other names (`www.example.com`), gets none of these: it is redirected to the same path and query of `http.app_url` (`public_url` when that is unset), with `301`, or `308` for a write, and `Cache-Control: public, max-age=86400`. The proxy has to pass the `Host` header on, and has to hold a certificate for that name too. `/healthz` and `/readyz` are answered under any name, and a name that isn't listed is served as it comes. A `/.well-known/` file is redirected like the rest, and a phone that checks a site's app links follows no redirect: leave a name out of the list if apps claim it.
+
 Every HTML answer carries `[web] member_routes` and `neo_url` (`<script type="application/json" id="una-web">`), which is how the app knows which pages are its own for members. The search page (`/search`, with any query) carries `X-Robots-Tag: noindex` besides: a site's search results aren't pages for search engines to keep ([web-member-search.md](web-member-search.md)). With a CDN in front, the redirect is one more reason to bypass its cache for requests with the session cookie.
 
 A missing asset's `404` is `no-store` too: during a rolling deploy a client can get the new shell from one replica and ask an old one for a chunk it doesn't have yet, and a CDN that kept that `404` for the hashed name would keep answering it.
@@ -425,10 +427,11 @@ Backups made earlier still hold what was erased since: keep them no longer
 than you need to. Restoring one brings back an account deleted after it was
 made, to be deleted again.
 
-Invitations, requests for one and agents' run logs of accounts that aren't
-deleted have no retention of their own: they are kept until someone removes
-them. What is written through the contact form goes after 30 days, whoever
-wrote it ("The contact form" below).
+Agents' run logs of accounts that aren't deleted have no retention of their
+own: they are kept until someone removes them. Invitations and requests for
+one go 90 days after they are over ("Invitations" below), and what is
+written through the contact form after 30 days, whoever wrote it ("The
+contact form" below).
 
 ## Members' data exports
 
@@ -563,3 +566,11 @@ administrator doesn't read the site's mail.
   nobody has confirmed is theirs; `reply_to` in the settings leaves it out.
   An address a header can't carry (one that isn't ASCII, for example)
   leaves it out too, and stands in the email's text either way.
+
+## Invitations
+
+An invitation holds the address it was sent to, and a request for one the
+name, address and words of whoever asked. `invites.prune` deletes both once
+they are over, daily, a thousand at a time for at most a minute each a run: an
+invitation 90 days after its link ran out, used or not, and a request 90
+days after staff decided it. A request that waits for staff is kept.

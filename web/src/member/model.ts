@@ -193,7 +193,7 @@ export type Shown = {
      */
     actions: RowAction[];
     /** An event's time and place, and whether the viewer is in its chat (its organizer, or going or maybe). */
-    event: { starts_at: string; ends_at: string | null; all_day: boolean; timezone: string; location: string | null; online_url: string | null; capacity: number | null; going: number; cover: Media | null; chat: boolean } | null;
+    event: { starts_at: string; ends_at: string | null; all_day: boolean; timezone: string; location: string | null; online_url: string | null; capacity: number | null; going: number; cover: Media | null; answered: boolean } | null;
     /** Its state, where that isn't simply published (`draft`, `scheduled`, `hidden`), and a discussion's: `locked`, `resolved`, `pinned`. */
     marks: string[];
     /** Whether this is the whole item, or what a feed held of it while the item loads. */
@@ -322,7 +322,7 @@ export function fromBlock(blockKind: string, data: unknown): Shown | null {
                       capacity: d.capacity ?? null,
                       going: d.going_count ?? 0,
                       cover: d.cover ?? null,
-                      chat: d.viewer?.can_edit === true || d.viewer?.rsvp === 'going' || d.viewer?.rsvp === 'maybe',
+                      answered: d.viewer?.rsvp === 'going' || d.viewer?.rsvp === 'maybe',
                   }
                 : null,
         marks: [UNPUBLISHED.includes(d.state ?? '') && d.state, d.pinned && 'pinned', d.locked && 'locked', d.resolved && 'resolved'].filter((m): m is string => typeof m === 'string'),

@@ -103,4 +103,8 @@ for _ in $(seq 1 100); do
     sleep 0.2
 done
 
+# How a check changes the run's database where no route does (an account's standing): SQL on its input.
+if [[ "$PSQL" == docker* ]]; then E2E_SQL="$PSQL -U una -d $E2E_DB"; else E2E_SQL="$PSQL $DB_URL"; fi
+export E2E_SQL="$E2E_SQL -q -v ON_ERROR_STOP=1"
+
 BASE="http://localhost:$PORT" UNA_BIN="$UNA_BIN" E2E_SERVER_LOG="$LOG" E2E_SERVER_PID_FILE="$PID_FILE" node scripts/e2e.mjs "$@"

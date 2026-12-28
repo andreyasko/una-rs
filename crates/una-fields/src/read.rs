@@ -350,10 +350,14 @@ async fn viewed_profile(
         .next()
         .filter(|p| p.kind != ProfileKind::Group)
         .ok_or(Error::not_found("profile"))?;
-    state
-        .ext::<Acl>()
-        .check(roles, una_identity::permissions::PROFILES_VIEW)?;
-    let owner = viewer.account_id() == Some(profile.account_id);
+    // Their own they see whatever their standing, as the profile itself.
+    let owner =
+        viewer.account_id() == Some(profile.account_id) && profile.status != ProfileStatus::Deleted;
+    if !owner {
+        state
+            .ext::<Acl>()
+            .check(roles, una_identity::permissions::PROFILES_VIEW)?;
+    }
     if profile.status != ProfileStatus::Active
         && !owner
         && !state

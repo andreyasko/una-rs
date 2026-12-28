@@ -11,7 +11,8 @@
  * that takes the focus (and so the scroll) and gives it back. A quota's
  * numbers are checked before they go (a whole number of uses, at least
  * one; hours as typed, a decimal comma too) and una-rs's field errors show
- * at the field. Suspended accounts hold nothing, so they have no column.
+ * at the field. A suspended account holds only what a module declares for it,
+ * so its other cells can't be pressed.
  * "Only what this site changed" narrows the rows to the permissions the
  * site set for some role. Keyboard: ui/grid.tsx.
  */
@@ -30,8 +31,8 @@ type Permission = Schemas['PermissionInfo'];
 type Role = Schemas['RoleInfo'];
 type Quota = Schemas['Quota'];
 
-/** Roles that hold nothing, whatever the grid says: no column. */
-const NO_COLUMN = new Set(['suspended']);
+/** Whether the role can hold the permission: a suspended account only what is declared for it, whatever a site grants. */
+const canHold = (p: Permission, role: string) => role !== 'suspended' || p.default_roles.includes(role);
 
 export const permissionWords = (p: { key: string; description: string }) => (has(`permission.${p.key}`) ? t(`permission.${p.key}`) : p.description);
 
@@ -43,7 +44,7 @@ export function quotaText(q: Quota | null | undefined): string {
 }
 
 const holdsByDefault = (p: Permission, role: string) => p.default_roles.includes(role);
-const holdsNow = (p: Permission, role: string) => (p.overrides[role] ? p.overrides[role].allowed : holdsByDefault(p, role));
+const holdsNow = (p: Permission, role: string) => canHold(p, role) && (p.overrides[role] ? p.overrides[role].allowed : holdsByDefault(p, role));
 
 export function Permissions(): JSX.Element {
     const permissions = load(() => get<Permission[]>('/admin/permissions'));
@@ -65,7 +66,7 @@ export function Permissions(): JSX.Element {
     const backToGrid = (key: string) => {
         document.querySelector<HTMLElement>(`tr[data-permission="${CSS.escape(key)}"] [data-ui="permission-name"]`)?.focus();
     };
-    const columns = createMemo(() => [...(roles.data() ?? [])].filter((r) => !NO_COLUMN.has(r.key)).sort((a, b) => a.position - b.position));
+    const columns = createMemo(() => [...(roles.data() ?? [])].sort((a, b) => a.position - b.position));
     const shown = createMemo(() => {
         const q = filter().trim().toLowerCase();
         return (permissions.data() ?? []).filter((p) => (!changedOnly() || Object.keys(p.overrides).length > 0) && (!q || p.key.includes(q) || permissionWords(p).toLowerCase().includes(q)));
@@ -104,10 +105,12 @@ export function Permissions(): JSX.Element {
     };
     /** Flips a role's hold: an override where that differs from the default, none where it doesn't. */
     const flip = (p: Permission, role: string) => {
+        if (!canHold(p, role)) return;
         const next = !holdsNow(p, role);
         return write(p.key, role, next === holdsByDefault(p, role) ? 'reset' : { allowed: next, quota: next ? p.default_quota : null });
     };
     const cellName = (p: Permission, role: Role) => {
+        if (!canHold(p, role.key)) return t('web.studio.permissions.cell_fixed', { permission: permissionWords(p), role: role.title });
         const state = holdsNow(p, role.key) ? 'web.studio.permissions.allowed' : 'web.studio.permissions.denied';
         const source = p.overrides[role.key] ? 'web.studio.permissions.set_here' : 'web.studio.permissions.by_default';
         return t('web.studio.permissions.cell', { permission: permissionWords(p), role: role.title, state: t(state), source: t(source) });
@@ -171,13 +174,13 @@ export function Permissions(): JSX.Element {
                                                             <td>
                                                                 <button
                                                                     type="button"
-                                                                    class={`perm-cell${holdsNow(p, r.key) ? ' on' : ''}${p.overrides[r.key] ? ' override' : ''}`}
+                                                                    class={`perm-cell${holdsNow(p, r.key) ? ' on' : ''}${p.overrides[r.key] && canHold(p, r.key) ? ' override' : ''}`}
                                                                     {...cellProps(rowOf().get(p.key) ?? 0, i() + 1)}
                                                                     aria-label={cellName(p, r)}
-                                                                    aria-disabled={busy() ? 'true' : undefined}
+                                                                    aria-disabled={busy() || !canHold(p, r.key) ? 'true' : undefined}
                                                                     data-ui="permission-cell"
                                                                     data-role={r.key}
-                                                                    data-state={holdsNow(p, r.key) ? 'allowed' : 'denied'}
+                                                                    data-state={!canHold(p, r.key) ? 'fixed' : holdsNow(p, r.key) ? 'allowed' : 'denied'}
                                                                     data-source={p.overrides[r.key] ? 'override' : 'default'}
                                                                     onClick={() => void flip(p, r.key)}
                                                                     onKeyDown={(e) => {

@@ -344,6 +344,7 @@ test('the Mentions filter holds conversations with unread mentions, the others a
 test('details: a group’s owner renames, adds and removes; everyone leaves, a talk’s chat, a direct one hides', () => {
     const owner = { kind: 'group', context: null, viewer: { role: 'owner' } };
     assert.deepEqual(detailsMay(owner), { rename: true, add: true, remove: true, leave: 'leave' });
+    assert.deepEqual(detailsMay(owner, true), { rename: false, add: false, remove: false, leave: 'leave' });
     assert.deepEqual(detailsMay({ ...owner, viewer: { role: 'member' } }), { rename: false, add: false, remove: false, leave: 'leave' });
     assert.deepEqual(detailsMay({ kind: 'group', context: { kind: 'group', id: '9' }, viewer: { role: 'member' } }), { rename: false, add: false, remove: false, leave: 'leave_chat' });
     assert.deepEqual(detailsMay({ kind: 'direct', context: null, viewer: { role: 'member' } }), { rename: false, add: false, remove: false, leave: 'hide' });

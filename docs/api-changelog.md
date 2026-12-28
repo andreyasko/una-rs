@@ -15,6 +15,26 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `Me.rights`, a short name for what the account may do (its roles and
+  permissions), and `rights` beside `protocol` in the first `sync` frame
+  after a `hello`, and in a later one once it is another. Where it isn't
+  what `getMe` answered, ask `getMe` again.
+- Changed: someone suspended, unconfirmed or waiting for approval runs no
+  group and no conversation while that lasts, whatever their role in it.
+  `updateGroup`, `setMemberRole`, what
+  answers requests, removes, bans and invites, a group's pictures and tabs,
+  and in a conversation `updateConversation` with a `title`,
+  `addConversationMembers`, `removeConversationMember` of another and
+  `deleteMessage` of another's are `403` with the standing's code
+  (`account_suspended`, `profile_pending`, `email_unverified`).
+  `listGroupMembers` shows them the active members alone. `editMessage` of
+  their own is refused as `sendMessage` is, and `openGroupConversation`
+  and `openEventConversation` as `startConversation` is where there is no
+  talk yet. An owner may still give the group away or delete it. `Group.viewer` and
+  `Message.viewer` say so.
+- Fixed: `decidePendingContent` with `reject` on an album rejects its photos
+  and videos too, as rejecting it through a report does. They stayed in
+  `listPendingContent`, where one could be approved by itself.
 - New: a landing's intro (`IntroBlockData`) says which `picture` it has,
   `shapes` or `phone` (a phone with a sample feed, beside the words), and may
   have an `action`: a button with a `label` and an `href`, a path on the site
@@ -2118,6 +2138,61 @@ before, and by reading the commits between them.
   invitation, is deleted.
 - Fixed: deleting an account also ends its open links (a password reset, a
   confirmation) and removes its recovery codes.
+- Changed: someone suspended may send the contact form while signed in:
+  `getForm` for `contact.send` says `allowed`, and `sendContactMessage`
+  takes it, where it was `403 account_suspended`. An admin can take
+  `contact.send` from the `suspended` role; a grant of any other permission
+  to it has no effect.
+- Changed: a group's owner, admins and moderators may delete the comments on
+  what is in it (`deleteComment`), as they may the items, and
+  `Comment.viewer.can_delete` says so to them.
+- Changed: someone suspended, unconfirmed or waiting for approval can't
+  change what they wrote, as they can't write anything new. `updatePost`,
+  `updateDiscussion`, `updateEvent`, `updateAlbum`, `addToAlbum`,
+  `updateFeedPost`, `updatePhoto`, `updateVideo`, `updateFileItem`,
+  `updateTypeItem`, `editComment`, `addPoll`, `resolveDiscussion` and
+  `unresolveDiscussion` are `403` with what creating one answers
+  (`account_suspended`, `profile_pending`, ...), and `viewer.can_edit` is
+  `false`. They may still delete it. Nor do they delete, lock or pin what
+  others wrote in a group they moderate.
+- Changed: someone suspended (their account, or the profile they act as)
+  shows nothing new of themselves: `updateProfile` with a new
+  `display_name`, `handle` or `about`, or with a value for a field,
+  `setProfileAvatar`, `setProfileCover`, `createProfileTab`,
+  `updateProfileTab`, `joinGroup`, `rsvpEvent` and `typingInConversation`
+  are `403 account_suspended`, as is putting oneself back in a group's or
+  an event's conversation (`openGroupConversation`,
+  `openEventConversation`). What changes a profile is refused for a suspended
+  profile too when its account acts as another. They may still clear a text,
+  a picture or a tab, choose who may see or write to the profile, order its
+  tabs, leave a group and take an answer back; someone waiting for approval
+  completes their profile, joins and answers as before. `getProfile`,
+  `getProfileByHandle`, `getProfileInfo`, `getConnections`,
+  `listFollowers`, `listFollowing` and `listFriends` answer an account its
+  own profiles whatever its standing.
+- Fixed: rows offer `graph.follow` and `graph.friend` only to those who may
+  connect, or will once their address is confirmed or their profile
+  approved, and `groups.join` and `events.rsvp` to nobody suspended, but for
+  taking back a follow, a friendship, a request or an answer of `going`.
+- Changed: a text the spam check refuses (`403 spam`) costs no use of the
+  quota for writing one, for posts, discussions, events, albums, feed posts
+  and comments, as for the other kinds.
+- Changed: `listMyInvites` and `listInviteRequests` no longer have an
+  invitation 90 days after its `expires_at`, nor a request 90 days after it
+  was decided: both are deleted then. A request that waits for an answer
+  stays.
+- Module API (sites built outside this repository): a
+  `RowActionSource::load` also gets the acting profile's `roles`, and leaves
+  out what its routes would refuse them. `una_acl::RoleSet::check_not_suspended`
+  and `una_identity::check_shows` refuse someone suspended what takes no
+  permission and others would see.
+- Module API (sites built outside this repository): `KindSpec` has `create`,
+  the permission to write one of the kind. `una_social::kind::check_author`
+  takes the place of `still_posts_in`: it also refuses an author who is
+  suspended or waits for approval. `una_content::Contexts::moderates` takes
+  the viewer, not a profile. A module that counts a use of its quota
+  before the spam check should count it in the same transaction
+  (`Acl::consume_in`), as the modules here do.
 
 ## 0.6.0 (16 November 2026)
 

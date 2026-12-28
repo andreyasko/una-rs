@@ -34,6 +34,12 @@ bind = "127.0.0.1:8080"        # other addresses need secret_key set
 admin_bind = "127.0.0.1:9464"  # /metrics and /healthz, without sign-in: keep it off the public network
 public_url = "http://localhost:8080"   # how clients reach this server; https turns secure cookies on
 # app_url = "http://localhost:3000"    # the web app, for links in emails; public_url when unset
+# Other names whose DNS points here, such as "www.example.com": a request to
+# one is redirected (301, or 308 for a write) to the same path of app_url, or
+# of public_url when that is unset. Bare host names, and not the site's own. A
+# proxy in front has to pass the Host header on. Names not listed are served
+# as they come.
+redirect_hosts = []
 cors_origins = []              # other origins whose pages may call the API with cookies
 request_timeout_ms = 30000     # a request still unanswered by then gets 503 timeout
 # The most requests one process answers at once. One more is refused at once

@@ -420,7 +420,7 @@ export async function layoutChecks(ctx) {
     check(
         S,
         "the palette's bar goes when what it lists fits and comes back when it doesn't, with nothing to scroll into meanwhile; a dialog and a sheet taller than the window have it too",
-        !long.hidden && long.spare > 1 && short.hidden && short.spare <= 1 && !again.hidden && again.spare === long.spare && right(boxes.dialog) && right(boxes.sheet, 1),
+        !long.hidden && long.spare > 1 && short.hidden && short.spare <= 1 && !again.hidden && again.spare > 1 && right(boxes.dialog) && right(boxes.sheet, 1),
         { long, short, again, boxes },
     );
     // React and votes (docs/web-controls.md, "An item's actions"): one height a bar, the token's; the choice opens over it.

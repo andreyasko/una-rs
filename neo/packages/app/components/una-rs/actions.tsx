@@ -1,5 +1,5 @@
 /** What a viewer can do on una-rs items: react, save, repost, comment, follow, join, subscribe. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { InputMulti, NeoButton, NeoButtonLink, NeoButtonRef } from 'app/design/controls';
@@ -286,18 +286,22 @@ export function ItemActions({ id, viewer, stats, href, edit, activity }: {
 }
 
 /** A text box and a send button; sends `body` and clears on success. */
-function Composer({ placeholder, submitLabel, onSend, autoFocus, minLines = 1 }: {
+function Composer({ placeholder, submitLabel, onSend, onWritten, autoFocus, minLines = 1 }: {
     placeholder: string;
     submitLabel: string;
     onSend: (text: string) => Promise<string | null>;
+    /** Whether there are words in the box, as that changes. */
+    onWritten?: (written: boolean) => void;
     autoFocus?: boolean;
     minLines?: number;
 }) {
     const [text, setText] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const written = !!text.trim();
+    useEffect(() => onWritten?.(written), [onWritten, written]);
     const send = async () => {
-        if (!text.trim() || busy) return;
+        if (!written || busy) return;
         setBusy(true);
         setError(null);
         const failure = await onSend(text);
@@ -317,7 +321,7 @@ function Composer({ placeholder, submitLabel, onSend, autoFocus, minLines = 1 }:
             />
             <Row className="items-center justify-end gap-3">
                 {!!error && <Text role="alert" className="flex-1 text-sm text-destructive-text">{error}</Text>}
-                <NeoButton style="borderedProminent" controlSize="small" label={submitLabel} loading={busy} disabled={!text.trim()} onPress={() => void send()} />
+                <NeoButton style="borderedProminent" controlSize="small" label={submitLabel} loading={busy} disabled={!written} onPress={() => void send()} />
             </Row>
         </View>
     );
@@ -371,18 +375,25 @@ export function WaitingWrites({ kind, target }: { kind: string; target: string }
     );
 }
 
-/** Writes a comment on an item, or a reply to a comment. */
-export function CommentComposer({ targetId, parentId, onPosted, autoFocus }: {
+/**
+ * Writes a comment on an item, or a reply to a comment, and shows what waits to be sent from it. Once the viewer may
+ * comment no more (`allowed`), the box stays while there are words in it, to keep them.
+ */
+export function CommentComposer({ targetId, parentId, onPosted, autoFocus, allowed = true }: {
     targetId: string;
     parentId?: string;
+    allowed?: boolean;
     onPosted: (comment: Schema<'Comment'>) => void;
     autoFocus?: boolean;
 }) {
     const { t } = useTranslation();
     const refusal = useRefusal();
+    const [written, setWritten] = useState(false);
+    if (!allowed && !written) return <WaitingWrites kind="comment" target={parentId ?? targetId} />;
     return (
         <View className="gap-2">
             <Composer
+                onWritten={setWritten}
                 placeholder={parentId ? t('Write a reply') : t('Write a comment')}
             submitLabel={parentId ? t('Reply') : t('Comment')}
             autoFocus={autoFocus}

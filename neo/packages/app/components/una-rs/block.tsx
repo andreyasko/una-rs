@@ -102,6 +102,7 @@ function CommentsBlock({ block }: { block: TypedBlock<'social.comments'> }) {
                 (currentUser ? (
                     <CommentComposer
                         targetId={target}
+                        allowed={currentUser.can_comment !== false}
                         onPosted={() => void refreshLists(qc, (e) => e.includes(`/content/${target}/comments`))}
                     />
                 ) : (

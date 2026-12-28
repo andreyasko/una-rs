@@ -184,6 +184,12 @@ impl Settings {
             DecodeError::Invalid(errors) => Error::Invalid(errors),
             DecodeError::Malformed(message) => Error::invalid("value", "malformed", message),
         })?;
+        let stored = sqlx::query_scalar!(
+            "SELECT value FROM settings WHERE key = $1 FOR UPDATE",
+            entry.key
+        )
+        .fetch_optional(&mut *conn)
+        .await?;
         sqlx::query!(
             "INSERT INTO settings (key, value) VALUES ($1, $2)
              ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
@@ -197,10 +203,14 @@ impl Settings {
             &format!("{}{}", listener::SETTINGS_CHANGED, entry.key),
         )
         .await?;
+        // What this server answered with until now counts too: a row changed
+        // by hand reaches it with this save.
+        let answered = self.0.values.load().get(entry.key).map(entry.encode);
         Ok(WrittenSettings {
             settings: self.clone(),
             key: entry.key,
             typed,
+            changed: stored.as_ref() != Some(&normalized) || answered.as_ref() != Some(&normalized),
             normalized,
         })
     }
@@ -301,10 +311,17 @@ pub struct WrittenSettings {
     settings: Settings,
     key: &'static str,
     typed: Erased,
+    changed: bool,
     normalized: Value,
 }
 
 impl WrittenSettings {
+    /// Whether what is stored is another value than before, as the first
+    /// one saved always is.
+    pub fn changed(&self) -> bool {
+        self.changed
+    }
+
     /// The normalized value as it is stored, before the commit: what an
     /// audit row written in the same transaction records.
     pub fn value(&self) -> &Value {

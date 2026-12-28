@@ -97,10 +97,31 @@ export function rsMenu(name: string): Promise<Schema<'MenuItem'>[]> {
     return menuItems(name);
 }
 
+const askMenu = (name: string) =>
+    unaRsRequest<Schema<'Menu'>>(`/api/v1/layout/menus/${name}?platform=${Platform.OS === 'web' ? 'web' : 'native'}`);
+
+/**
+ * Asks again for the menus asked for so far, whatever their age, and answers whether
+ * all came. One that doesn't come stays as it was.
+ */
+export async function refreshMenus(): Promise<boolean> {
+    const came = await Promise.all(
+        [...menuCache.keys()].map(async (name) => {
+            const response = await askMenu(name);
+            if (response.status !== 200) return false;
+            const items = response.body?.items ?? [];
+            void store.setMeta('menu:' + name, items);
+            menuCache.set(name, { at: Date.now(), items: Promise.resolve(items) });
+            return true;
+        }),
+    );
+    return came.every(Boolean);
+}
+
 function menuItems(name: string): Promise<Schema<'MenuItem'>[]> {
     const cached = menuCache.get(name);
     if (cached && Date.now() - cached.at < MENU_TTL_MS) return cached.items;
-    const items = unaRsRequest<Schema<'Menu'>>(`/api/v1/layout/menus/${name}?platform=${Platform.OS === 'web' ? 'web' : 'native'}`).then(async (response) => {
+    const items = askMenu(name).then(async (response) => {
         if (response.status === 200) {
             const found = response.body?.items ?? [];
             void store.setMeta('menu:' + name, found);

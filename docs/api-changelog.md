@@ -23,6 +23,10 @@ before, and by reading the commits between them.
   have an `action`: a button with a `label` and an `href`, a path on the site
   or an http or https address. A translation may word the button too. An
   intro saved without them is answered with `shapes` and no button.
+- Fixed: a deleted profile's answers to events go with it, as its group
+  memberships do, whether it was deleted alone or with its account:
+  `Event.going_count` goes down and a full event has its place again. Those
+  deleted before lose theirs with the upgrade.
 - Changed: `config.changed` is also sent when an admin saves settings
   (`updateSettings`), turns a module on or off (`setModule`), changes what a
   role may do (`setGrant`, `resetGrant`) or stops the agents, not only when

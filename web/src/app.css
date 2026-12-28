@@ -41,10 +41,10 @@ main:focus, main h1:focus { outline: none; }
 @media (max-width: 1023px) {
     :root[data-bar='hidden'] .bar { transform: translateY(-100%); }
 }
-/* A website's header (the guests' default, `header_width`): the bar's content keeps to a 1280 px column, edge to edge
- * with a wide page's, while its line and background span the window. Padding, not a wrapper, so the parts stay the
+/* A website's header (the guests' default, `header_width`): the bar's content keeps to --site-width, edge to edge
+ * with a wide page's and the footer's, while its line and background span the window. Padding, not a wrapper, so the parts stay the
  * bar's children for frame/fit.ts and the sections' rules. */
-.bar[data-width='contained'] { padding-inline: max(var(--space-4), calc((100% - 1280px) / 2 + var(--space-4))); }
+.bar[data-width='contained'] { padding-inline: max(var(--space-4), calc((100% - var(--site-width)) / 2 + var(--space-4))); }
 @media (min-width: 1024px) {
     .bar { position: fixed; inset-inline: 0; }
     #app:has(> .bar) { padding-block-start: var(--bar-visible-height, var(--bar-height)); }
@@ -116,7 +116,7 @@ main:focus, main h1:focus { outline: none; }
 
 /* Pages & unified server-driven multi-column layout grid (shared by SSR, guest takeover, and member pages). */
 /* 16 px all around at every width. */
-.page { padding: var(--space-4); margin-inline: auto; max-inline-size: 1200px; }
+.page { padding: var(--space-4); margin-inline: auto; max-inline-size: var(--site-width); }
 @media (min-width: 1024px) {
     :root:not([data-bar='hidden']) { --sticky-top: calc(var(--bar-visible-height) + var(--space-4)); }
 }
@@ -124,7 +124,7 @@ main:focus, main h1:focus { outline: none; }
 .layout-page { --layout-gap: var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--layout-gap); align-content: start; }
 .layout-page[data-width='narrow'] { max-inline-size: var(--content-width); }
 .layout-page[data-width='standard'] { max-inline-size: 1080px; }
-.layout-page[data-width='wide'] { max-inline-size: 1280px; }
+.layout-page[data-width='wide'] { max-inline-size: var(--site-width); }
 .layout-page[data-width='full'] { max-inline-size: none; }
 .layout-page[data-pad-hidden~='desktop'] { padding-inline: 0; --page-bleed: 0px; }
 .layout-page[data-gap-hidden~='desktop'] { --layout-gap: 0px; }
@@ -263,7 +263,7 @@ main:focus, main h1:focus { outline: none; }
 .shell:is([data-layout='rail'], [data-skeleton]) > .site-footer { grid-column: 2; }
 .shell:has(> main :is([data-endless], [data-footer='off'])) > .site-footer { display: none; }
 .site-footer { color: var(--muted); font-size: var(--text-s); line-height: 1.5; }
-.site-footer-inner { max-inline-size: 1200px; margin-inline: auto; padding: var(--space-5) var(--space-4); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
+.site-footer-inner { max-inline-size: var(--site-width); margin-inline: auto; padding: var(--space-5) var(--space-4); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
 .site-footer-links, .site-footer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
 .site-footer-meta { margin-inline-start: auto; }
 .site-footer a:not(.button) { color: inherit; text-decoration: none; }

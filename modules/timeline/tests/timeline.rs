@@ -861,6 +861,81 @@ async fn hot_and_for_you(pool: PgPool) {
     assert_eq!(guest.len(), 3);
 }
 
+/// The ranking goes through more posts than it scores at once, and drops the
+/// scores of what cooled down or left the window wherever it stands.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn hot_scores_are_computed_a_batch_at_a_time(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let first = app.state().new_id().unwrap().get();
+    // Nothing here holds a copy of these rows to be told of.
+    for table in ["content", "content_stats", "activities"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "ALTER TABLE {table} DISABLE TRIGGER USER"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for sql in [
+        "INSERT INTO content (id, kind, author_id, audience, state, published_at)
+         SELECT $1 + i, 'timeline.post', $2, 'public', 'published', now() FROM generate_series(1, 10001) i",
+        "INSERT INTO content_stats (content_id, reactions)
+         SELECT $1 + i, 5 FROM generate_series(1, 10001) i WHERE $2::bigint IS NOT NULL
+         ON CONFLICT (content_id) DO UPDATE SET reactions = 5",
+        "INSERT INTO activities (id, verb, actor_id, object_id, owner_id)
+         SELECT $1 + i, 'posted', $2, $1 + i, $2 FROM generate_series(1, 10001) i",
+    ] {
+        sqlx::query(sql)
+            .bind(first)
+            .bind(ana.profile_id.get())
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let scored = async || -> Vec<i64> {
+        sqlx::query_scalar("SELECT activity_id - $1 FROM hot_scores ORDER BY activity_id")
+            .bind(first)
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+    };
+    let rank = async || {
+        una_timeline::RankHot
+            .run(app.state().clone())
+            .await
+            .unwrap()
+    };
+    rank().await;
+    assert_eq!(scored().await, (1..=10_001).collect::<Vec<i64>>());
+    let scores: i64 = sqlx::query_scalar("SELECT count(DISTINCT score) FROM hot_scores")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(scores, 1, "scored as of one moment");
+
+    // Some in each batch cool down, at its ends too, and one leaves the window.
+    let cooled = [1i64, 5_000, 5_001, 7_000, 10_001];
+    sqlx::query("UPDATE content_stats SET reactions = 0 WHERE content_id - $1 = ANY($2)")
+        .bind(first)
+        .bind(cooled.as_slice())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "WITH old AS (INSERT INTO activities (id, verb, actor_id, object_id)
+                      SELECT 5, 'reposted', $1, object_id FROM activities LIMIT 1 RETURNING id)
+         INSERT INTO hot_scores (activity_id, score) SELECT id, 9 FROM old",
+    )
+    .bind(ana.profile_id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+    rank().await;
+    let left: Vec<i64> = (1..=10_001).filter(|i| !cooled.contains(i)).collect();
+    assert_eq!(scored().await, left);
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn followers_hear_about_new_activity(pool: PgPool) {
     let app = app(&pool).await;

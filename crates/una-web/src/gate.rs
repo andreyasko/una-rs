@@ -401,6 +401,10 @@ mod tests {
             "/request-invite",
             "/contact",
             "/unsubscribe",
+            // What the site says about itself, which the menus and the footer link to.
+            "/about",
+            "/terms",
+            "/privacy",
         ] {
             assert!(gate.answers(path), "{path}");
         }

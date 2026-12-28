@@ -584,8 +584,15 @@ impl ForYou {
     }
 }
 
+/// Posts scored per statement.
+const RANK_BATCH: i64 = 5_000;
+
 /// Recomputes hot scores for recent posts in place, and drops posts that
-/// cooled down or left the window.
+/// cooled down or left the window. A batch at a time: a busy site's whole
+/// window takes longer than one statement may. Each commits by itself, so the
+/// feed mixes scores of two runs until the last is done. It has no time
+/// budget (`una_kernel::jobs::in_batches`): every run starts from the oldest
+/// post, and one that stopped early would never reach the newest.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct RankHot;
 
@@ -596,34 +603,69 @@ impl Job for RankHot {
         let settings = state.settings().get::<TimelineSettings>();
         let since =
             state.clock().now() - chrono::Duration::hours(i64::from(settings.hot_window_hours));
-        let oldest = Id::min_at(since.timestamp_millis());
-        let mut tx = state.db().rw().begin().await?;
+        let oldest = Id::min_at(since.timestamp_millis()).get();
+        let db = state.db().rw();
+        // Every batch is scored as of one moment, so posts rank by what they
+        // got and not by when their batch was reached.
         let started = sqlx::query_scalar!(r#"SELECT clock_timestamp() AS "t!""#)
-            .fetch_one(&mut *tx)
+            .fetch_one(db)
             .await?;
-        sqlx::query!(
-            "INSERT INTO hot_scores (activity_id, score, computed_at)
-             SELECT a.id,
-                    (s.reactions + 2 * s.comments + 3 * s.reposts)::float8
-                        / power(GREATEST(EXTRACT(EPOCH FROM (now() - a.created_at))::float8 / 3600, 0) + 2, $3),
-                    clock_timestamp()
-             FROM activities a
-             JOIN content c ON c.id = a.object_id
-             JOIN content_stats s ON s.content_id = c.id
-             WHERE a.verb = 'posted' AND a.id >= $1 AND c.state = 'published' AND c.moderation = 'approved'
-               AND s.reactions + s.comments + s.reposts >= $2
-             ON CONFLICT (activity_id) DO UPDATE SET score = EXCLUDED.score, computed_at = EXCLUDED.computed_at",
-            oldest.get(),
-            i32::try_from(settings.hot_min_engagement).unwrap_or(i32::MAX),
-            settings.hot_gravity,
-        )
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query!("DELETE FROM hot_scores WHERE computed_at < $1", started)
-            .execute(&mut *tx)
+        sqlx::query!("DELETE FROM hot_scores WHERE activity_id < $1", oldest)
+            .execute(db)
             .await?;
-        tx.commit().await?;
-        Ok(())
+        let mut from = oldest;
+        loop {
+            let batch = sqlx::query!(
+                r#"SELECT count(*) AS "read!", max(id) AS last FROM (
+                       SELECT id FROM activities WHERE verb = 'posted' AND id >= $1 ORDER BY id LIMIT $2
+                   ) batch"#,
+                from,
+                RANK_BATCH,
+            )
+            .fetch_one(db)
+            .await?;
+            let Some(last) = batch.last else {
+                return Ok(());
+            };
+            // By its range and not joined to the batch's rows, which have no
+            // index: just after an import, before Postgres has counted the
+            // tables, that compared each post with every other.
+            sqlx::query!(
+                "INSERT INTO hot_scores (activity_id, score, computed_at)
+                 SELECT a.id,
+                        (s.reactions + 2 * s.comments + 3 * s.reposts)::float8
+                            / power(GREATEST(EXTRACT(EPOCH FROM ($5 - a.created_at))::float8 / 3600, 0) + 2, $4),
+                        clock_timestamp()
+                 FROM activities a
+                 JOIN content c ON c.id = a.object_id
+                 JOIN content_stats s ON s.content_id = c.id
+                 WHERE a.verb = 'posted' AND a.id BETWEEN $1 AND $2
+                   AND c.state = 'published' AND c.moderation = 'approved'
+                   AND s.reactions + s.comments + s.reposts >= $3
+                 ORDER BY a.id
+                 ON CONFLICT (activity_id) DO UPDATE SET score = EXCLUDED.score, computed_at = EXCLUDED.computed_at",
+                from,
+                last,
+                i32::try_from(settings.hot_min_engagement).unwrap_or(i32::MAX),
+                settings.hot_gravity,
+                started,
+            )
+            .execute(db)
+            .await?;
+            // What this batch passed over that had a score before.
+            sqlx::query!(
+                "DELETE FROM hot_scores WHERE activity_id BETWEEN $1 AND $2 AND computed_at < $3",
+                from,
+                last,
+                started,
+            )
+            .execute(db)
+            .await?;
+            if batch.read < RANK_BATCH {
+                return Ok(());
+            }
+            from = last + 1;
+        }
     }
 }
 

@@ -123,6 +123,8 @@ export async function messagesChecks(t) {
     await go(`/messages/${cid}`);
     await until(`${messageWith(first)}`, 8000);
     await js(`${q(`${thread} [data-ui="editor-text"]`)}.focus()`);
+    // The inbox beside it is read once more when the page's stream opens: that isn't the message's doing.
+    await until(`performance.getEntriesByName('una-realtime-live').length > 0`, 15_000);
     await sleep(300);
     mark = sent.length;
     const reply = `Are you in? ${tag}`;

@@ -18,6 +18,16 @@ async fn app(pool: &PgPool) -> TestApp {
     TestApp::with_modules(pool, modules::all(), |_| {}).await
 }
 
+async fn created(app: &TestApp, uri: &str, who: &Member, body: Value) -> Value {
+    let reply = app.post(uri, &who.auth, body).await;
+    assert!(reply.status.is_success(), "{uri}: {}", reply.body);
+    reply.body
+}
+
+fn id(body: &Value) -> String {
+    body["id"].as_str().unwrap().to_owned()
+}
+
 async fn organization(app: &TestApp, member: &Member) -> Id {
     let org = app.organization_by(member).create().await;
     org.id.parse().unwrap()

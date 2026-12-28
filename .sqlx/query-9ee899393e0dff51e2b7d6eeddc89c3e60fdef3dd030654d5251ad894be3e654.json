@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE profiles SET status = 'suspended', updated_at = now()\n           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'\n           RETURNING id AS \"id: Id\"",
+  "query": "UPDATE profiles SET status = 'suspended', updated_at = now()\n           WHERE account_id = ANY($1) AND kind <> 'group' AND status <> 'deleted'\n           RETURNING id AS \"id: Id\"",
   "describe": {
     "columns": [
       {
@@ -17,12 +17,12 @@
     ],
     "parameters": {
       "Left": [
-        "Int8"
+        "Int8Array"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "1b26b1e371c4f28087f2c27d125dfc533ccdf35da15aa9d61d6737ddb3e2ca37"
+  "hash": "9ee899393e0dff51e2b7d6eeddc89c3e60fdef3dd030654d5251ad894be3e654"
 }

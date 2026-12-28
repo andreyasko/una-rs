@@ -663,11 +663,9 @@ How A5 built it (22 November):
   item's stored document (`content_docs`) names its author by id, so what
   the profile wrote shows no picture from the next read. A deleted profile
   takes no new picture either: staff get `404`, and the importer skips one
-  that is deleted, or whose account is (`deleted_in_una_rs`). An account a
-  full import deletes, as UNA no longer has it, publishes no event; the
-  same run takes its profiles' pictures off. Profiles deleted before this
-  had theirs let go by a migration (docs/upgrade.md, "pictures of deleted
-  profiles").
+  that is deleted, or whose account is (`deleted_in_una_rs`). Profiles
+  deleted before this had theirs let go by a migration (docs/upgrade.md,
+  "pictures of deleted profiles").
 - **One upload, several uses (24 December).** An upload may be a message's
   file and then its author's avatar, or an avatar and then a post's
   attachment. It goes when the last thing showing it lets it go, whichever
@@ -683,6 +681,24 @@ How A5 built it (22 November):
   each place that takes an upload would have to know all the others. Two
   orders are refused, as before: a message doesn't take an upload something
   keeps already, and a profile doesn't take one attached to an item.
+- **Imports keep deletions (24 December).** A profile deleted here on its
+  own stays deleted on every later import, and its fields, ties,
+  memberships, levels, marks and pictures aren't brought again
+  (`people::gone` in the importer is the one test of it), nor is anything
+  UNA has of its writing that no run had brought. What was erased with
+  `delete_content`, here or by `POST /me/delete`, stays erased while UNA
+  still has it: an item the importer remembers bringing and that has no
+  row was deleted here (`content::gone`), and nothing UNA has on it is
+  brought. The same goes for a group and what was posted in it. An account
+  a full import deletes, as UNA no longer has it, loses what one deleted
+  by its member does: both go through
+  `una_identity::deletion::erase_accounts_in`, which takes the email, the
+  password, the second factor and the sessions, hides the profiles, erases
+  their fields and publishes `identity.profile_deleted` for each, in the
+  caller's transaction. Who may go is the caller's to check: `POST
+  /me/delete` refuses the last admin and last owner, and the importer keeps
+  them. The importer deletes no content of the account's
+  (`parity/EXPECTED_DIFFS.md`, "Deleted in una-rs").
 - **Sensitive grants are owners'.** `setGrant` of a sensitive permission
   and `createRole` copying one are owners' alone (`403 owners_only`), and
   never to `guest`, `account`, `unconfirmed`, `pending`, `suspended` or

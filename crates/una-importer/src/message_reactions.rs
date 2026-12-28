@@ -228,9 +228,16 @@ async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()>
     let mut tx = import.state.db().rw().begin().await?;
     let held: Vec<&Written> = remembered.values().collect();
     let there = still_there(&mut tx, import, &held).await?;
+    let by: Vec<i64> = rows
+        .iter()
+        .filter_map(|r| import.id(Entity::Profile, int(r, "user_id")))
+        .map(Id::get)
+        .collect();
+    let gone = crate::people::gone(&mut *tx, &by).await?;
     let known = Known {
         remembered: &remembered,
         messages: &messages,
+        gone: &gone,
         there: &there,
     };
     let (outcomes, replaced) = outcomes(import, rows, &known, &settings.reactions);
@@ -261,6 +268,8 @@ struct Known<'k> {
     remembered: &'k HashMap<i64, Written>,
     /// The messages the jots became, and whether they were deleted.
     messages: &'k HashMap<i64, (Id, bool)>,
+    /// The profiles deleted here, whose reactions went with them.
+    gone: &'k HashSet<Id>,
     there: &'k HashSet<(i64, i64, String)>,
 }
 
@@ -355,8 +364,11 @@ fn outcomes<'k>(
                 replaced.push(before);
             }
         }
-        let outcome = if import.id(Entity::Profile, by).is_none() {
+        let profile = import.id(Entity::Profile, by);
+        let outcome = if profile.is_none() {
             Outcome::Skip("no_profile")
+        } else if profile.is_some_and(|p| known.gone.contains(&p)) {
+            Outcome::Skip("deleted_in_una_rs")
         } else {
             match (message, written) {
                 (None, _) => Outcome::Skip("no_message"),

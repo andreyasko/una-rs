@@ -53,8 +53,6 @@ una-search = { workspace = true }
 una-social = { workspace = true }
 una-testkit = { workspace = true }
 una-timeline = { workspace = true }
-
-image = { workspace = true }
 serde_json = { workspace = true }
 
 [lints]

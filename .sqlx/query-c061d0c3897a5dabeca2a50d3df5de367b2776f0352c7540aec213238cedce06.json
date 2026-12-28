@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "DELETE FROM media\n         WHERE id = $1 AND content_id IS NULL AND expires_at IS NOT NULL AND NOT media_held(id)\n         RETURNING storage_key, variants",
+  "query": "UPDATE media SET state = 'failed', expires_at = now()\n         WHERE id = $1 AND content_id IS NULL AND expires_at IS NOT NULL AND NOT media_held(id)\n         RETURNING storage_key, variants",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       false
     ]
   },
-  "hash": "1c010ffcf2a56a59839a4403467d6330568cf720ce683f3039bb740476868139"
+  "hash": "c061d0c3897a5dabeca2a50d3df5de367b2776f0352c7540aec213238cedce06"
 }

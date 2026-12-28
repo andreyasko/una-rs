@@ -38,8 +38,9 @@ impl DomainEvent for ProfileUpdated {
 }
 
 /// A person or organization profile went: deleted by its owner
-/// (`DELETE /profiles/{id}`), or with its account (`POST /me/delete`), whose
-/// profiles are suspended. Published in the deletion's transaction, once a
+/// (`DELETE /profiles/{id}`), or with its account (`POST /me/delete`, or a
+/// full import of a UNA that has the account no more), whose profiles are
+/// suspended. Published in the deletion's transaction, once a
 /// profile. Modules clean up what they hold of it from here, each
 /// idempotently.
 ///

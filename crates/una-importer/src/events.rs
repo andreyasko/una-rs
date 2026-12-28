@@ -55,7 +55,7 @@ use una_content::html::sanitize;
 use una_content::{Audience, ContentState, Moderation};
 use una_core::Id;
 
-use crate::content::{Item, deleted_here, placement, remove_missing, upsert_item};
+use crate::content::{Item, deleted_here, placement, read_row, remove_missing, upsert_item};
 use crate::map::{self, Entity};
 use crate::php;
 use crate::source::{clip, int, missing_table, text, time};
@@ -327,7 +327,8 @@ async fn read_known(import: &Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<Kn
             )
         })
         .collect();
-    let deleted = deleted_here(import, Entity::Event, known.iter().copied()).await?;
+    let ids = rows.iter().map(|r| read_row(r, Entity::Event));
+    let deleted = deleted_here(import, Entity::Event, ids).await?;
     let legacy: Vec<i64> = known.iter().map(|k| k.0).collect();
     let written = remembered(import, &legacy).await?;
     let changed = changed_here(import, &written, &known).await?;

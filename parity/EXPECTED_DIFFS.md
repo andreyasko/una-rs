@@ -46,19 +46,56 @@ as sites run it today. una-rs's own rules are in
 
 ## Deleted in una-rs
 
-An imported post, discussion, timeline post, photo, video, file, album or
-album item that its member or a moderator deletes in una-rs stays deleted.
-UNA still has its copy, and a run reads that copy again when UNA changes it
-or the run is `--full`; the importer then leaves the item, and its files,
-as they are and counts it `deleted_in_una_rs`. No status of UNA's becomes
-`deleted` here (hidden and unknown ones become `hidden`), and what a full
-run removes because UNA lost it is forgotten as it is removed, so the
-importer can tell the two apart: an item it removed itself comes back
-when UNA has it again. A comment deleted here stays deleted as well, and
-one edited here keeps its text: the importer never writes a comment's
-state, nor a text someone changed. Marks on what was deleted here
-(reactions, votes, favorites, reports) aren't brought, and are counted
-`deleted_in_una_rs` too.
+An imported post, discussion, event, timeline post, photo, video, file,
+album or album item that its member or a moderator deletes in una-rs stays
+deleted. UNA still has its copy, and a run reads that copy again when UNA
+changes it or the run is `--full`; the importer then leaves the item, and
+its files, as they are and counts it `deleted_in_una_rs`. No status of
+UNA's becomes `deleted` here (hidden and unknown ones become `hidden`), and
+what a full run removes because UNA lost it is forgotten as it is removed,
+so the importer can tell the two apart: an item it removed itself comes
+back when UNA has it again. An item erased for good, with its member's
+account or profile (`delete_content`) or with its group, has no row here
+any more; the importer remembers bringing it, and that is how it tells. A
+comment deleted here stays deleted as well, one erased here gets neither
+its words nor its author back, and one edited here keeps its text: the
+importer never writes a comment's state, nor a text someone changed. What
+UNA has on something deleted here isn't brought, and is counted
+`deleted_in_una_rs` too: comments, reactions, votes, favorites, reports,
+answers to an event, polls with their answers and votes, links, reposts,
+an album's items and an event's talk. An answer to someone else's comment
+that was erased here is brought: under it where it is still there without
+its words, on its own where it isn't. A poll taken off its item here isn't
+brought again either.
+
+A profile deleted in una-rs on its own (`DELETE /profiles/{id}`) stays
+deleted, incremental or `--full`: nothing UNA says of it is written
+(`deleted_here`), and one UNA no longer has isn't suspended instead. What
+its deletion took isn't brought again, nor what UNA gained since: its field
+values, follows, friendships and requests either way, the mutes it made,
+its memberships and bans in groups, its levels, its reactions, votes,
+favorites and poll votes, its reactions to messages and saved ones, and its
+pictures. Each is counted `deleted_in_una_rs`. The same goes for the
+profiles of an account deleted here, and of one a full run deleted. What
+they wrote stays erased where it was (`delete_content`), and what UNA has
+of theirs that no run had brought yet (items, comments, reposts, reports,
+messages) isn't brought. Items they left here, deleted without
+`delete_content`, follow UNA's copy as before.
+
+A group deleted in una-rs stays deleted too (`deleted_here`), also once its
+row is gone with what was posted in it. Its members, its talk and what UNA
+has posted in it since are counted `deleted_in_una_rs`.
+
+An account UNA no longer has is deleted by a full run as `POST /me/delete`
+deletes one, by the same code: its email, password, second factor, links to
+sign-in providers and sessions go, its profiles are suspended with their
+field values erased, and `identity.profile_deleted` is published for each,
+so their ties, marks and pictures go too. What they wrote stays
+(`delete_content` is false), as UNA's own deletion of it comes with its
+items. A group the account made stays with its owner, as after `POST
+/me/delete`. Neither the member nor the site's owners are mailed. Should
+UNA have the account again, it stays deleted here. The site's last admin
+and last owner aren't deleted (`last_admin_kept`, `last_owner_kept`).
 
 ## Not imported
 
@@ -196,7 +233,7 @@ for one reason:
 | `not_enforced_in_una` (`group_ban`) | a person's or an organization's ban, which does nothing in UNA |
 | `not_imported_module` (`group_ban`) | a ban of a context of a module una-rs doesn't have (a job) |
 | `changed_in_una_rs` | the member has a mark of their own here, or changed or removed the imported one: it stays as they left it |
-| `deleted_in_una_rs` | the item or comment was deleted in una-rs |
+| `deleted_in_una_rs` | the item or comment was deleted or erased in una-rs, or the member was |
 | `not_between_members` | a group's ban of a group, or a mute of or by a group |
 | `self` | a ban or mute of oneself |
 | `unknown_value` | a score that is neither `up` nor `down` |
@@ -304,7 +341,7 @@ was brought and why the rest wasn't:
 | `not_an_image` | a picture or cover that isn't an image |
 | `over_limit` | the item already holds as many files as una-rs lets one hold (posts: the `max_attachments` setting; discussions 20; timeline posts 10). The first ones in UNA's order are brought; a run with `--full` brings more once there is room |
 | `no_profile`, `no_item` | the profile or item wasn't imported |
-| `deleted_in_una_rs` | the item was deleted in una-rs. It stays deleted, with the files it had. Of a picture or cover: the profile or its account was, which let its pictures go; none is brought for it again |
+| `deleted_in_una_rs` | the item was deleted in una-rs. It stays deleted, with the files it had, or erased with them. Of a picture or cover: the profile or its account was, which let its pictures go; none is brought for it again |
 | `in_another_item` | the file is already another item's: a file belongs to one. Said on every run that reads the second item. When the first item no longer names it in UNA, a full run takes it off that item and the next run gives it to the one that still does |
 | `changed_here` | someone changed the picture, the cover or the item's files in una-rs; they stay as they are |
 | `other_member` (`embedded_picture`) | a picture of UNA's editor that the item's author didn't upload |

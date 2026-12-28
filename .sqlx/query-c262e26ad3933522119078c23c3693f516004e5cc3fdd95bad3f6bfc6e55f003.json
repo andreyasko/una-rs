@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM hot_scores WHERE activity_id < $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c262e26ad3933522119078c23c3693f516004e5cc3fdd95bad3f6bfc6e55f003"
+}

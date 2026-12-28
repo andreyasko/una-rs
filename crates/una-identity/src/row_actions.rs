@@ -43,6 +43,7 @@ use std::sync::{Arc, RwLock};
 use chrono::{DateTime, Utc};
 use futures::future::BoxFuture;
 use serde::Serialize;
+use una_acl::RoleSet;
 use una_core::{Id, Result};
 use una_kernel::AppState;
 use utoipa::ToSchema;
@@ -171,12 +172,14 @@ pub trait RowActionSource: Send + Sync + 'static {
     /// Its actions show only while this module is enabled.
     fn module(&self) -> &'static str;
     fn actions(&self) -> &'static [RowActionSpec];
-    /// Reads what decides its actions on these rows for the acting profile:
+    /// Reads what decides its actions on these rows for the acting profile,
+    /// whose `roles` say what its routes would refuse:
     /// one query at most, whatever the number of rows.
     fn load<'a>(
         &'a self,
         state: &'a AppState,
         acting: Id,
+        roles: &'a RoleSet,
         rows: &'a [RowSubject],
     ) -> BoxFuture<'a, Result<Box<dyn RowFacts>>>;
 }
@@ -441,7 +444,7 @@ impl RowActions {
         let mut facts: HashMap<usize, Box<dyn RowFacts>> = HashMap::new();
         for (i, _) in &offered {
             if !facts.contains_key(i) {
-                facts.insert(*i, sources[*i].load(state, acting, rows).await?);
+                facts.insert(*i, sources[*i].load(state, acting, &roles, rows).await?);
             }
         }
         Ok(rows
@@ -489,6 +492,7 @@ impl RowActionSource for Declared {
         &'a self,
         _state: &'a AppState,
         _acting: Id,
+        _roles: &'a RoleSet,
         _rows: &'a [RowSubject],
     ) -> BoxFuture<'a, Result<Box<dyn RowFacts>>> {
         Box::pin(async { Ok(Box::new(Undecided) as Box<dyn RowFacts>) })
@@ -584,6 +588,7 @@ impl RowActionSource for IdentityActions {
         &'a self,
         _state: &'a AppState,
         _acting: Id,
+        _roles: &'a RoleSet,
         _rows: &'a [RowSubject],
     ) -> BoxFuture<'a, Result<Box<dyn RowFacts>>> {
         Box::pin(async { Ok(Box::new(Dismissable) as Box<dyn RowFacts>) })

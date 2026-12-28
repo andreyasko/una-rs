@@ -22,7 +22,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::api::{Group, looker, may_invite, to_group};
+use crate::api::{Group, check_runs, looker, rights, to_group};
 use crate::events::{Invited, JoinApproved, JoinRequested, MemberJoined, MemberLeft};
 use crate::model::{
     GroupRow, JoinPolicy, Lock, Membership, Role, Status, Visibility, hold_members, load_group,
@@ -227,6 +227,9 @@ pub(crate) async fn audit_staff_in(
 }
 
 /// The acting profile and its active role, which must be at least `needed`.
+/// While the account's standing limits it, an admin or a moderator can't use
+/// theirs ([`check_runs`]) and counts as a member, and the owner may still
+/// give the group away, as they must to leave it or to delete their profile.
 /// The actor's membership stays locked until `conn`'s transaction ends, so
 /// a role taken away meanwhile can't still be used.
 async fn acting_role(
@@ -246,11 +249,18 @@ async fn acting_role(
     if row.visibility == Visibility::Secret && !insider && !staff {
         return Err(Error::not_found("group"));
     }
-    let (role, as_staff) = match membership.and_then(Membership::active_role) {
-        Some(role) if role.at_least(needed) => (role, false),
+    let runs = check_runs(state, viewer);
+    let theirs = membership
+        .and_then(Membership::active_role)
+        .filter(|role| role.at_least(needed));
+    let (role, as_staff) = match (theirs, runs) {
+        (Some(role), Ok(())) => (role, false),
+        (Some(_), Err(_)) if needed == Role::Member => (Role::Member, false),
+        (Some(Role::Owner), Err(_)) if needed == Role::Owner => (Role::Owner, false),
         // Staff act as owners, audited.
         _ if staff => (Role::Owner, true),
-        _ => return Err(Error::forbidden("permission_denied")),
+        (Some(_), Err(refused)) => return Err(refused),
+        (None, _) => return Err(Error::forbidden("permission_denied")),
     };
     Ok(Acting {
         actor,
@@ -294,7 +304,7 @@ pub struct JoinResult {
     params(("id" = Id, Path)), request_body = JoinRequest,
     responses(
         (status = 200, body = JoinResult),
-        (status = 403, description = "`banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`account_suspended`, `banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn join(
@@ -304,6 +314,8 @@ async fn join(
     Path(id): Path<Id>,
     Json(request): Json<JoinRequest>,
 ) -> ApiResult<Json<JoinResult>> {
+    // Before the group is read: the answer doesn't say whether it's there.
+    viewer.roles.check_not_suspended()?;
     let profile = viewer.require_profile()?;
     // Staff (`groups.manage_any`) join as everyone does, recorded, and
     // never by what they did as staff: a link made by any profile of
@@ -572,7 +584,9 @@ async fn list_members(
     let (group, membership) = visible_group(&state, looker, id).await?;
     let status = query.status.unwrap_or(Status::Active);
     let insider = membership.and_then(Membership::active_role);
-    let moderator = looker.staff || insider.is_some_and(|r| r.at_least(Role::Moderator));
+    let runs = rights(&state, viewer.0.as_ref()).runs;
+    let moderates = runs && insider.is_some_and(|r| r.at_least(Role::Moderator));
+    let moderator = looker.staff || moderates;
     if status != Status::Active && !moderator {
         return Err(Error::forbidden("permission_denied").into());
     }
@@ -580,7 +594,7 @@ async fn list_members(
     // to join, was invited or banned where they don't moderate: the
     // permission is the reason, and the read is recorded first.
     if looker.staff
-        && !insider.is_some_and(|r| r.at_least(Role::Moderator))
+        && !moderates
         && (status != Status::Active
             || (group.visibility == Visibility::Secret && insider.is_none()))
         && let Some(staff) = &viewer.0
@@ -970,8 +984,8 @@ async fn transfer(
         .ok_or(Error::not_found("group"))?;
     let mine = membership(&mut tx, id, actor).await?;
     tx.commit().await?;
-    let may_invite = may_invite(&state, Some(&viewer));
-    Ok(Json(to_group(row, mine, may_invite)))
+    let rights = rights(&state, Some(&viewer));
+    Ok(Json(to_group(row, mine, rights)))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

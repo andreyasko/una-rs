@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE invite_requests SET status = $2, invite_id = $3, handled_by = $4 WHERE id = $1\n           RETURNING id AS \"id: Id\", name, email::text AS \"email!\", note, status AS \"status: RequestStatus\",\n                     handled_by AS \"handled_by: Id\", created_at",
+  "query": "UPDATE invite_requests SET status = $2, invite_id = $3, handled_by = $4, handled_at = now() WHERE id = $1\n           RETURNING id AS \"id: Id\", name, email::text AS \"email!\", note, status AS \"status: RequestStatus\",\n                     handled_by AS \"handled_by: Id\", created_at",
   "describe": {
     "columns": [
       {
@@ -116,5 +116,5 @@
       false
     ]
   },
-  "hash": "2ed1f0fbc1286b43af39bf87dc321b4e09ac61a16405ee367a599a292f9e119b"
+  "hash": "ca6c4535d509c8d58342c1730faa563f2ff800c4264c56b26411d648680115e7"
 }

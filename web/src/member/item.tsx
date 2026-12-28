@@ -14,6 +14,7 @@ import type { JSX } from '@solidjs/web';
 import { failed, pressed } from '../app/chunks';
 import { catalog, t } from '../app/i18n';
 import { problemText } from '../app/problems';
+import { activeProfile } from '../app/session';
 import { pause } from '../app/boot';
 import { notify } from '../app/notify';
 import { navigate } from '../app/router';
@@ -97,9 +98,12 @@ function EventFacts(props: { event: NonNullable<Shown['event']> }): JSX.Element 
 /**
  * The way to an event's chat, for its organizer and those who answered going or maybe: its conversation, made the first
  * time someone asks (`PUT /events/{id}/conversation`), then the messenger at it. A talk past the site's size says so.
+ * The organizer is who made it, as una-rs has it, not who may edit it: staff may and aren't in the talk, and someone
+ * suspended may not and still is.
  */
 function EventChat(props: { shown: Shown | null; size: 'mini' | 'small' }): JSX.Element {
     const [busy, setBusy] = createSignal(false);
+    const own = () => !!props.shown?.author && props.shown.author.id === activeProfile()?.id;
     const open = async () => {
         if (busy() || !props.shown) return;
         setBusy(true);
@@ -115,7 +119,7 @@ function EventChat(props: { shown: Shown | null; size: 'mini' | 'small' }): JSX.
         }
     };
     return (
-        <Show when={props.shown?.event?.chat && props.shown.whole}>
+        <Show when={props.shown?.whole && props.shown.event && (props.shown.event.answered || own())}>
             <button type="button" class={`button ${props.size}`} data-ui="event-chat" aria-busy={busy() ? 'true' : undefined} onClick={() => void open()}>
                 {t('web.event.chat')}
             </button>

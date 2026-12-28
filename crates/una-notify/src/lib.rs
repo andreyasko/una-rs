@@ -364,9 +364,10 @@ pub async fn deliver(state: &AppState, event: Id, note: Note) -> anyhow::Result<
 }
 
 /// Notes of a fan-out handled together. Those written together hold an
-/// advisory lock for each recipient, so this times the jobs running at once
-/// has to stay well within what Postgres has room for
-/// (`max_locks_per_transaction` times `max_connections`, 6,400 by default).
+/// advisory lock for each recipient, and another for each that gets an
+/// email, so twice this times the jobs running at once has to stay well
+/// within what Postgres has room for (`max_locks_per_transaction` times
+/// `max_connections`, 6,400 by default).
 const BATCH: usize = 50;
 
 /// [`deliver`] for many notes at once, as a fan-out to followers or staff

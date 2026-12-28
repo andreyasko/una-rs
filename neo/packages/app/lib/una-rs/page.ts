@@ -442,6 +442,8 @@ export function toUser(me: Schema<'Me'> | null) {
         membership_name: MEMBERSHIPS.find(([role]) => (me.roles ?? []).includes(role))?.[1] ?? '',
         // Moderators and administrators: what only they may do (stick, promote) shows for them.
         staff: (me.roles ?? []).some((role: string) => role === 'admin' || role === 'moderator'),
+        // Comments may be switched off, or the account's standing not allow them.
+        can_comment: (me.permissions ?? []).includes('social.comment'),
         confirm_pending: false,
         profile_required: false,
         informer: [] as any[],

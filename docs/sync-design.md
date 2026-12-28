@@ -302,7 +302,9 @@ server side.
 
 - **Protocol.** The client sends `hello {protocol, cursor, holds, heads}`
   and always gets a `sync` frame shaped like `POST /sync`'s answer, which
-  says the frames' version in `protocol`, then more as things change. `hold` and `release` change what it holds; `sync` asks for a
+  says the frames' version in `protocol` and what the account may do in
+  `rights` (again in a later frame once it is another; a page that got
+  something else from `/me` asks again), then more as things change. `hold` and `release` change what it holds; `sync` asks for a
   round now (the app returning to the foreground). Today's hints
   (`notification`, `feed.new`) still arrive as before. Server-sent events
   as a fallback where WebSockets are blocked are still to come; `POST

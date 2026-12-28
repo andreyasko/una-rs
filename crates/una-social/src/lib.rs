@@ -466,8 +466,8 @@ impl CommentRegistry {
 }
 
 /// Lets the module that owns a content kind act when a moderator decides
-/// about one of its items: approves it in the shared moderation queue, or
-/// rejects or deletes it through a report. The queue itself announces an
+/// about one of its items: approves or rejects it in the shared moderation
+/// queue, or rejects or deletes it through a report. The queue itself announces an
 /// approved, published item (`una_content::ItemPublished`) when the kind's
 /// hooks say so; [`Announced`] is the hooks of a kind that wants nothing
 /// more. A kind without hooks isn't announced.
@@ -504,11 +504,10 @@ pub trait ModerationHooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
-    /// In the transaction in which a moderator resolves a report by
-    /// rejecting `item` (given as it was before), once its own row is
-    /// rejected: what belongs to it and shows on its own is hidden with it.
-    /// The moderation queue's reject doesn't call this: what waited there
-    /// was hidden already.
+    /// In the transaction in which a moderator rejects `item` (given as it
+    /// was before), in the moderation queue or by resolving a report, once
+    /// its own row is rejected: what belongs to it and shows on its own is
+    /// rejected with it, and no longer waits by itself.
     fn rejected<'a>(
         &'a self,
         _state: &'a AppState,

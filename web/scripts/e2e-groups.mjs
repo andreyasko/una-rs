@@ -17,7 +17,7 @@
 import { png } from './e2e-member.mjs';
 
 export async function groupChecks(t) {
-    const { API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew } = t;
+    const { API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew, stand, standProfile } = t;
     const s = 'groups';
     const owner = t.writer;
     const joiner = t.other;
@@ -750,7 +750,78 @@ export async function groupChecks(t) {
     await shot('group-members-390-light');
     await viewport(1280, 800);
 
+    // ---------- An owner whose account is suspended ----------
+    await become(wanda, `/groups/${open.id}/members`);
+    const theirRow = `[data-ui="group-member"]:not([data-role="owner"])`;
+    await until(q(theirRow), 8000);
+    const active = await entries(theirRow);
+    // A group they aren't in, and their own page: what each offers before and while suspended.
+    const another = await api('POST', '/groups', { display_name: `Another circle ${tag}` }, joiner.token);
+    // And one they asked to join, which they may still take back.
+    const askedFor = await api('POST', '/groups', { display_name: `Waiting circle ${tag}`, join_policy: 'approval' }, joiner.token);
+    await api('POST', `/groups/${askedFor.id}/membership`, {}, owner.token);
+    const ownPage = `/people/${(await api('GET', '/me', undefined, owner.token)).active_profile_id}`;
+    const showing = async () => {
+        await go(`/groups/${another.id}`);
+        const drawn = await until(q(`${header} [data-ui="menu-trigger"]`), 8000);
+        const join = await js(`!!${ui('group-join')}`);
+        await go(ownPage);
+        await until(ui('profile-edit'), 8000);
+        return { drawn, join, tab: await js(`!!${ui('profile-tab-add')}`), edit: await js(`!!${ui('profile-edit')}`) };
+    };
+    const standing = await showing();
+    stand(owner, 'suspended');
+    try {
+        const limited = await showing();
+        check(s, 'someone suspended is offered no group to join and no tab to add to their page, which they may still open to clear', standing.join && standing.tab && standing.edit && limited.drawn && !limited.join && !limited.tab && limited.edit, { standing, limited });
+        // The page they are left on is their own: its editor opens, with nothing new to choose for a picture.
+        await js(`${ui('profile-edit')}.click()`);
+        const editor = (await until(q('[data-ui="profile-editor"] textarea'), 8000)) && (await js(`${ui('profile-avatar-pick')}.getAttribute('aria-disabled') === 'true' && ${ui('profile-cover-pick')}.getAttribute('aria-disabled') === 'true'`));
+        check(s, 'someone suspended opens the editor of their page and is offered no new picture or cover', editor, editor);
+        await go('/groups');
+        const row = `[...document.querySelectorAll('li')].find((li) => li.querySelector('a[href="/groups/${askedFor.id}"]'))`;
+        const press = `${row}?.querySelector('[data-action="groups.join"]')`;
+        const asked = (await until(`${press}?.dataset.state === 'requested'`, 8000)) && (await js(`(${press}.click(), true)`));
+        const gone = asked && (await until(`${row} && !${press}`, 8000));
+        await sleep(300);
+        const left = await api('GET', `/groups/${askedFor.id}`, undefined, owner.token).then((g) => g.viewer?.status ?? null);
+        check(s, 'a request to join taken back in the list while suspended leaves nothing to ask again', asked && gone && left === null && !(await js(`!!${press}`)), { asked, gone, left });
+        await go(`/groups/${open.id}/members`);
+        await until(q(theirRow), 8000);
+        const offered = await entries(theirRow);
+        const lists = await count('[data-ui="group-member-tabs"] a');
+        await go(`/groups/${open.id}/edit`);
+        await until(ui('group-delete'), 8000);
+        const edit = await js(`({ delete: !!${ui('group-delete')}, form: !!${q('[data-ui="group-form"] form')}, error: !!${ui('group-form-error')} })`);
+        const own = (list) => list.filter((v) => v.startsWith('make_') || v === 'remove' || v === 'ban').join();
+        check(s, 'a suspended owner is offered to give the group away or delete it, and nothing else of running it', own(active).includes('remove') && own(offered) === 'make_owner' && lists === 0 && edit.delete && !edit.form && !edit.error, { active, offered, lists, edit });
+        // Settings left open while it is lifted, and suspended again.
+        const [formShown, deleteShown] = [q('[data-ui="group-form"] form'), ui('group-delete')];
+        await js('window.__stayed = true');
+        stand(owner, 'active');
+        const lifted = (await until(`${formShown} && ${deleteShown}`, 10000)) && (await until(`!${q('[data-ui="group-form"] .layout-form-place')}`, 4000));
+        stand(owner, 'suspended');
+        const again = await until(`!${formShown} && ${deleteShown}`, 10000);
+        const stayed = await js('window.__stayed === true');
+        check(s, "an owner's open settings follow their standing: the form comes when a suspension is lifted and goes with the next, Delete staying", lifted && again && stayed, { lifted, again, stayed });
+    } finally {
+        stand(owner, 'active');
+    }
+
+    // One of their profiles suspended, and they act as another, which may upload: still nothing new for that one.
+    const studio = await api('POST', '/profiles', { kind: 'organization', display_name: `Studio ${tag}` }, owner.token);
+    const picks = async () => {
+        await go(`/people/${studio.id}`);
+        await until(ui('profile-edit'), 8000);
+        await js(`${ui('profile-edit')}.click()`);
+        await until(ui('profile-cover-pick'), 8000);
+        return js(`['avatar', 'cover'].map((which) => document.querySelector('[data-ui="profile-' + which + '-pick"]')?.getAttribute('aria-disabled') ?? 'offered').join()`);
+    };
+    const free = await picks();
+    standProfile(studio.id, 'suspended');
+    const held = await picks();
+    check(s, 'a suspended profile is offered no new picture or cover by its owner acting as another', free === 'offered,offered' && held === 'true,true', { free, held });
+
     // Back to the session the scenario found.
-    void wanda;
     await become(found, '/');
 }

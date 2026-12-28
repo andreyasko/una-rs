@@ -146,7 +146,27 @@ account is Master; Master can't be granted and its actions can't be edited.
 - Derived, never granted: `guest`, `account`, `unconfirmed`, `pending`,
   `suspended`, `member`. Account status (suspended, unverified email)
   applies to every profile of the account; profile status (pending,
-  suspended) applies to that profile only.
+  suspended) applies to that profile only. `suspended` holds only what a
+  module declares for it, which is the contact form (`contact.send`): a
+  site can take that away and add nothing. Whoever is limited this way
+  changes what they wrote only where they could write it now, whichever of
+  their profiles they act as (`Acl::check_change_own`,
+  `una_social::kind::check_author`); acting as one that holds the kind's
+  edit-any permission, they change it as staff. They may always delete it, or
+  take a poll or a link's preview out of it. A role in a group lets them moderate
+  no content there while it lasts (`Contexts::moderates`), and neither it
+  nor being a conversation's owner lets them run it: its settings, members,
+  pictures and tabs, and others' messages (`check_runs` in `groups` and in
+  `messages`). They may still leave, and an owner may give the group away
+  or delete it, as deleting their profile needs. Someone suspended also
+  shows nothing new of themselves: not in their profile's name, texts,
+  pictures or tabs (`una_identity::check_shows`, asked of the profile
+  changed too, so acting as another doesn't get around it), nor by joining a
+  group, answering an event, typing, or going back into a group's or an
+  event's talk they left (`RoleSet::check_not_suspended`). They may clear
+  what is there, choose who sees it, and leave what they are in. An account
+  sees its own profile, its fields and whom it is tied to whatever its
+  standing, and someone waiting for approval completes theirs.
 - Granted, with optional expiry and a queue for paid renewals: `premium`,
   `moderator`, `administrator`, and roles a site adds. Payments (Phase 4)
   grant and renew them on a profile, which is what UNA's paid levels do and

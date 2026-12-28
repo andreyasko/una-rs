@@ -8,11 +8,12 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use una_content::{ContentState, ViewerCtx};
 use una_core::{Error, Id, Page, PageRequest};
 use una_identity::{MaybeViewer, Profile, Viewer};
 use una_kernel::http::{ApiResult, Json, Path, Problem, Query};
-use una_kernel::{AppState, publish};
+use una_kernel::{AppState, Enqueue, Job, publish};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -75,7 +76,7 @@ async fn answerable(
     params(("id" = Id, Path)), request_body = EventRsvp,
     responses(
         (status = 200, body = Event),
-        (status = 403, description = "`profile_required`.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`profile_required` or `account_suspended`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "`event_full`, `event_ended` or `event_not_published`.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -86,6 +87,7 @@ async fn answer(
     Path(id): Path<Id>,
     Json(input): Json<EventRsvp>,
 ) -> ApiResult<Json<Event>> {
+    viewer.roles.check_not_suspended()?;
     let me = viewer.require_profile()?;
     let maybe = MaybeViewer(Some(viewer));
     let ctx = ViewerCtx::load(&state, &maybe).await?;
@@ -160,24 +162,74 @@ async fn withdraw(
     // place, so nothing asks whether they see the event; the answer is the
     // same whether or not there is one.
     let mut tx = state.db().rw().begin().await?;
+    take_back(&mut tx, &state, id, me).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Takes back `profile`'s answer to `event`, if it gave one: the event's
+/// count and its talk follow.
+async fn take_back(
+    conn: &mut PgConnection,
+    state: &AppState,
+    event: Id,
+    profile: Id,
+) -> una_core::Result<()> {
     let removed = sqlx::query!(
         "DELETE FROM event_attendees WHERE event_id = $1 AND profile_id = $2",
-        id.get(),
-        me.get(),
+        event.get(),
+        profile.get(),
     )
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?
     .rows_affected();
     if removed > 0 {
         let changed = AttendanceChanged {
-            event_id: id,
-            profile_id: me,
+            event_id: event,
+            profile_id: profile,
             status: None,
         };
-        publish(&mut tx, state.ids(), &changed).await?;
+        publish(conn, state.ids(), &changed).await?;
     }
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
+}
+
+/// Answers handled per run of [`ForgetAttendee`] before it queues the rest.
+const FORGET_BATCH: i64 = 200;
+
+/// A deleted profile's answers, gone once it is (alone or with its
+/// account), as its memberships of groups are: each the way taking it back
+/// goes, so its place is free. Run again, there is nothing left.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub(crate) struct ForgetAttendee {
+    pub profile_id: Id,
+}
+
+impl Job for ForgetAttendee {
+    const KIND: &'static str = "events.forget_attendee";
+
+    async fn run(self, state: AppState) -> anyhow::Result<()> {
+        let profile = self.profile_id;
+        let events = sqlx::query_scalar!(
+            r#"SELECT event_id AS "event_id: Id" FROM event_attendees
+               WHERE profile_id = $1 ORDER BY event_id LIMIT $2"#,
+            profile.get(),
+            FORGET_BATCH,
+        )
+        .fetch_all(state.db().rw())
+        .await?;
+        for event in &events {
+            let mut tx = state.db().rw().begin().await?;
+            take_back(&mut tx, &state, *event, profile).await?;
+            tx.commit().await?;
+        }
+        if events.len() as i64 == FORGET_BATCH {
+            let mut tx = state.db().rw().begin().await?;
+            Enqueue::new(&self)?.send(&mut tx, state.ids()).await?;
+            tx.commit().await?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

@@ -10,6 +10,8 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 
 use anyhow::{Context, bail};
+use axum::http::Uri;
+use axum::http::uri::Authority;
 use figment::Figment;
 use figment::providers::{Env, Format, Serialized, Toml};
 use serde::de::DeserializeOwned;
@@ -271,6 +273,7 @@ impl Config {
                 crate::idempotency::MAX_KEY_DAYS
             );
         }
+        self.http.validate_redirect_hosts()?;
         if self.worker.concurrency == 0 {
             bail!("worker.concurrency must be at least 1");
         }
@@ -323,6 +326,9 @@ pub struct HttpConfig {
     pub admin_bind: Option<SocketAddr>,
     /// Externally visible base URL, used to build absolute links.
     pub public_url: String,
+    /// Other host names that reach this server, such as `www.example.com`:
+    /// a request to one is redirected to `app_url`.
+    pub redirect_hosts: Vec<String>,
     /// Origins allowed to call the API from a browser with credentials.
     pub cors_origins: Vec<String>,
     pub request_timeout_ms: u64,
@@ -383,6 +389,31 @@ impl HttpConfig {
             .any(|trusted| trusted == origin)
     }
 
+    /// The site's own names can't be among `redirect_hosts`: a request to
+    /// one would be redirected to itself for ever, or never reach the API.
+    fn validate_redirect_hosts(&self) -> anyhow::Result<()> {
+        for host in &self.redirect_hosts {
+            let bare = host
+                .parse::<Authority>()
+                .is_ok_and(|a| a.host() == host && !host.ends_with('.'));
+            if !bare {
+                bail!(
+                    "http.redirect_hosts takes bare host names such as www.example.com, got {host:?}"
+                );
+            }
+            let own = [self.public_url.as_str(), self.app_url()]
+                .into_iter()
+                .filter_map(|url| url.parse::<Uri>().ok())
+                .any(|url| url.host().is_some_and(|own| own.eq_ignore_ascii_case(host)));
+            if own {
+                bail!(
+                    "http.redirect_hosts can't hold {host}, the host of http.public_url or http.app_url"
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub fn secure_cookies(&self) -> bool {
         self.secure_cookies
             .unwrap_or_else(|| self.public_url.starts_with("https://"))
@@ -395,6 +426,7 @@ impl Default for HttpConfig {
             bind: SocketAddr::from((Ipv4Addr::LOCALHOST, 8080)),
             admin_bind: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 9464))),
             public_url: "http://localhost:8080".into(),
+            redirect_hosts: Vec::new(),
             cors_origins: Vec::new(),
             request_timeout_ms: 30_000,
             max_in_flight: 512,
@@ -553,6 +585,30 @@ mod tests {
         assert!(config.validate().is_err());
         config.http.idempotency_key_days = 366;
         assert!(config.validate().is_err(), "a year at most");
+    }
+
+    #[test]
+    fn redirect_hosts_are_bare_names_other_than_the_sites_own() {
+        let with = |host: &str| {
+            let mut config = Config::default();
+            config.http.public_url = "https://api.example.com".into();
+            config.http.app_url = Some("https://example.com".into());
+            config.http.redirect_hosts = vec![host.into()];
+            config.validate()
+        };
+        with("www.example.com").expect("another name of the site");
+        for refused in [
+            "",
+            "https://www.example.com",
+            "www.example.com:8080",
+            "www.example.com/",
+            "someone@www.example.com",
+            "www.example.com.",
+            "example.com",
+            "API.example.com",
+        ] {
+            assert!(with(refused).is_err(), "{refused:?}");
+        }
     }
 
     /// A lease is renewed at a third of its length, and tries that fail are

@@ -42,7 +42,7 @@ type DetailState = { loading: true } | { detail: JobDetail } | { error: unknown 
 
 type ConfirmTarget =
     | { scope: 'one'; job: Job }
-    | { scope: 'selected'; ids: readonly string[]; workflows: boolean }
+    | { scope: 'selected'; ids: readonly string[]; workflows: boolean; failed: boolean }
     | { scope: 'dead'; kind: string };
 
 function isStatus(value: string): value is JobStatus {
@@ -93,21 +93,30 @@ function forgetTitle(target: ConfirmTarget | null): string {
     return t('web.studio.jobs.forget_dead_title');
 }
 
-/** Whether a workflow may go on with this job, and is then cancelled when it is forgotten. A dead one's has failed already. */
-const drivesWorkflow = (job: Job): boolean => job.kind === 'kernel.workflow_run' && job.status === 'queued';
+const WORKFLOW = 'kernel.workflow_run';
+
+/** Whether a workflow may go on with this job, and is then cancelled when it is forgotten. */
+const drivesWorkflow = (job: Job): boolean => job.kind === WORKFLOW && job.status === 'queued';
+
+/** Whether this is the job of a workflow that failed with it: retrying the job is the one way to set that going again. */
+const failedWorkflow = (job: Job): boolean => job.kind === WORKFLOW && job.status === 'dead';
 
 function forgetSure(target: ConfirmTarget | null): string | undefined {
     if (!target) return undefined;
     if (target.scope === 'one') {
         const sure = t('web.studio.jobs.forget_one_sure', { id: target.job.id, kind: target.job.kind });
-        return drivesWorkflow(target.job) ? `${sure} ${t('web.studio.jobs.forget_one_workflow')}` : sure;
+        if (drivesWorkflow(target.job)) return `${sure} ${t('web.studio.jobs.forget_one_workflow')}`;
+        return failedWorkflow(target.job) ? `${sure} ${t('web.studio.jobs.forget_failed_workflow')}` : sure;
     }
     if (target.scope === 'selected') {
-        const sure = t('web.studio.jobs.forget_selected_sure', { count: target.ids.length });
-        if (!target.workflows) return sure;
-        return `${sure} ${t(target.ids.length === 1 ? 'web.studio.jobs.forget_one_workflow' : 'web.studio.jobs.forget_selected_workflows')}`;
+        const said = [t('web.studio.jobs.forget_selected_sure', { count: target.ids.length })];
+        if (target.workflows) said.push(t(target.ids.length === 1 ? 'web.studio.jobs.forget_one_workflow' : 'web.studio.jobs.forget_selected_workflows'));
+        if (target.failed) said.push(t('web.studio.jobs.forget_failed_workflow'));
+        return said.join(' ');
     }
-    return target.kind ? t('web.studio.jobs.forget_dead_kind_sure', { kind: target.kind }) : t('web.studio.jobs.forget_dead_all_sure');
+    const sure = target.kind ? t('web.studio.jobs.forget_dead_kind_sure', { kind: target.kind }) : t('web.studio.jobs.forget_dead_all_sure');
+    // Which jobs those are isn't known here: they may be workflows' unless the kind says otherwise.
+    return target.kind && target.kind !== WORKFLOW ? sure : `${sure} ${t('web.studio.jobs.forget_failed_workflow')}`;
 }
 
 export function Jobs(): JSX.Element {
@@ -348,7 +357,8 @@ function JobQueue(): JSX.Element {
         const ids = [...selected()];
         if (ids.length === 0 || acting()) return;
         setConfirmError(null);
-        setConfirming({ scope: 'selected', ids, workflows: items().some((job) => ids.includes(job.id) && drivesWorkflow(job)) });
+        const jobs = items().filter((job) => ids.includes(job.id));
+        setConfirming({ scope: 'selected', ids, workflows: jobs.some(drivesWorkflow), failed: jobs.some(failedWorkflow) });
     };
 
     const narrowed = () => !!(filters().status || filters().kind);

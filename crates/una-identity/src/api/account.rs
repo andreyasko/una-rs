@@ -7,6 +7,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use data_encoding::BASE32_NOPAD;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use una_acl::{Acl, Limited, RoleSet};
 use una_core::{Error, FieldError, Id};
 use una_kernel::http::{ApiError, ApiResult, ClientIp, Ext, Json, Path, Problem};
@@ -180,6 +181,11 @@ pub struct Me {
     pub studio_roles: Vec<String>,
     /// For web sessions: the token to send as `X-CSRF-Token`.
     pub csrf_token: Option<String>,
+    /// Names `roles`, `permissions` and `studio_roles` together: another
+    /// value, others. The realtime socket's first `sync` frame says it as it
+    /// is then, in its own `rights`, and a later one once it is another, so a
+    /// client that got something else here asks again.
+    pub rights: String,
     /// Until when this session may make sensitive changes without
     /// confirming again (`confirmIdentity`); `null` when it may not.
     pub confirmed_until: Option<DateTime<Utc>>,
@@ -271,12 +277,8 @@ pub async fn me_of(state: &AppState, viewer: Viewer) -> una_core::Result<Me> {
     let profiles = service::load_profiles(state.db(), viewer.account_id).await?;
     let acl = state.ext::<Acl>();
     let studio_roles = viewer.studio_roles.clone();
-    let permissions = acl
-        .allowed(&viewer.roles)
-        .into_iter()
-        .chain(acl.studio_permissions(&studio_roles))
-        .map(str::to_owned)
-        .collect();
+    let permissions = held(&acl, &viewer).map(str::to_owned).collect();
+    let rights = rights_of(state, &viewer);
     let csrf_token = (viewer.session_kind == SessionKind::Web)
         .then(|| state.ext::<Identity>().keys.csrf_token(viewer.session_id));
     let confirmed_until = confirmed_until(state, viewer.session_id).await?;
@@ -289,9 +291,29 @@ pub async fn me_of(state: &AppState, viewer: Viewer) -> una_core::Result<Me> {
         permissions,
         studio_roles,
         csrf_token,
+        rights,
         confirmed_until,
         standing,
     })
+}
+
+/// Every permission `viewer` holds: the member ones, then Studio's.
+fn held<'a>(acl: &'a Acl, viewer: &Viewer) -> impl Iterator<Item = &'a str> {
+    acl.allowed(&viewer.roles)
+        .into_iter()
+        .chain(acl.studio_permissions(&viewer.studio_roles))
+}
+
+/// `Me.rights` for `viewer` now, read from memory alone.
+pub fn rights_of(state: &AppState, viewer: &Viewer) -> String {
+    let acl = state.ext::<Acl>();
+    let mut held: Vec<&str> = held(&acl, viewer)
+        .chain(viewer.roles.iter())
+        .chain(viewer.studio_roles.iter().map(String::as_str))
+        .collect();
+    held.sort_unstable();
+    let digest = Sha256::digest(held.join("\n").as_bytes());
+    una_kernel::digest::hex(digest.get(..8).unwrap_or_default())
 }
 
 /// Until when `session`'s confirmation lets it make sensitive changes, if

@@ -16,7 +16,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::conversations::{Membership, block_refusal, members, membership, touch};
+use crate::conversations::{Membership, block_refusal, check_runs, members, membership, touch};
 use crate::events::{MessageMentioned, MessageSent};
 use crate::view::{self, ConversationKind, Message, MessageMention, MessageReaction, MessageRow};
 use crate::{MessagesSettings, kinds, permissions};
@@ -559,7 +559,7 @@ async fn list_messages(
         let read: Vec<Id> = page.items.iter().map(|r| r.id).collect();
         audit_staff_read(&state, &viewer, elevation, id, &read).await?;
     }
-    let items = view::render_messages(&state, me, page.items).await?;
+    let items = view::render_messages(&state, &viewer, page.items).await?;
     Ok(Json(Page {
         items,
         next_cursor: page.next_cursor,
@@ -729,7 +729,7 @@ async fn send_message(
     check_blocks(&mut tx, &member, id, me).await?;
     let message_id = insert(&mut tx, &state, &viewer, id, message, input.reply_to_id).await?;
     tx.commit().await?;
-    let message = view::load_message(&state, me, message_id).await?;
+    let message = view::load_message(&state, &viewer, message_id).await?;
     Ok((StatusCode::CREATED, Json(message)))
 }
 
@@ -866,6 +866,9 @@ async fn edit_message(
     if author != Some(me) {
         return Err(Error::forbidden("not_author").into());
     }
+    state
+        .ext::<Acl>()
+        .check_change_own(&viewer.roles, permissions::SEND)?;
     // Who may no longer write (a talk whose group's posts became its
     // admins') doesn't change what they wrote, nor mention anyone in it.
     check_writes(&member)?;
@@ -892,7 +895,7 @@ async fn edit_message(
     )
     .await?;
     tx.commit().await?;
-    Ok(Json(view::load_message(&state, me, id).await?))
+    Ok(Json(view::load_message(&state, &viewer, id).await?))
 }
 
 /// Deletes a message, leaving a tombstone: its author, a group
@@ -919,10 +922,11 @@ async fn delete_message(
     if deleted {
         return Ok(StatusCode::NO_CONTENT);
     }
-    if author != Some(me)
-        && !(member.moderates && may_delete(&mut tx, conversation, me, author).await?)
-    {
-        return Err(Error::forbidden("not_author").into());
+    if author != Some(me) {
+        if !(member.moderates && may_delete(&mut tx, conversation, me, author).await?) {
+            return Err(Error::forbidden("not_author").into());
+        }
+        check_runs(&state, &viewer)?;
     }
     remove(&mut tx, id, author, conversation).await?;
     tx.commit().await?;
@@ -1240,7 +1244,7 @@ async fn get_message(
         .ok_or(Error::not_found("message"))?;
         audit_staff_read(&state, &viewer, &elevation, conversation, &[id]).await?;
     }
-    Ok(Json(view::load_message(&state, me, id).await?))
+    Ok(Json(view::load_message(&state, &viewer, id).await?))
 }
 
 /// Characters a message search may be.
@@ -1369,7 +1373,7 @@ async fn search_messages(
     drop(conn);
     let page = Page::from_overfetch(found, request.limit(), |id| *id);
     let rows = view::rows_by_ids(&state, me, &page.items).await?;
-    let items = view::render_messages(&state, me, rows).await?;
+    let items = view::render_messages(&state, &viewer, rows).await?;
     Ok(Json(Page {
         items,
         next_cursor: page.next_cursor,
@@ -1597,7 +1601,7 @@ async fn list_saved(
     let page = Page::from_overfetch(found, request.limit(), |r| SavedCursor(r.saved_at, r.id));
     let ids: Vec<Id> = page.items.iter().map(|r| r.id).collect();
     let rows = view::rows_by_ids(&state, me, &ids).await?;
-    let items = view::render_messages(&state, me, rows).await?;
+    let items = view::render_messages(&state, &viewer, rows).await?;
     Ok(Json(Page {
         items,
         next_cursor: page.next_cursor,

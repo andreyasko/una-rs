@@ -20,14 +20,14 @@
  *
  * A lazy chunk's module: nothing of it loads before a `/messages` address.
  */
-import { createSignal, type Accessor } from 'solid-js';
+import { createEffect, createSignal, type Accessor } from 'solid-js';
 import { Problem, type Schemas } from '../app/api';
 import { badges, setBadges, status } from '../app/live';
 import { keptConversation, takeKept } from '../app/kept';
 import { hold, onFrame, storeList, viaWorker, type Frame } from '../app/realtime';
 import { holdView, keepView, noNetwork, readView } from '../app/views';
 import * as outbox from '../app/outbox';
-import { me } from '../app/session';
+import { me, standingOf } from '../app/session';
 import * as api from './api';
 import {
     addPage,
@@ -445,6 +445,38 @@ export function openThread(id: string, at: string | null): Thread {
         setAtEnd(true);
         setArrived(0);
     }
+
+    /** Reads every message shown again, newest first: what each allows follows the account's standing. */
+    async function reread() {
+        const oldest = list[0]?.id;
+        let o: Parameters<typeof api.history>[1] | null = { from: newest(), limit: 50 };
+        try {
+            while (o && oldest && !closed) {
+                const page: Awaited<ReturnType<typeof api.history>> = await api.history(id, o);
+                if (closed) return;
+                const shown = new Set(list.map((m) => m.id));
+                take(page.items.filter((m) => shown.has(m.id)));
+                const last = page.items.at(-1)?.id;
+                o = page.next_cursor && last && cmpId(last, oldest) > 0 ? { cursor: page.next_cursor, limit: 50 } : null;
+            }
+        } catch {
+            // Offered as before; what is refused says why.
+        }
+    }
+    // By `me()`, not by the stream's `me` frame: after the socket opens again `/me` says it, and what was being read
+    // meanwhile was answered as things stood before.
+    let stood = standingOf(me());
+    createEffect(
+        () => {
+            const m = me();
+            return phase() === 'ready' && m ? { standing: standingOf(m) } : null;
+        },
+        (now) => {
+            if (!now || now.standing === stood) return;
+            stood = now.standing;
+            void reread();
+        },
+    );
 
     // ---------- Hints ----------
     let queue: Frame[] = [];

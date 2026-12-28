@@ -138,14 +138,14 @@ pub(crate) async fn moderates(
     {
         return Ok(true);
     }
-    match (item.context_id, viewer.profile_id) {
-        (Some(context), Some(profile)) => {
+    match item.context_id {
+        Some(context) => {
             state
                 .ext::<Contexts>()
-                .moderates(state, profile, context)
+                .moderates(state, viewer, context)
                 .await
         }
-        _ => Ok(false),
+        None => Ok(false),
     }
 }
 
@@ -208,17 +208,18 @@ async fn create_discussion(
     )
     .await?;
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
-    acl.consume(
-        state.db(),
+    acl.check(&viewer.roles, permissions::CREATE)?;
+
+    let id = state.new_id()?;
+    let mut tx = state.db().rw().begin().await?;
+    let limit = categories::check_target(&mut tx, &ctx, input.category_id).await?;
+    acl.consume_in(
+        &mut tx,
         viewer.account_id,
         &viewer.roles,
         permissions::CREATE,
     )
     .await?;
-
-    let id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await?;
-    let limit = categories::check_target(&mut tx, &ctx, input.category_id).await?;
     // Sites don't review new discussions; only the spam check can hold one.
     let moderation = kind::check_new(
         &mut tx,
@@ -346,7 +347,7 @@ async fn update_discussion(
         if !ctx.owns(item.author_id) {
             return Err(Error::forbidden("permission_denied").into());
         }
-        kind::still_posts_in(&state, &item).await?;
+        kind::check_author(&state, &viewer, &SPEC, &item).await?;
         if current.locked {
             return Err(Error::forbidden("discussion_locked").into());
         }
@@ -586,17 +587,22 @@ pub struct Resolution {
     pub answer_id: Option<Id>,
 }
 
+/// Lets a moderator through, one of their own profiles' discussion too, and
+/// its author while their standing allows it.
 async fn may_resolve(
     state: &AppState,
     viewer: &Viewer,
     ctx: &ViewerCtx,
     item: &ContentMeta,
 ) -> Result<()> {
-    if ctx.owns(item.author_id) {
-        Ok(())
-    } else {
-        require_moderator(state, viewer, item).await
+    if !ctx.owns(item.author_id) {
+        return require_moderator(state, viewer, item).await;
     }
+    let standing = kind::check_standing(state, viewer, item.author_id, permissions::CREATE).await;
+    if standing.is_err() && moderates(state, viewer, item).await? {
+        return Ok(());
+    }
+    standing
 }
 
 fn unknown_answer() -> Error {

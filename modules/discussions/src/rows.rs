@@ -79,6 +79,8 @@ pub(crate) struct Facts<'a> {
     pub item: ItemFacts<'a>,
     /// Staff, or a moderator of its group: pin, lock, resolve.
     pub moderates: bool,
+    /// They wrote it and may still change it.
+    pub author: bool,
     pub pinned: bool,
     pub locked: bool,
     pub resolvable: bool,
@@ -104,7 +106,7 @@ impl RowFacts for Facts<'_> {
                 .moderates
                 .then(|| toggle(self.locked, "lock", "locked", "lock")),
             // Resolving, following and marking read are a profile's.
-            RESOLVE => (self.item.acting && self.resolvable && (self.item.own || self.moderates))
+            RESOLVE => (self.item.acting && self.resolvable && (self.author || self.moderates))
                 .then(|| toggle(self.resolved, "resolve", "resolved", "circle-check")),
             // Following replies is taking part; stopping is always allowed.
             SUBSCRIBE => (self.item.acting && (self.subscribed || self.item.viewer.can_comment))
@@ -161,6 +163,7 @@ mod tests {
                 featured: false,
             },
             moderates: false,
+            author: false,
             pinned: false,
             locked: false,
             resolvable: true,
@@ -208,6 +211,7 @@ mod tests {
                 own: true,
                 ..theirs.item
             },
+            author: true,
             subscribed: true,
             ..theirs
         };

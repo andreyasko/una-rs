@@ -662,7 +662,9 @@ async fn invite_requests(import: &mut Import<'_>) -> anyhow::Result<()> {
             }
             sqlx::query!(
                 "INSERT INTO invite_requests (id, name, email, note, status, invite_id, created_at)
-                 VALUES ($1, $2, $3::text, $4, $5::text::invite_request_status, $6, COALESCE($7, now()))
+                 VALUES ($1, $2, $3::text, $4, $5::text::invite_request_status,
+                         -- An earlier run's may be gone since (`invites.prune`).
+                         (SELECT id FROM invites WHERE id = $6), COALESCE($7, now()))
                  ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, invite_id = EXCLUDED.invite_id",
                 id.get(),
                 person,

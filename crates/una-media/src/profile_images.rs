@@ -12,7 +12,7 @@ use serde::Deserialize;
 use sqlx::PgConnection;
 use una_content::page_to_change;
 use una_core::{Error, Id, Result};
-use una_identity::{Profile, ProfileImage, Viewer, load_profile, set_profile_image};
+use una_identity::{Profile, ProfileImage, Viewer, check_shows, load_profile, set_profile_image};
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query};
 use utoipa::{IntoParams, ToSchema};
@@ -45,7 +45,7 @@ pub struct ProfileImageRequest {
     params(("id" = Id, Path)), request_body = ProfileImageRequest,
     responses(
         (status = 200, body = Profile),
-        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`permission_denied`, or `account_suspended`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`unknown_media` or `not_an_image`.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -90,7 +90,7 @@ async fn clear_avatar(
     params(("id" = Id, Path)), request_body = ProfileImageRequest,
     responses(
         (status = 200, body = Profile),
-        (status = 403, body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`permission_denied`, or `account_suspended`.", body = Problem, content_type = "application/problem+json"),
         (status = 404, body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`unknown_media` or `not_an_image`.", body = Problem, content_type = "application/problem+json"),
     ),
@@ -183,6 +183,10 @@ async fn set(
         ProfileImage::Cover => shown.cover,
     };
     if let Some(media_id) = media_id {
+        // A group's is its admins' to change, who are asked already.
+        if !page.posted_into {
+            check_shows(state, viewer, profile)?;
+        }
         claim_picture(&mut tx, uploader, media_id, "media_id").await?;
     }
     set_profile_image(&mut tx, state, id, image, media_id).await?;

@@ -43,7 +43,8 @@ use una_kernel::{
 
 pub use api::{
     AccountStanding, CONFIRM_WINDOW_SECS, ListClass, Me, OAuthClient, OAuthSettings, ProfileImage,
-    StandingAction, me_of, profile_to_edit, recently_confirmed, set_profile_image,
+    StandingAction, check_shows, me_of, profile_to_edit, recently_confirmed, rights_of,
+    set_profile_image,
 };
 pub use crypto::hash_password;
 pub use dashboard::{DashboardSource, DashboardSources, DashboardTile};

@@ -506,9 +506,10 @@ Structure, Navigation, "Page at /": the dashboard by default, or the feed, or
 the landing). una-rs resolves `/` to that page (`navigation`'s `guest_home`
 and `member_home`), and every page is the same at its own address, so a
 member can open `/home` too, and anyone may link to `/dashboard` or `/feed`.
-Someone signed in whom the members' page doesn't let in (an account whose
-email isn't confirmed yet holds no member role, and the dashboard is
-members' only) gets the guests' page at `/`, not a 404.
+The dashboard lets in everyone signed in (since 29 December; members alone
+before, so an account whose email wasn't confirmed yet landed on the guests'
+page). Someone signed in whom a site's own choice of members' page doesn't let
+in still gets the guests' page at `/`, not a 404.
 
 - **The landing is a page like any other**, built in the Pages builder, not
   a Designer snippet as UNA's splash is: an Intro block (`layout.intro`: the

@@ -15,6 +15,11 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: the starting site's dashboard page (`/dashboard`) is for everyone
+  signed in, not members alone. `resolvePage` at `/` answers it, rather than
+  the guests' page, for an account whose email isn't confirmed yet, a profile
+  waiting for approval, someone suspended and an account with no profile. A
+  site that changed the page's audience keeps its own.
 - New: `Me.rights`, a short name for what the account may do (its roles and
   permissions), and `rights` beside `protocol` in the first `sync` frame
   after a `hello`, and in a later one once it is another. Where it isn't

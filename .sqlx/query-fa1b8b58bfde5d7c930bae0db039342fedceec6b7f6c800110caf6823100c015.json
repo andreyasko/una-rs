@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT f.album_id AS \"album!: Id\"\n                   FROM file_items f JOIN content c ON c.id = f.id\n                   WHERE f.album_id = ANY($1) AND (c.state <> 'deleted' OR c.id = ANY($2))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "album!: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "file_items",
+            "name": "album_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "fa1b8b58bfde5d7c930bae0db039342fedceec6b7f6c800110caf6823100c015"
+}

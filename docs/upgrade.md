@@ -661,3 +661,13 @@ An upload that was both a message's file and a profile's picture, or a picture a
 **In a rolling upgrade** a server or worker of the last release that is still running can still expire a picture when a message with the same upload is deleted. If that may have happened, run the migration's last statement (the `UPDATE`) again once no old one is left, within an hour: it keeps what something still shows, and changes nothing else.
 
 **A module outside this repository** that let go of uploads with `una_media::release` calls `una_media::release_pictures`, after the change that stops naming them. `media_held` doesn't know such a module's own tables: an upload it keeps by id can still go when something else that shows it lets it go.
+
+## From 0.6: deleted items are erased after 30 days
+
+Deleting an item hid it and kept it, with its files, for good. From this release it is erased 30 days after it was deleted (docs/operations.md, "Erasing deleted items"). A site that wants another time, up to 365 days, sets "Keep deleted items for, days" in Studio, Settings, "Reactions and comments".
+
+**Items deleted before the upgrade** have no date: the first run of `social.erase_deleted` gives them its own, so they are kept 30 days from the upgrade, not erased with it. Expect the media store to get many deletions at the end of that time on a site with years of them.
+
+`20261228000159_content_deleted_at.sql` adds a column without a default and a trigger to `content`, which locks the table for a moment; `20261228000160_content_deleted_index.sql` builds its index without locking writes.
+
+**A module outside this repository** whose items hold other items that would be deleted with them, as an album does its photos, says which stay in `ErasureHold::stays_for_parts`. One that keeps something by an item's id has to let the item's row be deleted: a foreign key `ON DELETE CASCADE` or `SET NULL`, as for accounts deleted with their content.

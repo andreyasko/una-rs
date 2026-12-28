@@ -20,6 +20,10 @@ before, and by reading the commits between them.
   have an `action`: a button with a `label` and an `href`, a path on the site
   or an http or https address. A translation may word the button too. An
   intro saved without them is answered with `shapes` and no button.
+- New: a deleted item or comment is erased with its files once the site has
+  kept it for `social.deleted_items_days`, a setting of 1 to 365 days, 30
+  unless changed. Its files stop counting against the member's storage limit
+  as soon as it is deleted.
 - Changed: `config.changed` is also sent when an admin saves settings
   (`updateSettings`), turns a module on or off (`setModule`), changes what a
   role may do (`setGrant`, `resetGrant`) or stops the agents, not only when

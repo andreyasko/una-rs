@@ -666,6 +666,19 @@ How A5 built it (22 November):
   that is deleted, or whose account is (`deleted_in_una_rs`). Profiles
   deleted before this had theirs let go by a migration (docs/upgrade.md,
   "pictures of deleted profiles").
+- **Deleted items (28 December).** An item or comment someone deletes is
+  out of sight at once, its author's own lists included, and is erased with
+  its files 30 days later, or as many days as the site sets (1 to 365,
+  `social.erase_deleted`). The database dates the deletion, whichever
+  statement makes it. Until then only a report on it shows it, to
+  moderators, and those reads are recorded. An open report on it, or on a
+  comment on it, keeps it until the report is closed, so deleting something
+  doesn't take it from under a moderator; an album stays while a photo in it
+  does. A deleted comment with answers stays without its words, as before.
+  Nothing restores a deleted item, and an import doesn't bring back an
+  erased one. The author's storage limit stops counting its files when it is
+  deleted, not when it is erased: they can no longer reach them to make
+  room.
 - **One upload, several uses (24 December).** An upload may be a message's
   file and then its author's avatar, or an avatar and then a post's
   attachment. It goes when the last thing showing it lets it go, whichever

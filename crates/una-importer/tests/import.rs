@@ -13957,6 +13957,79 @@ async fn what_was_erased_here_stays_erased(pool: PgPool) {
     }
 }
 
+/// What was deleted here and erased once its time was over
+/// (`social.erase_deleted`) stays gone while UNA still has it, its comments
+/// and files with it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_was_erased_in_time_stays_erased(pool: PgPool) {
+    let Some((fixture, files)) = fixture_files() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "erased_in_time", None).await;
+    let app = app(&pool).await;
+    import_from(&app, &source.url(), false, Some(&files)).await;
+    app.kernel.run_pending().await.unwrap();
+    // Every item and comment there is, and every upload attached to one.
+    let there = async || -> (HashSet<i64>, i64) {
+        let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM content")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        let uploads = sqlx::query_scalar("SELECT count(*) FROM media WHERE content_id IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        (ids.into_iter().collect(), uploads)
+    };
+    let (before, uploads_before) = there().await;
+    for sql in [
+        "UPDATE content SET state = 'deleted' WHERE kind IN ('post', 'event', 'discussion')",
+        "UPDATE content SET state = 'deleted' WHERE id IN (
+             SELECT min(id) FROM content WHERE kind = 'album'
+             UNION SELECT id FROM file_items
+             WHERE album_id = (SELECT min(id) FROM content WHERE kind = 'album'))",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    sqlx::query("UPDATE reports SET status = 'dismissed' WHERE status = 'open'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE content SET deleted_at = now() - interval '31 days' WHERE state = 'deleted'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES ($1, 'social.erase_deleted', 'null')")
+        .bind(app.state().new_id().unwrap().get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let left = there().await;
+    assert!(!left.0.contains(&post(1)) && !left.0.contains(&post(2)));
+    assert!(left.0.len() < before.len() && left.1 < uploads_before);
+
+    for full in [false, true] {
+        let report = import_from(&app, &source.url(), full, Some(&files)).await;
+        app.kernel.run_pending().await.unwrap();
+        assert_eq!(there().await, left, "full: {full}: {report}");
+        // Only a full run reads again what UNA hasn't changed.
+        if !full {
+            continue;
+        }
+        for entity in ["post", "event", "discussion", "album", "post_comment"] {
+            assert!(
+                counts(&report, entity)
+                    .skipped
+                    .contains_key("deleted_in_una_rs"),
+                "{entity}, full: {full}: {report}"
+            );
+        }
+    }
+}
+
 /// A group deleted here, whose row goes with what was posted in it, isn't
 /// made again, and what UNA has of it since is left out.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

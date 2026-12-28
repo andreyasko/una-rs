@@ -17,7 +17,7 @@ use una_core::Id;
 use una_kernel::{AppState, Channel, Manifest, Module, NoData, NotificationSpec, Registrar};
 use una_notify::Note;
 use una_notify::outgoing::{Describer, Describers, Said, Waiting};
-use una_testkit::{Member, TestApp, racing};
+use una_testkit::{Member, TestApp, blocked, racing};
 
 const MENTIONED: &str = "social.mentioned";
 const WAITING: &str = "bells.waiting";
@@ -254,6 +254,146 @@ async fn a_fan_out_costs_the_same_however_many_it_reaches(pool: PgPool) {
             .await
             .unwrap();
     assert_eq!(actors, [2, 1, 1]);
+}
+
+/// Their emails are held together too, whether none is held yet or all are.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn holding_a_fan_outs_emails_costs_the_same_however_many(pool: PgPool) {
+    let app = app(&pool).await;
+    let author = app.member("author").await;
+    let mut fans = Vec::new();
+    for name in ["ana", "bob", "cyd", "dan"] {
+        fans.push(app.member(name).await);
+    }
+    let mut cost = Vec::new();
+    for reached in [&fans[..1], &fans[1..], &fans[..1], &fans[1..]] {
+        let post = item(&app, &author).await;
+        let event = app.state().new_id().unwrap();
+        let notes = reached
+            .iter()
+            .map(|fan| mention(fan, &author, post))
+            .collect();
+        let (told, statements) = app
+            .statements(|| una_notify::deliver_all(app.state(), event, notes))
+            .await;
+        told.unwrap();
+        cost.push(statements);
+    }
+    let count = |i: usize| -> i64 { cost[i].iter().map(|(_, calls)| calls).sum() };
+    assert_eq!(count(0), count(1), "{cost:#?}");
+    assert_eq!(count(2), count(3), "{cost:#?}");
+    assert_eq!(held(&pool).await, [1, 1, 1, 1]);
+}
+
+/// Whoever has an email waiting keeps the one, brought forward if it would
+/// go later; whoever's is being sent gets another after it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_fan_out_joins_each_held_email_as_it_stands(pool: PgPool) {
+    let app = app(&pool).await;
+    let author = app.member("author").await;
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let tell = async |to: &[&Member]| {
+        let post = item(&app, &author).await;
+        let event = app.state().new_id().unwrap();
+        let notes = to.iter().map(|to| mention(to, &author, post)).collect();
+        una_notify::deliver_all(app.state(), event, notes)
+            .await
+            .unwrap();
+    };
+    tell(&[&ana, &bob]).await;
+    let of = |who: &Member| format!("notify.email:{}", who.profile_id);
+    for (who, sql) in [
+        (
+            &ana,
+            "UPDATE jobs SET run_at = now() + interval '1 day' WHERE unique_key = $1",
+        ),
+        (
+            &bob,
+            "UPDATE jobs SET status = 'running', locked_by = 'elsewhere',
+                             locked_until = now() + interval '1 hour' WHERE unique_key = $1",
+        ),
+    ] {
+        let changed = sqlx::query(sql).bind(of(who)).execute(&pool).await.unwrap();
+        assert_eq!(changed.rows_affected(), 1);
+    }
+    tell(&[&ana, &bob, &cyd]).await;
+    assert_eq!(held(&pool).await, [1, 2, 1]);
+    let far: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'notify.email' AND run_at > now() + interval '1 hour'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(far, 0);
+}
+
+/// Two members' fan-outs to the same people while the email of one of them, being
+/// sent when the first looked, is done: the first has queued another's and
+/// comes back for hers, which the second has queued by then.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn fan_outs_that_queue_the_same_emails_dont_stop_each_other(pool: PgPool) {
+    let app = app(&racing(&pool)).await;
+    let (author, other) = (app.member("author").await, app.member("other").await);
+    let (ana, bob, cyd) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("cyd").await,
+    );
+    let tell = async |by: &Member, to: &[&Member]| {
+        let post = item(&app, by).await;
+        let event = app.state().new_id().unwrap();
+        let notes = to.iter().map(|to| mention(to, by, post)).collect();
+        una_notify::deliver_all(app.state(), event, notes).await
+    };
+    let of = |who: &Member| format!("notify.email:{}", who.profile_id);
+    tell(&author, &[&ana, &cyd]).await.unwrap();
+    sqlx::query(
+        "UPDATE jobs SET status = 'running', locked_by = 'elsewhere',
+                         locked_until = now() + interval '1 hour' WHERE unique_key = $1",
+    )
+    .bind(of(&ana))
+    .execute(&pool)
+    .await
+    .unwrap();
+    // The first stops at Cyd's, with Bob's queued.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM jobs WHERE unique_key = $1 FOR UPDATE")
+        .bind(of(&cyd))
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let (all, two) = ([&ana, &bob, &cyd], [&ana, &bob]);
+    let (first, second) = tokio::join!(tell(&author, &all), async {
+        blocked(&mut gate, 1).await;
+        sqlx::query("DELETE FROM jobs WHERE unique_key = $1")
+            .bind(of(&ana))
+            .execute(&pool)
+            .await
+            .unwrap();
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        tokio::join!(tell(&other, &two), release).0
+    });
+    first.unwrap();
+    second.unwrap();
+    assert_eq!(held(&pool).await, [1, 1, 1]);
+}
+
+/// The email jobs each recipient has, by recipient.
+async fn held(pool: &PgPool) -> Vec<i64> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'notify.email'
+         GROUP BY payload ->> 'profile' ORDER BY (payload ->> 'profile')::bigint",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
 }
 
 /// Of several notes to one recipient the first it may have is the one it

@@ -531,3 +531,65 @@ async fn an_accepted_request_is_announced_with_both_follows(pool: PgPool) {
         .collect();
     assert_eq!(befriended, [(b, a)]);
 }
+
+/// A pair of friends is one row, whichever of them signed up first: a page
+/// takes from both kinds in order, whoever they are and made at one moment
+/// too, but the people the viewer has a block with.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn friends_come_newest_first_whoever_signed_up_first(pool: PgPool) {
+    let app = app(&pool).await;
+    let mut people = Vec::new();
+    for name in ["abe", "bob", "cyd", "ana", "dan", "eve", "fay"] {
+        people.push(app.member(name).await);
+    }
+    let ana = people.remove(3);
+    // Days since each friendship: two pairs of them began at once.
+    let days = [1, 4, 2, 2, 4, 3];
+    for (friend, days) in people.iter().zip(days) {
+        sqlx::query(
+            "INSERT INTO friendships (a_id, b_id, created_at)
+             VALUES (LEAST($1, $2), GREATEST($1, $2), '2026-01-31'::timestamptz - make_interval(days => $3))",
+        )
+        .bind(ana.profile_id.get())
+        .bind(friend.profile_id.get())
+        .bind(days)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    app.sync().await;
+    let list = async |viewer: &Auth, limit: usize| {
+        let mut names = String::new();
+        let mut cursor = String::new();
+        loop {
+            let at = format!(
+                "/api/v1/profiles/{}/friends?limit={limit}{cursor}",
+                ana.profile_id
+            );
+            let page = app.get(&at, viewer).await;
+            assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+            for item in page.body["items"].as_array().unwrap() {
+                names.push_str(&item["profile"]["handle"].as_str().unwrap()[..1]);
+            }
+            match page.body["next_cursor"].as_str() {
+                Some(next) => cursor = format!("&cursor={next}"),
+                None => return names,
+            }
+        }
+    };
+    for limit in [1, 2, 3, 10] {
+        assert_eq!(list(&Auth::None, limit).await, "adcfeb", "{limit} a page");
+    }
+    // One blocks dan, and fay blocks them.
+    let viewer = app.member("viewer").await;
+    let block = async |who: &Member, whom: &Member| {
+        let at = format!("/api/v1/profiles/{}/block", whom.profile_id);
+        let blocked = app.post(&at, &who.auth, json!({})).await;
+        assert!(blocked.status.is_success(), "{}", blocked.body);
+    };
+    block(&viewer, &people[3]).await;
+    block(&people[5], &viewer).await;
+    for limit in [1, 10] {
+        assert_eq!(list(&viewer.auth, limit).await, "aceb", "{limit} a page");
+    }
+}

@@ -108,6 +108,8 @@ export async function composeChecks(t) {
             const shown = await until(q(field), 8000);
             await js(`(() => { const e = ${q(field)}; if (!e) return; e.focus(); e.__kept = true; performance.clearResourceTimings(); })()`);
             await typeText('Half a word');
+            // A change is told to the pages whose stream is open: one that comes before a page's first `hello` isn't heard.
+            await until(`performance.getEntriesByName('una-realtime-live').length > 0`, 15_000);
             const before = await mayReport();
             on = !on;
             await reports(on);

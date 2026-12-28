@@ -22,6 +22,7 @@ mod unsubscribe;
 pub use brand::{Brand, BrandSource, Branding, DEFAULT_ACCENT};
 
 use std::collections::{BTreeMap, HashMap};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::Context;
@@ -32,6 +33,7 @@ use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executo
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_core::{Id, IdGenerator};
+use una_kernel::outbound::Url;
 use una_kernel::{AppState, Enqueue, Environment, Job, Manifest, Module, Registrar};
 
 use crate::render::{Links, Rendered};
@@ -85,8 +87,10 @@ pub enum TransportKind {
 #[serde(default)]
 pub struct MailConfig {
     pub transport: TransportKind,
-    /// `smtp://user:pass@host:587` (STARTTLS), `smtps://...` (TLS) or
-    /// `smtp://host:1025` for a local catcher.
+    /// `smtps://user:pass@host:465` (TLS from the start) or
+    /// `smtp://user:pass@host:587?tls=required` (STARTTLS). `smtp://` alone
+    /// isn't encrypted: it's for a local catcher (`smtp://host:1025`), and
+    /// refused with a user name or password for another machine.
     pub smtp_url: Option<String>,
     pub from: String,
 }
@@ -222,6 +226,33 @@ enum Transport {
     Capture(Mutex<Vec<SentEmail>>),
 }
 
+/// Refuses an address that would send its user name and password to another
+/// machine unencrypted, and every email after them. lettre encrypts `smtp://`
+/// only when the address asks for it, and `tls=opportunistic` goes on without
+/// when the server, or someone in between, offers no STARTTLS. The error says
+/// nothing of the address: it holds the password.
+fn refuse_open_credentials(url: &str) -> anyhow::Result<()> {
+    let url = Url::parse(url).context("mail.smtp_url isn't a URL")?;
+    let credentials = !url.username().is_empty() || url.password().is_some();
+    let encrypted = url.scheme() == "smtps"
+        || url
+            .query_pairs()
+            .any(|(key, value)| key == "tls" && value == "required");
+    // `Url::host` reads an IPv4 address as a name in any scheme but the web's.
+    let host = url.host_str().unwrap_or_default();
+    let here = host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    anyhow::ensure!(
+        !credentials || encrypted || here,
+        "mail.smtp_url would send its user name and password unencrypted: use \
+         smtps://user:pass@host:465 (TLS) or smtp://user:pass@host:587?tls=required (STARTTLS)"
+    );
+    Ok(())
+}
+
 pub struct Mailer {
     from: Mailbox,
     transport: Transport,
@@ -256,7 +287,10 @@ impl Mailer {
                     .smtp_url
                     .as_deref()
                     .context("mail.smtp_url is required for smtp")?;
-                Transport::Smtp(AsyncSmtpTransport::<Tokio1Executor>::from_url(url)?.build())
+                let smtp = AsyncSmtpTransport::<Tokio1Executor>::from_url(url)
+                    .context("mail.smtp_url can't be used")?;
+                refuse_open_credentials(url)?;
+                Transport::Smtp(smtp.build())
             }
             TransportKind::Capture => Transport::Capture(Mutex::new(Vec::new())),
         };
@@ -662,5 +696,99 @@ impl Job for PruneDeliveries {
         })
         .await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Why a server with this `mail.smtp_url` doesn't start, if it doesn't.
+    fn refusal(transport: TransportKind, url: &str) -> Option<anyhow::Error> {
+        let config = MailConfig {
+            transport,
+            smtp_url: Some(url.to_owned()),
+            ..MailConfig::default()
+        };
+        Mailer::new(&config, Environment::Production, "secret").err()
+    }
+
+    #[test]
+    fn encrypted_and_local_mail_servers_are_accepted() {
+        for url in [
+            "smtps://user:pass@mail.example.com:465",
+            "smtps://user:pass@mail.example.com",
+            "smtp://user:pass@mail.example.com:587?tls=required",
+            "smtp://user:pass@mail.example.com?tls=required",
+            // A catcher, or a relay that asks for nothing.
+            "smtp://localhost:51025",
+            "smtp://mailpit:1025",
+            "smtp://mailpit:1025?tls=opportunistic",
+            // Never leaves this machine.
+            "smtp://user:pass@localhost:1025",
+            "smtp://user:pass@LOCALHOST:1025",
+            "smtp://user:pass@127.0.0.1:1025",
+            "smtp://user:pass@[::1]:1025",
+            "smtp://user:pass@localhost:1025?tls=opportunistic",
+        ] {
+            let refused = refusal(TransportKind::Smtp, url);
+            assert!(refused.is_none(), "{url}: {refused:?}");
+        }
+    }
+
+    #[test]
+    fn credentials_are_not_sent_unencrypted() {
+        for url in [
+            "smtp://user:pass@mail.example.com:587",
+            "smtp://user:pass@mail.example.com",
+            "SMTP://user:pass@mail.example.com:587",
+            "smtp://user:pass@mail.example.com:587?tls=opportunistic",
+            "smtp://user@mail.example.com:587",
+            "smtp://:pass@mail.example.com:587",
+            "smtp://user:pass@mailpit:1025",
+            "smtp://user:pass@10.0.0.5:587",
+            "smtp://user:pass@[2001:db8::1]:587",
+            "smtp://user:pass@localhost.example.com:587",
+            "smtp://user:pass@127.0.0.1.example.com:587",
+        ] {
+            let refused = refusal(TransportKind::Smtp, url).map(|e| format!("{e:#}"));
+            let refused = refused.unwrap_or_else(|| panic!("{url} was accepted"));
+            assert!(
+                refused.contains("smtps://user:pass@host:465")
+                    && refused.contains("smtp://user:pass@host:587?tls=required"),
+                "{url}: {refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_refused_address_is_not_repeated() {
+        for url in [
+            "smtp://SENTINEL-user:SENTINEL%2Dpass@SENTINEL-host.example.com:587",
+            "smtp://SENTINEL-user:SENTINEL-pass@SENTINEL-host:587?tls=opportunistic",
+            "smtp://SENTINEL-user:SENTINEL-pass@SENTINEL-host:587?tls=on",
+            "smtp://SENTINEL-user:SENTINEL-pass@SENTINEL-host:587?SENTINEL=1",
+            "smtp://SENTINEL-user:SENTINEL-pass@SENTINEL-host:port",
+            "smtp://SENTINEL-user:SENTINEL#pass@SENTINEL-host:587",
+            "smtp://SENTINEL-user:SENTINEL/pass@SENTINEL-host:587",
+            "https://SENTINEL-user:SENTINEL-pass@SENTINEL-host",
+            "SENTINEL-user:SENTINEL-pass@SENTINEL-host:587",
+            "SENTINEL-host",
+        ] {
+            let e =
+                refusal(TransportKind::Smtp, url).unwrap_or_else(|| panic!("{url} was accepted"));
+            for said in [format!("{e}"), format!("{e:#}"), format!("{e:?}")] {
+                assert!(!said.to_uppercase().contains("SENTINEL"), "{url}: {said}");
+                assert!(said.contains("mail.smtp_url"), "{url}: {said}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_address_is_read_only_to_send_through_it() {
+        let url = "smtp://user:pass@mail.example.com:587";
+        for transport in [TransportKind::Log, TransportKind::Capture] {
+            assert!(refusal(transport, url).is_none(), "{transport:?}");
+        }
     }
 }

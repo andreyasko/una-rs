@@ -757,7 +757,8 @@ the links, the copyright line and Powered by UNA, as a visitor meets the
 site; members a quiet line, as they come every day and the account menu
 repeats the links (it reads the same menu); either can be off. una-rs renders the guests' footer in its HTML
 (`templates/frame.html`) with the app's markup, and a change to a menu
-purges the site at the CDN.
+purges the site at the CDN. Its content has the edges of a website's header
+(`header_width` contained) and of a wide page: all three are `--site-width`.
 
 The app is a column the window's height, the top bar, the page and the
 footer, as UNA's `.bx-main` (a column of `min-height: 100vh` whose content

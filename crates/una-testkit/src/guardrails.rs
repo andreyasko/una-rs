@@ -3338,10 +3338,7 @@ pub const PLATFORM_ERASURE: &[(&str, Erasure)] = &[
         "elevations.profile_id",
         Kept("staff's access, part of the audit log's record"),
     ),
-    (
-        "event_attendees.profile_id",
-        Kept("who came to another's event; not erased yet"),
-    ),
+    ("event_attendees.profile_id", By("events.forget_attendee")),
     ("export_deleted.account_id", By("export.forget_account")),
     ("exports.account_id", By("export.forget_account")),
     (

@@ -622,6 +622,10 @@ No module in this repository has a workflow, so this is for sites with modules o
 - **A site that sets `[web] member_routes`** in its `una.toml` adds `/contact` (`una.example.toml` has the list). Left as it was, a member opening it is sent to `neo_url`, or told the page isn't here yet; guests have it either way.
 - **Behind a proxy** set `http.trusted_proxy_hops`: the form takes five messages an hour from an address ([operations.md](operations.md#the-contact-form)).
 
+## From 0.6: a deleted profile's place at events
+
+A profile that is deleted, alone or with its account, no longer keeps its answers to events (`events.forget_attendee`), so an event's count goes down and a full one has a place again. `20261227000153` takes those that profiles deleted before kept, and takes them out of the events' talks, in one transaction, which holds those events' and talks' rows while it runs. Nothing needs doing.
+
 ## From 0.6: what comments left behind
 
 - `20261226000147` adds a trigger on `comments`, holding back writes to it for that moment, and a table with one row. A comment that went along with a deleted comment above it, or with an item deleted for good, left its shared row in `content`: its author, its times and the reports of it, which no page showed and erasing its author didn't find. From this release that row goes with the comment.
@@ -651,3 +655,12 @@ This is for sites with modules of their own; nothing changes in the database or 
 ## From 0.6: a site's other names
 
 - **`http.redirect_hosts`** lists names such as `www.example.com` that point at una-rs beside the site's own address; requests to them are redirected there ([operations.md](operations.md#what-answers-what)). It is empty by default, so nothing changes until it is set.
+
+## From 0.6: mail passwords are not sent unencrypted
+
+`una.example.toml` said that `smtp://user:pass@host:587` uses STARTTLS. It didn't: such an address is never encrypted, so the mail server's password and every email crossed the network readable. A server or worker with `mail.transport = "smtp"` now refuses to start on an `smtp://` address that has a user name or password and no `tls=required`, unless its host is `localhost` or a loopback address. `tls=opportunistic` is refused the same way, since it goes on without encryption when it is offered none.
+
+- **Before upgrading, look at `mail.smtp_url`** (or `UNA_MAIL__SMTP_URL`). Write `smtps://user:pass@host:465`, or `smtp://user:pass@host:587?tls=required` for STARTTLS, whichever the mail server takes. Both work with 0.6 too, so the change can be made first.
+- **A site that used the old form changes its mail password**: the one it had was sent in the clear.
+- **A mail server inside a private network that has a password but no TLS** needs one of the two: TLS on it, or an address without credentials, for a relay that lets una-rs in by its network address.
+- An address without credentials, such as a local catcher's (`smtp://localhost:51025`, `smtp://mailpit:1025`), works as before.

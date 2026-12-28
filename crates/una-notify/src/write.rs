@@ -62,6 +62,7 @@ pub(crate) async fn once(
         .execute(&mut *tx)
         .await?;
     }
+    let mut emails = Vec::new();
     let mut pushes = Vec::new();
     let mut in_app = Vec::new();
     for (note, channels) in &notes {
@@ -69,7 +70,7 @@ pub(crate) async fn once(
             continue;
         };
         if channels & Channel::Email.bit() != 0 {
-            email::hold(&mut tx, state, note.recipient).await?;
+            emails.push(note.recipient);
         }
         if channels & Channel::Push.bit() != 0 {
             pushes.push(push::send::at_once(row.id, row.last_event)?);
@@ -78,6 +79,7 @@ pub(crate) async fn once(
             in_app.push((note.recipient, row.id));
         }
     }
+    email::hold_all(&mut tx, state, &emails).await?;
     Enqueue::send_all(pushes, &mut tx, state.ids()).await?;
     announce(&mut tx, &in_app).await?;
     tx.commit().await?;

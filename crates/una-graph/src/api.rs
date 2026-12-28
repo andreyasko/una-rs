@@ -915,16 +915,25 @@ async fn friends(
 ) -> ApiResult<Json<Page<Connected>>> {
     let acting = listable(&state, &viewer, id).await?;
     let (since, last) = bounds(&request)?;
+    // A pair is one row, so a profile's friends are two lists. Each is read
+    // in its index's order and stops at a page: sorted together, every
+    // friend would be read for each.
     let rows = sqlx::query!(
         r#"SELECT f.other AS "id!: Id", f.created_at AS "created_at!" FROM (
-               SELECT b_id AS other, created_at FROM friendships WHERE a_id = $1
+               (SELECT f.b_id AS other, f.created_at FROM friendships f JOIN profiles p ON p.id = f.b_id
+                WHERE f.a_id = $1 AND p.status = 'active'
+                  AND (f.created_at, f.b_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
+                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.b_id)
+                                                         OR (b.blocker_id = f.b_id AND b.blocked_id = $5))
+                ORDER BY f.created_at DESC, f.b_id DESC LIMIT $4)
                UNION ALL
-               SELECT a_id AS other, created_at FROM friendships WHERE b_id = $1
-           ) f JOIN profiles p ON p.id = f.other
-           WHERE p.status = 'active' AND (f.created_at, f.other) < (COALESCE($2::timestamptz, 'infinity'), $3)
-             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.other)
-                                                    OR (b.blocker_id = f.other AND b.blocked_id = $5))
-           ORDER BY f.created_at DESC, f.other DESC LIMIT $4"#,
+               (SELECT f.a_id AS other, f.created_at FROM friendships f JOIN profiles p ON p.id = f.a_id
+                WHERE f.b_id = $1 AND p.status = 'active'
+                  AND (f.created_at, f.a_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
+                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.a_id)
+                                                         OR (b.blocker_id = f.a_id AND b.blocked_id = $5))
+                ORDER BY f.created_at DESC, f.a_id DESC LIMIT $4)
+           ) f ORDER BY f.created_at DESC, f.other DESC LIMIT $4"#,
         id.get(),
         since,
         last,

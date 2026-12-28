@@ -1255,3 +1255,38 @@ async fn a_nul_in_a_text_is_refused_as_invalid(pool: PgPool) {
         assert_eq!(reply.body["errors"][0]["code"], "invalid_characters");
     }
 }
+
+/// Whoever may change the categories sees their order, which the list
+/// members read leaves out; nobody else is told it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn those_who_manage_categories_see_their_order(pool: PgPool) {
+    const PATH: &str = "/api/v1/admin/posts/categories";
+    let app = app(&pool).await;
+    let (ana, boss) = (app.member("ana").await, app.member("boss").await);
+    app.grant_studio(&boss, "owner").await;
+    sqlx::query(
+        "INSERT INTO post_categories (id, slug, name, position)
+         VALUES (1, 'news', 'News', 7), (2, 'guides', 'Guides', 3), (3, 'art', 'Art', 7)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        app.get(PATH, &Auth::None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.get(PATH, &ana.auth).await.code(),
+        Some("permission_denied")
+    );
+    // Reading asks for no confirmation, as a change does.
+    let listed = app.get(PATH, &boss.auth).await;
+    assert_eq!(
+        *listed.assert_ok(),
+        json!([
+            { "id": "2", "slug": "guides", "name": "Guides", "position": 3 },
+            { "id": "3", "slug": "art", "name": "Art", "position": 7 },
+            { "id": "1", "slug": "news", "name": "News", "position": 7 },
+        ])
+    );
+}

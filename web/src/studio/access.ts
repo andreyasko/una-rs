@@ -9,7 +9,7 @@
 import type { Me } from '../app/api';
 import { me } from '../app/session';
 import { holds } from '../app/studio-access';
-import type { Area } from './areas';
+import { AREAS, type Area } from './areas';
 import { ROUTE_PERMISSIONS, type AdminRoute } from './permissions.gen';
 
 export { holds };
@@ -22,5 +22,11 @@ export function may(me: Me | null | undefined, route: AdminRoute): boolean {
 /** Whether `me` holds the Studio role `owner`. */
 export const isOwner = (me: Me | null | undefined) => !!me?.studio_roles.includes('owner');
 
-/** Whether the viewer may open an area: one of what any of its routes names, or a member permission it names. */
-export const opens = (area: Area) => area.opens.some((route) => may(me(), route)) || holds(me(), area.holds ?? []);
+const opensItself = (area: Area) => area.opens.some((route) => may(me(), route)) || holds(me(), area.holds ?? []);
+
+/**
+ * Whether the viewer may open an area: one of what any of its routes names, or a member permission it names. The
+ * Launcher opens to whoever any other area opens to, so that someone holding a permission its own routes don't name
+ * (`posts.manage_categories`) finds what they came for there.
+ */
+export const opens = (area: Area) => opensItself(area) || (area.slug === 'home' && AREAS.some(opensItself));

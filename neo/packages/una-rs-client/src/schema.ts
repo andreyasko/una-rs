@@ -553,7 +553,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Every category, in display order, for whoever may change them: those
+         *     limited to roles the viewer doesn't have too, which
+         *     `listDiscussionCategories` leaves out. It says nothing of what is in them.
+         */
+        get: operations["listAdminDiscussionCategories"];
         put?: never;
         post: operations["createDiscussionCategory"];
         delete?: never;
@@ -1580,7 +1585,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Every category, in display order, for whoever may change them. */
+        get: operations["listAdminPostCategories"];
         put?: never;
         post: operations["createPostCategory"];
         delete?: never;
@@ -7320,6 +7326,17 @@ export interface components {
             failure: string | null;
             /** @description Oldest first. */
             refunds: components["schemas"]["Refund"][];
+        };
+        /** @description A category as whoever may change it sees it. */
+        AdminPostCategory: {
+            id: components["schemas"]["Id"];
+            slug: string;
+            name: string;
+            /**
+             * Format: int32
+             * @description Lower ones come first, those with the same one by name.
+             */
+            position: number;
         };
         /**
          * @description One of an account's person and organization profiles, with the member
@@ -20002,6 +20019,50 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listAdminDiscussionCategories: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscussionCategory"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     createDiscussionCategory: {
         parameters: {
             query?: never;
@@ -23490,6 +23551,50 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAdminPostCategories: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPostCategory"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

@@ -270,11 +270,12 @@ chunk. It loads Studio's chunk only when `canOpenStudio(me)` holds; a guest is
 asked to sign in (and comes back), a member without access is told so, and
 neither downloads Studio. `canOpenStudio` is "holds one of what the routes
 opening Studio's areas name", read from `src/app/studio-openers.gen.ts`, a
-ten-entry list `scripts/studio-permissions.mjs` writes from `openapi.json`
+short list `scripts/studio-permissions.mjs` writes from `openapi.json`
 and `src/studio/areas.ts` and `npm test` checks: any `studio.*` permission
 (A3 lists the Studio roles' permissions in `/me`), and the member
 permissions the same routes accept (`admin.assign_roles` opens Accounts,
-Roles' list and the launcher; `social.moderate` the launcher), so staff a
+Roles' list and the launcher; `social.moderate` the launcher; each kind's
+`manage_categories` Categories), so staff a
 site gave those through a member role reach what una-rs would answer for
 them, as they do in the Next Studio. Inside Studio each area shows to those
 holding what its routes name ([web-studio.md](web-studio.md)). una-rs

@@ -15,6 +15,12 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- New: `listAdminDiscussionCategories` and `listAdminPostCategories`, every
+  category for whoever may change them (`studio.content`, or the kind's own
+  `manage_categories`). The discussions' has those limited to roles the
+  caller doesn't have, which `listDiscussionCategories` leaves out; the
+  posts' says each one's `position`, which `updatePostCategory` writes and
+  `listPostCategories` doesn't tell.
 - New: `Me.rights`, a short name for what the account may do (its roles and
   permissions), and `rights` beside `protocol` in the first `sync` frame
   after a `hello`, and in a later one once it is another. Where it isn't

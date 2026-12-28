@@ -29,7 +29,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(get_post, update_post, delete_post))
         .routes(routes!(revisions))
         .routes(routes!(list_categories))
-        .routes(routes!(create_category))
+        .routes(routes!(list_admin_categories, create_category))
         .routes(routes!(update_category, delete_category))
 }
 
@@ -746,6 +746,34 @@ async fn list_categories(
     Ok(Json(all.into_iter().map(listed).collect()))
 }
 
+/// A category as whoever may change it sees it.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = AdminPostCategory)]
+pub struct AdminCategory {
+    pub id: Id,
+    pub slug: String,
+    pub name: String,
+    /// Lower ones come first, those with the same one by name.
+    pub position: i32,
+}
+
+/// Every category, in display order, for whoever may change them.
+#[utoipa::path(get, path = "/admin/posts/categories", tag = "posts", operation_id = "listAdminPostCategories", extensions(("x-una-permission" = json!(["studio.content", "posts.manage_categories"]))), responses((status = 200, body = Vec<AdminCategory>), (status = 403, description = "`permission_denied` or `two_factor_required`.", body = Problem, content_type = "application/problem+json")))]
+async fn list_admin_categories(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<Vec<AdminCategory>>> {
+    una_admin::require_admin_any(&state, &viewer, &MANAGERS).await?;
+    let all = sqlx::query_as!(
+        AdminCategory,
+        r#"SELECT id AS "id: Id", slug::text AS "slug!", name, position
+           FROM post_categories ORDER BY position, name"#
+    )
+    .fetch_all(state.db().ro())
+    .await?;
+    Ok(Json(all))
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[schema(as = PostCategoryInput)]
 pub struct CategoryInput {
@@ -854,16 +882,20 @@ async fn delete_category(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The viewer's account, if it may change the categories: Studio's content
-/// part, or the member permission a site may give any role.
+/// Who sees the categories' order and changes them: Studio's content part, or
+/// the member permission a site may give any role.
+const MANAGERS: [&str; 2] = [
+    una_admin::permissions::CONTENT,
+    permissions::MANAGE_CATEGORIES,
+];
+
+/// The viewer's account, if it may change the categories.
 async fn manages_categories(state: &AppState, viewer: &Viewer) -> una_core::Result<Id> {
-    let parts = [
-        una_admin::permissions::CONTENT,
-        permissions::MANAGE_CATEGORIES,
-    ];
-    Ok(una_admin::require_admin_change_any(state, viewer, &parts)
-        .await?
-        .account)
+    Ok(
+        una_admin::require_admin_change_any(state, viewer, &MANAGERS)
+            .await?
+            .account,
+    )
 }
 
 /// Records a change to the categories in the audit log.

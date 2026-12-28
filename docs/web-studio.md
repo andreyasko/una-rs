@@ -431,8 +431,9 @@ account) and these added:
 | | accounts: taking a role from one's own account asks first |
 | studio-staff | staff holding `admin.assign_roles` and no Studio role see Studio with Overview, Roles and Accounts, and Accounts lists accounts |
 
-Screenshots of each area at 1280 and 390, light, are in
-[`web/docs-shots/`](../web/docs-shots/) (`studio-<area>-<width>-light.png`,
+Screenshots of each area at 1280 and 390, light, were in
+[`web/docs-shots/`](https://github.com/andreyasko/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/web/docs-shots), which the
+last commit that had them still shows (`studio-<area>-<width>-light.png`,
 and `studio-roles-studio-1280-light.png` for the Studio roles grid).
 
 ## Not done in this batch
@@ -869,7 +870,8 @@ the test accounts' emails by giving and taking `premium` with
 `una admin grant-role … member` is refused, which had stopped the check
 before its first scenario.
 
-Screenshots at 1280 and 390, light, are in `web/docs-shots/`:
+Screenshots at 1280 and 390, light, were in
+[`web/docs-shots/`](https://github.com/andreyasko/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/web/docs-shots):
 `studio-languages-*`, `studio-pages-*`, `studio-page-builder-*`,
 `studio-page-block-390-light` (a block open and picked up),
 `studio-menu-*` (a menu's editor), `studio-menus-390-light`,

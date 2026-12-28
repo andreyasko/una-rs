@@ -14,8 +14,7 @@
  * outside it), and selects the chosen label so typing replaces it. With nothing
  * typed, the open list says what to type.
  *
- * Ported from the stage 0 spike (spike/solid/web-router/src/ui/combobox.tsx),
- * whose checks it passed (docs/web-ui-sdk.md). `data-ui` marks the parts for
+ * Ported from the stage 0 spike, whose checks it passed (docs/web-ui-sdk.md). `data-ui` marks the parts for
  * tests; they are the wrapper's, and stay the same whatever library is
  * underneath.
  */

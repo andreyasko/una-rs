@@ -7,7 +7,6 @@ neo
 # web/ is built inside the image, from its sources and lockfile.
 web/node_modules
 web/dist
-web/docs-shots
 web/e2e-results.json
 .claude
 # Local media, and tooling the server isn't compiled from; api/node_modules

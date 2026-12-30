@@ -41,6 +41,7 @@ una-albums = { path = "modules/albums" }
 una-events = { path = "modules/events" }
 una-agents = { path = "modules/agents" }
 una-messages = { path = "modules/messages" }
+una-threads = { path = "modules/threads" }
 una-layout = { path = "crates/una-layout" }
 una-importer = { path = "crates/una-importer" }
 una-server = { path = "crates/una-server" }

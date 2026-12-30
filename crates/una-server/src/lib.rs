@@ -1294,7 +1294,7 @@ mod tests {
         let standard = names(super::standard_modules());
         assert_eq!(platform.len(), 17);
         #[cfg(feature = "full")]
-        assert_eq!(standard.len(), 31);
+        assert_eq!(standard.len(), 32);
         assert_eq!(standard[..17], platform[..]);
         assert!(una_kernel::Registry::build(&super::platform_modules()).is_ok());
         assert!(una_kernel::Registry::build(&super::standard_modules()).is_ok());

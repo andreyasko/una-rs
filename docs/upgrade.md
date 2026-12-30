@@ -686,6 +686,10 @@ Deleting an item hid it and kept it, with its files, for good. From this release
 
 **A module outside this repository** passes the state, not its database, to `una_content::check`, `visible_ids`, `seen_by` and `audience_shows`, and gives `Ties` a `gate` (`una_content::Gates::opens`, or `false` for its own kinds). One that asks for items by id, whatever their kind, with `push_visible` uses `push_visible_by_id`.
 
+## From 0.6: threads
+
+`20261230000165_threads_channels_and_messages.sql` and `20261230000166_threads_follows.sql` make the tables of a new module, `threads` ([threads.md](threads.md)), and put two triggers on `content`, which waits for the writes under way and holds up new ones for a moment. No group has a channel until one of its admins makes one, so members see nothing new.
+
 ## From 0.6: mail passwords are not sent unencrypted
 
 `una.example.toml` said that `smtp://user:pass@host:587` uses STARTTLS. It didn't: such an address is never encrypted, so the mail server's password and every email crossed the network readable. A server or worker with `mail.transport = "smtp"` now refuses to start on an `smtp://` address that has a user name or password and no `tls=required`, unless its host is `localhost` or a loopback address. `tls=opportunistic` is refused the same way, since it goes on without encryption when it is offered none.

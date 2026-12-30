@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT profile_id AS \"id: Id\" FROM thread_channel_follows\n               WHERE channel_id = $1 AND profile_id <> $2 ORDER BY profile_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "thread_channel_follows",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cf0a6df2c2ea5138ac5992cb89d9afcddaef42c085cb310e50f5e755dec63152"
+}

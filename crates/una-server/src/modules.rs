@@ -27,6 +27,7 @@ pub const PLATFORM_EXPORTS: &[&str] = &[
     "people",
     "posts",
     "studio",
+    "threads",
     "type_items",
     "views",
 ];
@@ -94,6 +95,8 @@ pub fn standard_modules() -> Vec<Arc<dyn Module>> {
     modules.push(Arc::new(una_messages::MessagesModule));
     #[cfg(feature = "payments")]
     modules.push(Arc::new(una_payments::PaymentsModule));
+    #[cfg(feature = "threads")]
+    modules.push(Arc::new(una_threads::ThreadsModule));
     modules
 }
 

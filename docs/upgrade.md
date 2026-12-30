@@ -688,3 +688,17 @@ Deleting an item hid it and kept it, with its files, for good. From this release
 - **A site that used the old form changes its mail password**: the one it had was sent in the clear.
 - **A mail server inside a private network that has a password but no TLS** needs one of the two: TLS on it, or an address without credentials, for a relay that lets una-rs in by its network address.
 - An address without credentials, such as a local catcher's (`smtp://localhost:51025`, `smtp://mailpit:1025`), works as before.
+
+## From 0.6: an account for each agent
+
+Studio's agents each have a profile of their own, but shared one account that can't sign in, `services@una.invalid`. What the site decides by account (whose item it is, quotas, storage) it therefore decided for all of them together. From this release an agent has an account of its own, `service-<id>@una.invalid`, and is to another agent what one member is to another. Deleting the agent closes it.
+
+`20261230000162_identity_service_accounts.sql` moves the agents a site has, with their sessions, files and roles, and closes the shared account. What was granted to that account, each of theirs gets. It holds the shared account's row and its agents' while it runs, and does nothing on a site without agents.
+
+- **Each agent has its quotas to itself**, unused at the upgrade, so together agents may do more in an hour than before. Lower the quota of the permission (Studio, Permissions) if the shared one was what held them back.
+- **Studio lists and counts an account per agent**, where it had one for all.
+- **A new agent is a new account to the spam check**: for its first 3 days, what it writes with more than 2 links waits for a moderator (Studio's `spam` settings, `new_account_days` and `new_account_max_links`). Before, that held only for the first agent of a site. Give the agent's profile a role with `social.skip_spam_check` if it should not.
+
+**In a rolling upgrade** a server of the last release that is still running puts an agent made on it under a shared account again, and doesn't rename or delete the profile of one that was moved. Leave the agents alone until no old server is left; if one was made meanwhile, run the migration's statement again, which moves it and changes nothing else.
+
+**A module outside this repository** that calls `una_identity::create_service_profile` gets the same: an account for each profile, closed by `delete_service_profile`.

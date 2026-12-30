@@ -2908,14 +2908,15 @@ if (group('studio-tools')) {
     await until(`document.querySelector('[data-ui="switcher-app"][href="/studio/settings"]')`, 5000);
     // Studio's menus have the one highlight that follows the pointer too (app/glider.ts): on the row, which has no
     // hover fill of its own.
-    const highlit = async (rows) => {
+    const highlit = async (rows, meanwhile) => {
         const out = [];
-        for (const n of [1, 2]) {
+        for (const n of meanwhile ? [3] : [1, 2]) {
             const [x, y] = await js(`(() => { const r = [...document.querySelectorAll('${rows}')].filter((e) => !e.hasAttribute('aria-current') && e.getClientRects().length)[${n}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
             await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
             // Read once the row is lit and the fade, the slide and the menu's own growing in are over, however long a busy
             // machine takes to draw them: a menu still growing is drawn smaller than what its highlight is measured in.
             await sleep(100);
+            await meanwhile?.();
             await until(`document.elementFromPoint(${x}, ${y})?.closest('${rows}')?.closest('[data-glider="on"]') && !document.getAnimations().some((a) => a.playState === 'running' && (a.effect?.pseudoElement === '::before' ? a.effect.target.matches('[data-glider]') : a.effect?.target?.querySelector('[data-glider="on"]')))`, 5000);
             out.push(
                 await js(`(() => {
@@ -2932,6 +2933,10 @@ if (group('studio-tools')) {
         return out;
     };
     const menus = { switcher: await highlit('.switcher-item') };
+    // A row reached in the last frames of the menu's growing in: held there at a hair under its size, then let go.
+    await js(`window.__grows = ${ui('studio-switcher')}.animate({ scale: ['0.9955', '0.9955'] }, 60000); undefined`);
+    const [grown] = await highlit('.switcher-item', () => js(`window.__grows.cancel()`));
+    check(s, 'a row reached as the app switcher ends growing in has the highlight on it, as wide as it', grown?.lit === '1' && grown.off === 0, grown);
     await clickOn('[data-ui="switcher-app"][href="/studio/settings"]');
     await until(`${ui('settings-form')}`, 8000);
     menus.settings = await highlit('.settings-groups a');

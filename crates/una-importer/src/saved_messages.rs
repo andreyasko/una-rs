@@ -132,6 +132,8 @@ struct Known {
     messages: HashMap<i64, (Id, Id, bool)>,
     /// Who was ever a member of which conversation, of those asked about.
     members: HashSet<(i64, i64)>,
+    /// The profiles deleted here, whose saves went with them.
+    gone: HashSet<Id>,
 }
 
 async fn batch(import: &mut Import<'_>, rows: &[MySqlRow]) -> anyhow::Result<()> {
@@ -210,10 +212,12 @@ async fn read_known(import: &Import<'_>, pairs: &[(i64, i64)]) -> anyhow::Result
     .into_iter()
     .map(|r| (r.conversation_id, r.profile_id))
     .collect();
+    let gone = crate::people::gone(import.state.db().rw(), &asked_profiles).await?;
     Ok(Known {
         remembered,
         messages,
         members,
+        gone,
     })
 }
 
@@ -263,6 +267,7 @@ fn outcomes(
         remembered,
         messages,
         members,
+        gone,
     } = known;
     let mut outcomes: Vec<(i64, Outcome)> = Vec::new();
     for (jot, by) in pairs {
@@ -291,6 +296,7 @@ fn outcomes(
             (None, _) => Outcome::Skip("no_profile"),
             (_, None) => Outcome::Skip("no_message"),
             (_, Some((_, _, true))) => Outcome::Skip("message_deleted"),
+            (Some(profile), _) if gone.contains(&profile) => Outcome::Skip("deleted_in_una_rs"),
             (Some(profile), Some((message, conversation, false))) => {
                 if members.contains(&(conversation.get(), profile.get())) {
                     Outcome::Write(message, conversation, profile)

@@ -28,6 +28,7 @@ import {
     CommandStatus,
 } from '@ui-sdk/solid/command';
 import { Dialog as Root, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/solid/dialog';
+import { ScrollBar } from './scrollbar';
 import './ui.css';
 
 export type CommandEntry = { value: string; label: string; hint?: string; keywords?: string[]; icon?: () => JSX.Element; found?: boolean };
@@ -145,6 +146,7 @@ export function CommandPalette(props: {
                                 </CommandGroup>
                             )}
                         </For>
+                        <ScrollBar />
                     </CommandList>
                 </Command>
             </DialogContent>

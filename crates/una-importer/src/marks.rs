@@ -1517,6 +1517,8 @@ async fn batch(import: &mut Import<'_>, source: &Source, rows: &[MySqlRow]) -> a
 /// What a batch reads before it decides about its marks.
 struct Known {
     deleted: HashSet<Id>,
+    /// The marks' profiles deleted here.
+    left: HashSet<Id>,
     blocked: HashSet<(Id, Id)>,
     records: HashMap<i64, (Written, bool)>,
     gone: HashSet<(i64, i64)>,
@@ -1524,6 +1526,15 @@ struct Known {
     /// this batch makes them.
     read: HashMap<(Id, Id), Held>,
     here: HashMap<(Id, Id), Held>,
+}
+
+impl Known {
+    /// Whether a mark is one that a deleted profile's deletion takes: what
+    /// it marked, and its ties both ways. A mute is the muter's alone
+    /// (`on`): others' of the profile stay.
+    fn taken_with_a_profile(&self, kind: Kind, mark: &Mark) -> bool {
+        self.left.contains(&mark.on) || (kind != Kind::Mute && self.left.contains(&mark.by))
+    }
 }
 
 /// What a batch decided about its marks, and what it is to write.
@@ -1544,30 +1555,24 @@ async fn known(import: &Import<'_>, source: &Source, marks: &[Mark]) -> anyhow::
     // Marks on what someone deleted here aren't brought.
     let deleted: HashSet<Id> = if kind.on_item() {
         let on: Vec<i64> = marks.iter().map(|m| m.on.get()).collect();
-        sqlx::query_scalar!(
-            r#"SELECT id AS "id: Id" FROM content WHERE id = ANY($1) AND state = 'deleted'"#,
-            &on,
-        )
-        .fetch_all(pool)
-        .await?
-        .into_iter()
-        .collect()
+        content::gone(import, &on).await?
     } else {
         HashSet::new()
     };
+    let mut people: Vec<i64> = marks
+        .iter()
+        .flat_map(|m| [m.on.get(), m.by.get()])
+        .collect();
+    people.sort_unstable();
+    people.dedup();
+    let left = crate::people::gone(pool, &people).await?;
     // Nor is a tie between two of whom one blocks the other here.
     let mut blocked: HashSet<(Id, Id)> = HashSet::new();
     if kind.between_people() {
-        let mut profiles: Vec<i64> = marks
-            .iter()
-            .flat_map(|m| [m.on.get(), m.by.get()])
-            .collect();
-        profiles.sort_unstable();
-        profiles.dedup();
         for row in sqlx::query!(
             r#"SELECT blocker_id AS "a: Id", blocked_id AS "b: Id" FROM blocks
                WHERE blocker_id = ANY($1) AND blocked_id = ANY($1)"#,
-            &profiles,
+            &people,
         )
         .fetch_all(pool)
         .await?
@@ -1599,6 +1604,7 @@ async fn known(import: &Import<'_>, source: &Source, marks: &[Mark]) -> anyhow::
     }
     Ok(Known {
         deleted,
+        left,
         blocked,
         records,
         gone,
@@ -1640,6 +1646,11 @@ fn decide_mark(
         remembered.is_some_and(|(w, _)| known.gone.contains(&(w.source, w.track))),
         known.here.get(&pair),
     );
+    // A profile deleted here marks nothing more, and nobody ties
+    // themselves to it.
+    if step == Step::Write && known.taken_with_a_profile(kind, mark) {
+        return Outcome::Skipped("deleted_in_una_rs");
+    }
     let mut now = Written::of(source.code, mark.track, mark.at);
     if matches!(step, Step::Write | Step::Adopt) {
         // It takes the place of another row of UNA's that this run
@@ -2020,17 +2031,18 @@ pub(crate) async fn reports(import: &mut Import<'_>) -> anyhow::Result<()> {
                 .filter_map(|t| t.ok().and_then(|(e, l)| import.id(e, l)))
                 .map(Id::get)
                 .collect();
-            let deleted: HashSet<Id> = sqlx::query_scalar!(
-                r#"SELECT id AS "id: Id" FROM content WHERE id = ANY($1) AND state = 'deleted'"#,
-                &on,
-            )
-            .fetch_all(pool)
-            .await?
-            .into_iter()
-            .collect();
+            let by: Vec<i64> = rows
+                .iter()
+                .filter_map(|r| import.id(Entity::Profile, int(r, "author_id")))
+                .map(Id::get)
+                .collect();
+            let gone = Gone {
+                items: content::gone(import, &on).await?,
+                reporters: crate::people::gone(pool, &by).await?,
+            };
             let mut tx = pool.begin().await?;
             for (row, target) in rows.iter().zip(targets) {
-                report(import, &mut tx, reports, row, target, &deleted).await?;
+                report(import, &mut tx, reports, row, target, &gone).await?;
             }
             // What the batch's reports are on is counted with them, those
             // brought before too: a run that stopped after writing them
@@ -2047,6 +2059,12 @@ pub(crate) async fn reports(import: &mut Import<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Of what a batch of reports is on and who made them, those deleted here.
+struct Gone {
+    items: HashSet<Id>,
+    reporters: HashSet<Id>,
+}
+
 /// One open report of UNA's, brought once.
 async fn report(
     import: &mut Import<'_>,
@@ -2054,7 +2072,7 @@ async fn report(
     reports: &Reports,
     row: &MySqlRow,
     target: Result<(Entity, i64), &'static str>,
-    deleted: &HashSet<Id>,
+    gone: &Gone,
 ) -> anyhow::Result<()> {
     let name = Entity::Report.name();
     import.report.counts(name).read += 1;
@@ -2078,7 +2096,7 @@ async fn report(
         import.report.skip(name, "no_author");
         return Ok(());
     };
-    if deleted.contains(&on) {
+    if gone.items.contains(&on) {
         import.report.skip(name, "deleted_in_una_rs");
         return Ok(());
     }
@@ -2086,6 +2104,10 @@ async fn report(
     if import.id(Entity::Report, legacy).is_some() {
         // Brought before: as a moderator here has left it.
         import.report.counts(name).imported += 1;
+        return Ok(());
+    }
+    if gone.reporters.contains(&by) {
+        import.report.skip(name, "deleted_in_una_rs");
         return Ok(());
     }
     let date = int(row, "date");

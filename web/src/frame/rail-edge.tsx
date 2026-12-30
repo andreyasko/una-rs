@@ -27,7 +27,7 @@ type Deps = { t: typeof T; folded: () => boolean; fold: (next: boolean) => void;
 
 /**
  * The edge: a window splitter (`role="separator"`) over the sidebar's edge line, its width as its value. It also
- * brings the sidebar's Create button (create.tsx), in a chunk of its own, into the room the frame keeps for it at the
+ * brings the sidebar's Create row (create.tsx), in a chunk of its own, into the room the frame keeps for it at the
  * sidebar's foot (`Tools`, frame.tsx): the navigation's own chunk, in every first view's budget, carries none of it.
  * A sidebar without the tools (Studio's) has none.
  */

@@ -19,6 +19,35 @@
     .ui-popup, .ui-dialog, .ui-toast { outline: 1px solid CanvasText; }
 }
 .ui-popup:is([data-starting-style], [data-ending-style]) { opacity: 0; translate: 0 -4px; scale: 0.98; }
+/* Beside its row (a sidebar's Create), it comes out of the row's side. */
+.ui-popup[data-side='right']:is([data-starting-style], [data-ending-style]) { translate: -4px 0; }
+.ui-popup[data-side='left']:is([data-starting-style], [data-ending-style]) { translate: 4px 0; }
+/*
+ * A rounded box's scrollbar (scrollbar.tsx), as UNA's popups' and Studio's blocks': 4 px, 2 px in from the edge, round the corners. The
+ * holder is as tall as what scrolls and out of the flow, and the drawing sticks to the top of the box in it, so it stays put as the rows
+ * move under it and adds no room or gap whatever the box's layout.
+ */
+:has(> .ui-scrollbar) { scrollbar-width: none; }
+/* Safari before 18.2 knows only this one. */
+:has(> .ui-scrollbar)::-webkit-scrollbar { display: none; }
+:where(:has(> .ui-scrollbar)) { position: relative; }
+.ui-scrollbar { position: absolute; z-index: 3; inset-block-start: 0; inset-inline-start: 0; inline-size: 1px; pointer-events: none; opacity: 0; transition: opacity var(--dur-slow); }
+.ui-scrollbar[hidden] { display: none; }
+:is(:hover, :focus-within) > .ui-scrollbar, .ui-palette .ui-scrollbar, .ui-scrollbar[data-scrolling] { opacity: 1; }
+/* size-exception: the drawing's own pixel, which its lines leave: an svg of no size draws nothing. */
+.ui-scrollbar > svg { display: block; position: sticky; inset-block-start: 0; inline-size: 1px; block-size: 1px; overflow: visible; }
+.ui-scrollbar:dir(rtl) > svg { scale: -1 1; }
+.ui-scrollbar path { fill: none; stroke-width: 4px; stroke-linecap: round; }
+.ui-scrollbar-track { stroke: var(--scroll-track); }
+.ui-scrollbar-thumb { stroke: var(--scroll-thumb); }
+/* What a mouse holds: the room between the edge and the rows. */
+.ui-scrollbar path.ui-scrollbar-grip { stroke: transparent; stroke-width: 8px; stroke-linecap: butt; }
+@media (pointer: fine) {
+    .ui-scrollbar-grip { pointer-events: stroke; }
+}
+@media (forced-colors: active) {
+    .ui-scrollbar-thumb { stroke: CanvasText; }
+}
 .ui-popup[data-ui='combobox-popup'] { inline-size: var(--anchor-width); }
 .ui-status { font-size: var(--text-xs); color: var(--muted); padding: 4px 8px; }
 .ui-empty { padding: 4px 8px; color: var(--muted); }
@@ -59,7 +88,7 @@
 
 /* Canonical Account Dropdown Option A + menu list glider host (Wave 5). */
 .ui-menu { position: relative; isolation: isolate; display: grid; gap: var(--menu-gap); }
-.ui-menu > :not(.nav-indicator) { position: relative; z-index: 1; }
+.ui-menu > :not(.nav-indicator, .ui-scrollbar) { position: relative; z-index: 1; }
 .ui-menu-account { inline-size: var(--menu-width); max-inline-size: calc(100vw - 24px); max-block-size: min(640px, var(--available-height, 640px)); }
 /* The sidebar's Create menu (frame/create-menu.tsx): every kind a site has, unscrolled where there's room. */
 .ui-menu-create { max-block-size: min(640px, var(--available-height, 640px)); }
@@ -312,7 +341,12 @@
 /* The field's focus, shown on its row: the field itself draws no outline. */
 .ui-palette-search:focus-within { box-shadow: inset 0 -2px 0 var(--focus); }
 .ui-palette .ui-status, .ui-palette .ui-empty { padding: var(--space-2) var(--space-3); }
-.ui-palette-list { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; display: grid; align-content: start; gap: var(--menu-gap); padding: 0; }
+/* The list reaches the palette's edges and its bottom corners, its rows where the palette's padding puts them, so its bar is in that padding. */
+.ui-palette-list {
+    flex: 1 1 auto; min-block-size: 0; overflow-y: auto; display: grid; align-content: start; gap: var(--menu-gap);
+    margin: 0 calc(-1 * var(--popup-pad)) calc(-1 * var(--popup-pad)); padding: 0 var(--popup-pad) var(--popup-pad); scroll-padding-block-end: var(--popup-pad);
+    border-end-start-radius: var(--radius-popup); border-end-end-radius: var(--radius-popup);
+}
 .ui-palette-group { display: grid; gap: var(--menu-gap); }
 .ui-palette-item { justify-content: flex-start; border-radius: var(--radius-row); }
 .ui-palette-item:has(.ui-palette-thumb) { min-block-size: 48px; padding: 4px 10px; gap: var(--space-3); }

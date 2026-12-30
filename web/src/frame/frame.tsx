@@ -131,16 +131,15 @@ const [drawer, setDrawer] = createSignal<boolean | null>(null);
 
 /**
  * Search, the notifications and the account: in the top bar as icon buttons, or at the sidebar's foot as its rows
- * (`place="rail"`), with their words, opening upward; there Create's room is under Search, where there's something to
- * make (the button comes with the sidebar's edge, rail-edge.tsx). One place at a time, so each control is in the page once.
+ * (`place="rail"`), with their words; there Create's room is under Search, where there's something to make (the row
+ * comes with the sidebar's edge, rail-edge.tsx). Create and the notifications open beside the sidebar, as the chevron at
+ * their rows' end says, and the account, the last row, upward. One place at a time, so each control is in the page once.
  * The display settings (language, theme, accessibility) are the footer's and the account menu's, as UNA's and
  * NEO's (frame/display-tools.tsx).
  */
 function Tools(props: { place: 'bar' | 'rail' }): JSX.Element {
     const rail = props.place === 'rail';
     const row = 'u-tab nav-item';
-    const side = rail ? ('top' as const) : undefined;
-    const align = rail ? ('start' as const) : undefined;
     const profile = () => activeProfile();
     const unread = () => badges().notifications ?? 0;
     const labelled = (glyph: JSX.Element, words: string, extra?: JSX.Element, wordsClass = 'nav-label') => (
@@ -249,7 +248,7 @@ function Tools(props: { place: 'bar' | 'rail' }): JSX.Element {
                                         </button>
                                     )}
                                 >
-                                    {(mod) => <mod.Quick trigger={bell()} label={bellLabel()} triggerClass={rail ? 'u-tab nav-item' : 'button ghost icon bell-button'} side={side} align={align} />}
+                                    {(mod) => <mod.Quick trigger={bell()} label={bellLabel()} rail={rail} />}
                                 </OnIntent>
                             </Show>
                             <OnIntent
@@ -261,7 +260,7 @@ function Tools(props: { place: 'bar' | 'rail' }): JSX.Element {
                                     </button>
                                 )}
                             >
-                                {(mod, focus) => <mod.AccountMenu me={m()} items={navigation()?.account.items ?? []} trigger={face()} label={label()} opened={focus} triggerClass={rail ? 'u-tab nav-item' : 'button ghost account-button'} side={side} align={align} />}
+                                {(mod, focus) => <mod.AccountMenu me={m()} items={navigation()?.account.items ?? []} trigger={face()} label={label()} opened={focus} rail={rail} />}
                             </OnIntent>
                         </>
                     );

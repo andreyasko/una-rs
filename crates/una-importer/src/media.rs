@@ -27,7 +27,7 @@ use una_content::{Audience, ContentState, Moderation};
 use una_core::Id;
 use una_media::{ImportedFile, MediaKind};
 
-use crate::content::{Item, deleted_here, placement, remove_missing, upsert_item};
+use crate::content::{Item, deleted_here, placement, read_row, remove_missing, upsert_item};
 use crate::map::{self, Entity};
 use crate::source::{clip, int, text, time};
 use crate::{BATCH, Import};
@@ -283,7 +283,9 @@ pub(crate) async fn items(import: &mut Import<'_>) -> anyhow::Result<()> {
                 .collect();
             let files = stored(import, source.storage, &file_ids).await?;
             let id_of = |r: &MySqlRow| source.entity.id(int(r, "id"), int(r, "added"));
-            let ids = rows.iter().map(|r| (int(r, "id"), id_of(r)));
+            let ids = rows
+                .iter()
+                .map(|r| (int(r, "id"), id_of(r), int(r, "author")));
             let deleted = deleted_here(import, source.entity, ids).await?;
             let mut tx = import.state.db().rw().begin().await?;
             for row in &rows {
@@ -513,12 +515,7 @@ pub(crate) async fn albums(import: &mut Import<'_>) -> anyhow::Result<()> {
             break;
         };
         after = last;
-        let ids = rows.iter().map(|r| {
-            (
-                int(r, "id"),
-                Entity::Album.id(int(r, "id"), int(r, "added")),
-            )
-        });
+        let ids = rows.iter().map(|r| read_row(r, Entity::Album));
         let deleted = deleted_here(import, Entity::Album, ids).await?;
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
@@ -668,7 +665,7 @@ async fn album_media(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mut after = import.mark(mark).await?;
     loop {
         let rows = sqlx::query(
-            "SELECT m.id, m.content_id, m.file_id, m.title, m.views, m.`order` AS position, m.featured,
+            "SELECT m.id, m.content_id, m.file_id, m.author, m.title, m.views, m.`order` AS position, m.featured,
                     f.path, f.file_name, f.added
              FROM bx_albums_files2albums m LEFT JOIN bx_albums_files f ON f.id = m.file_id
              WHERE m.id > ? ORDER BY m.id LIMIT ?",
@@ -682,12 +679,7 @@ async fn album_media(import: &mut Import<'_>) -> anyhow::Result<()> {
         };
         after = last;
         let albums = album_rows(import, &rows).await?;
-        let ids = rows.iter().map(|r| {
-            (
-                int(r, "id"),
-                Entity::AlbumMedia.id(int(r, "id"), int(r, "added")),
-            )
-        });
+        let ids = rows.iter().map(|r| read_row(r, Entity::AlbumMedia));
         let deleted = deleted_here(import, Entity::AlbumMedia, ids).await?;
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
@@ -744,11 +736,16 @@ async fn album_medium(
         import.report.skip(name, "deleted_in_una_rs");
         return Ok(());
     }
-    let Some(album) = import
-        .id(Entity::Album, int(row, "content_id"))
-        .and_then(|id| albums.get(&id))
-    else {
+    let Some(album) = import.id(Entity::Album, int(row, "content_id")) else {
         import.report.skip(name, "no_album");
+        return Ok(());
+    };
+    // Deleted here, with or without its row: nothing more goes in it.
+    let Some(album) = albums
+        .get(&album)
+        .filter(|a| a.state != ContentState::Deleted)
+    else {
+        import.report.skip(name, "deleted_in_una_rs");
         return Ok(());
     };
     let Some(account) = sqlx::query_scalar!(

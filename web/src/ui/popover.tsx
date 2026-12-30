@@ -13,6 +13,8 @@
 import { onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createPopoverController, Popover as Root, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/solid/popover';
+import { BESIDE } from './beside';
+import { ScrollBar } from './scrollbar';
 import './ui.css';
 
 export function Popover(props: {
@@ -29,8 +31,8 @@ export function Popover(props: {
     wide?: boolean;
     onOpenChange?: (open: boolean) => void;
     api?: (api: { close: () => void }) => void;
-    /** Where it opens: under its button (the default), or above it, as from the sidebar's foot. */
-    side?: 'bottom' | 'top';
+    /** Where it opens: under its button (the default), above it, or beside it at its end, as from a sidebar's row. */
+    side?: 'bottom' | 'top' | 'end';
     align?: 'start' | 'end';
 }): JSX.Element {
     const controller = createPopoverController();
@@ -43,9 +45,10 @@ export function Popover(props: {
             <PopoverTrigger class={props.triggerClass ?? 'ui-button'} data-ui={`${props.ui ?? 'popover'}-trigger`} aria-label={props.label} title={props.tip}>
                 {props.trigger}
             </PopoverTrigger>
-            <PopoverContent class={props.wide ? 'ui-popup ui-popover wide' : 'ui-popup ui-popover'} data-ui={props.ui ?? 'popover'} sideOffset={6} side={props.side ?? 'bottom'} align={props.align ?? 'end'}>
+            <PopoverContent class={props.wide ? 'ui-popup ui-popover wide' : 'ui-popup ui-popover'} data-ui={props.ui ?? 'popover'} sideOffset={props.side === 'end' ? BESIDE : 6} side={props.side ?? 'bottom'} align={props.align ?? 'end'}>
                 <PopoverTitle class="ui-popover-title">{props.title}</PopoverTitle>
                 {props.children}
+                <ScrollBar />
             </PopoverContent>
         </Root>
     );

@@ -1,5 +1,5 @@
 // The app in a real browser against a real una serve: headless Chrome over
-// the DevTools protocol (as spike/solid/a11y.mjs drives it), with trusted
+// the DevTools protocol (no driver library), with trusted
 // key and mouse events, so Tab moves focus as it does for a person. It
 // prints each check as PASS or FAIL with what it saw, and exits 1 if any
 // failed.
@@ -1615,10 +1615,15 @@ if (group('studio-areas')) {
     await go('/studio/settings');
     await until(`${ui('settings-form')} && document.querySelectorAll('[data-ui="settings-group"]').length > 10`, 8000);
     const groups = await js(`document.querySelectorAll('[data-ui="settings-group"]').length`);
+    // The list of groups is taller than its card: the card has the thin bar round its corners (ui/scrollbar.tsx).
+    const navBar = () => js(`(() => { const nav = document.querySelector('.settings-nav'); const bar = nav.querySelector(':scope > .ui-scrollbar'); return { hidden: bar.hidden, turns: (bar.querySelector('path').getAttribute('d')?.match(/A/g) ?? []).length, browsers: getComputedStyle(nav).scrollbarWidth, spare: nav.scrollHeight - nav.clientHeight }; })()`);
+    const navLong = await navBar();
     await js(`${ui('settings-search')}.focus()`);
     await typeText('password');
     await until(`document.querySelector('[data-ui="settings-match"]')`, 3000);
     const found = await js(`[...document.querySelectorAll('[data-ui="settings-match"]')].map((a) => a.textContent)`);
+    const navShort = await navBar();
+    check(s, "configuration: the card of groups has the thin bar round its corners in place of the browser's, and none once a search leaves what fits", !navLong.hidden && navLong.turns === 2 && navLong.browsers === 'none' && navShort.hidden === navShort.spare <= 1, { navLong, navShort });
     check(s, 'configuration: every group listed, and "password" finds the fields that say it, across groups', groups > 10 && found.some((f) => f.startsWith(words['form.identity.min_password_length'])), { groups, found });
     await js(`[...document.querySelectorAll('[data-ui="settings-match"]')].find((a) => a.textContent.startsWith(${JSON.stringify(words['form.identity.min_password_length'])})).focus()`);
     await key('Enter');

@@ -5279,7 +5279,11 @@ export interface paths {
         get: operations["getMedia"];
         put?: never;
         post?: never;
-        /** Deletes one of your uploads that isn't attached to anything yet. */
+        /**
+         * Deletes one of your uploads that nothing uses.
+         * @description One attached to an item, or in use as an avatar, a cover, one of the
+         *     site's images or a message's file, is `404`.
+         */
         delete: operations["deleteMedia"];
         options?: never;
         head?: never;

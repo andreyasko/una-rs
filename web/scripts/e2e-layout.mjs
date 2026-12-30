@@ -252,6 +252,49 @@ export async function layoutChecks(ctx) {
         feet.every((f, i) => f.order.join() === 'palette-open,create-slot,bell-trigger,menu-trigger' && f.under >= 0 && f.under <= 8 && f.face.every((v) => v === [32, 28][i]) && f.off.every((v) => v === 0) && f.row === 0 && f.words.every((v) => v === 0)),
         feet,
     );
+    // Create and the notifications open beside the sidebar, their row the size of any other's, before and after its code came.
+    const besideIn = async (name, { width = 1280, height = 800, density, dir = 'ltr' }) => {
+        await viewport(width, height);
+        await js(`(() => { const r = document.documentElement; r.dir = '${dir}'; ${density ? `r.dataset.density = '${density}'` : 'delete r.dataset.density'}; })()`);
+        await sleep(400);
+        const out = { name };
+        for (const [what, row, popup] of [
+            ['create', '.rail .rail-create', '.rail .ui-menu-create:popover-open'],
+            ['bell', '.rail [data-ui="bell-trigger"]', '[data-ui="bell"]:popover-open'],
+        ]) {
+            const box = `(() => { const r = document.querySelector('${row}').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(); })()`;
+            const was = await js(box);
+            await clickOn(row);
+            await until(`document.querySelector('${popup}')`, 8000);
+            await sleep(400);
+            out[what] = await js(`(() => {
+                const [p, rail, row, other] = ['${popup}', '.rail', '${row}', '.rail [data-ui="palette-open"]'].map((q) => document.querySelector(q)?.getBoundingClientRect());
+                if (!p) return null;
+                const words = document.querySelector('${row} > .nav-label');
+                const chevron = parseFloat(getComputedStyle(words, '::after').width) > 0 && words.offsetWidth > 1 && getComputedStyle(words).opacity === '1';
+                const past = document.documentElement.dir === 'rtl' ? rail.left - p.right : p.left - rail.right;
+                return { past: Math.round(past), inside: p.left >= 0 && p.right <= innerWidth && p.top >= 0 && p.bottom <= innerHeight + 1, still: ${box} === '${was}', asRows: Math.round(row.width - other.width) === 0 && Math.round(row.height - other.height) === 0, chevron };
+            })()`);
+            await key('Escape');
+            await until(`!document.querySelector('${popup}')`, 3000);
+        }
+        return out;
+    };
+    const beside = [
+        await besideIn('standard', {}),
+        await besideIn('compact', { density: 'compact' }),
+        await besideIn('low', { height: 520 }),
+        await besideIn('right to left', { dir: 'rtl' }),
+        await besideIn('icons alone', { width: 800 }),
+    ];
+    await viewport(1280, 800);
+    await js(`document.documentElement.dir = 'ltr'`);
+    check(
+        S,
+        'Create and the notifications are rows like the others, with a chevron where there are words, and open beside the sidebar, clear of it and inside the window: standard, compact, in a low window, right to left and as icons alone',
+        beside.every((b) => [b.create, b.bell].every((x) => x && x.past >= 2 && x.past <= 16 && x.inside && x.still && x.asRows && x.chevron === (b.name !== 'icons alone'))),
+        beside,
+    );
     check(S, 'the sidebar as icons alone centres every icon and the mark: under 1024 px, folded, and folded under 1024 px', isCentred(narrow) && isCentred(byChoice) && isCentred(both), { narrow, byChoice, both });
 
     // Sizes come from tokens (docs/web-controls.md): /ui draws the app's own account menu, standard and compact, and
@@ -274,6 +317,112 @@ export async function layoutChecks(ctx) {
     // Compact applies only to a fine pointer (a touch screen keeps 44 px targets); a browser without one draws both alike.
     const fine = await js(`matchMedia('(pointer: fine)').matches`);
     check(S, 'the account menu in /ui measures to its tokens, standard and compact, which differ only for a fine pointer', columns && all.length > 0 && all.every((r) => r.ok === 'true') && differ === fine, { fine, ...measured });
+    // The Create row and its menu beside it, the same way.
+    const besideColumns = await until(`document.querySelectorAll('[data-ui="side-menu-specimen"] .rail-create').length === 2`, 8000);
+    const side = {};
+    for (const density of ['standard', 'compact']) {
+        const col = `[data-ui="side-menu-specimen"][data-density="${density}"]`;
+        await clickOn(`${col} .rail-create`);
+        await until(`document.querySelectorAll('${col} tbody tr[data-ok]').length > 0`, 5000);
+        side[density] = await js(`[...document.querySelectorAll('${col} tbody tr')].map((tr) => ({ part: tr.children[0].textContent, want: tr.children[2].textContent, got: tr.children[3].textContent, ok: tr.dataset.ok }))`);
+        await key('Escape');
+        await sleep(300);
+    }
+    await clickOn('[data-ui="side-agent-snapshot"]');
+    const sideSeen = await until(`['Create, standard', 'Create, compact'].every((n) => (${ui('side-agent-output')}?.textContent ?? '').includes(n))`, 5000);
+    check(S, "the sidebar's Create row in /ui and the menu beside it measure to their tokens, standard and compact, and an agent sees both", besideColumns && [...side.standard, ...side.compact].length === 12 && [...side.standard, ...side.compact].every((r) => r.ok === 'true') && sideSeen, { ...side, sideSeen });
+    // A box that scrolls has its own bar, over its edge and round its corners (ui/scrollbar.tsx), in place of the browser's.
+    const barOf = (box) => js(`(() => {
+        const el = document.querySelector('${box}');
+        const bar = el?.querySelector(':scope > .ui-scrollbar');
+        if (!bar?.querySelector('path').getAttribute('d')) return null;
+        const b = el.getBoundingClientRect();
+        const t = bar.querySelector('.ui-scrollbar-track').getBoundingClientRect();
+        const look = getComputedStyle(el);
+        const rtl = look.direction === 'rtl';
+        const [, , y] = (bar.querySelector('.ui-scrollbar-thumb').getAttribute('stroke-dashoffset') ?? '').match(/(-?)([\\d.]+)/) ?? [];
+        return {
+            shown: !bar.hidden && getComputedStyle(bar).opacity === '1',
+            native: look.scrollbarWidth !== 'none' || el.offsetWidth - el.clientWidth > 2 * parseFloat(look.borderInlineEndWidth),
+            // From the box's edge to the line's middle, at its end, and from its top and bottom: the same all round.
+            inset: [rtl ? t.left - b.left : b.right - t.right, t.top - b.top, b.bottom - t.bottom].map((n) => Math.round(n - parseFloat(look.borderBlockStartWidth))),
+            turns: (bar.querySelector('path').getAttribute('d').match(/A/g) ?? []).length,
+            offset: Number(y ?? 0),
+            wide: el.scrollWidth > el.clientWidth,
+        };
+    })()`);
+    const right = (bar, turns = 2) => !!bar && bar.shown && !bar.native && !bar.wide && bar.turns === turns && bar.inset.every((n) => n >= 2 && n <= 4);
+    const bars = {};
+    for (const dir of ['ltr', 'rtl']) {
+        await js(`document.documentElement.dir = '${dir}'`);
+        for (const [name, n, popup] of [['menu', 1, '[data-ui="scroll-specimen"] [data-ui="menu"]:popover-open'], ['popover', 3, '[data-ui="scroll"]:popover-open']]) {
+            await clickOn(`[data-ui="scroll-specimen"] > :is(button, div):nth-of-type(${n})`);
+            // Shown and grown in: the popup's enter motion scales it.
+            await until(`(() => { const el = document.querySelector('${popup}'); return el?.querySelector(':scope > .ui-scrollbar:not([hidden])') && !el.getAnimations({ subtree: true }).length; })()`, 5000);
+            const at = await barOf(popup);
+            await js(`(() => { const el = document.querySelector('${popup}'); el.scrollTop = el.scrollHeight; })()`);
+            await until(`parseFloat(document.querySelector('${popup} .ui-scrollbar-thumb').getAttribute('stroke-dashoffset')) !== 0`, 3000);
+            bars[`${name} ${dir}`] = { at, end: await barOf(popup) };
+            await key('Escape');
+            await until(`!document.querySelector('${popup}')`, 3000);
+        }
+    }
+    await js(`document.documentElement.dir = 'ltr'`);
+    await clickOn('[data-ui="scroll-specimen"] > :is(button, div):nth-of-type(2)');
+    await until(`document.querySelector('[data-ui="scroll-specimen"] [data-ui="menu"]:popover-open')`, 5000);
+    await sleep(300);
+    const fits = await js(`document.querySelector('[data-ui="scroll-specimen"] [data-ui="menu"]:popover-open > .ui-scrollbar').hidden`);
+    await key('Escape');
+    // The mouse drags the thumb: half the bar's height down is about half of what there is.
+    await js(`document.querySelector('[data-ui="scroll-card"]').scrollIntoView({ block: 'center' })`);
+    await sleep(200);
+    const card = await js(`(() => { const r = document.querySelector('[data-ui="scroll-card"]').getBoundingClientRect(); return { x: r.right - 5, y: r.top + 30, h: r.height }; })()`);
+    const mouse = (type, y) => send('Input.dispatchMouseEvent', { type, x: card.x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: card.x, y: card.y });
+    await mouse('mousePressed', card.y);
+    await mouse('mouseMoved', card.y + card.h / 4);
+    await mouse('mouseReleased', card.y + card.h / 4);
+    const dragged = await js(`(() => { const el = document.querySelector('[data-ui="scroll-card"]'); return el.scrollTop / (el.scrollHeight - el.clientHeight); })()`);
+    const plain = await js(`(() => { const s = getComputedStyle(document.querySelector('[data-ui="scroll-square"]')); return [s.scrollbarWidth, s.scrollbarColor]; })()`);
+    check(
+        S,
+        "a popup that scrolls has a thin bar of its own over its edge and round its corners, in both directions, whose thumb goes to the end with it and which a mouse drags; one that fits has none, and a square box the browser's thin one",
+        Object.values(bars).every((b) => right(b.at) && right(b.end) && b.at.offset === 0 && b.end.offset > 0) && fits === true && dragged > 0.25 && dragged < 0.75 && plain[0] === 'thin' && plain[1] !== 'auto',
+        { bars, fits, dragged, plain },
+    );
+    // What a box holds can shrink while it is open: the bar goes with the need for it, and leaves no room to scroll into.
+    const list = '[data-ui="palette-list"]';
+    const listed = () => js(`(() => { const el = document.querySelector('${list}'); return { hidden: el.querySelector(':scope > .ui-scrollbar').hidden, spare: el.scrollHeight - el.clientHeight }; })()`);
+    await clickOn('[data-ui="palette-open"]');
+    await until(`document.querySelector('${list} > .ui-scrollbar:not([hidden])')`, 5000);
+    const long = await listed();
+    await js(`document.querySelector('[data-ui="palette-input"]').focus()`);
+    await send('Input.insertText', { text: 'home' });
+    await until(`document.querySelector('${list} > .ui-scrollbar').hidden`, 5000);
+    const short = await listed();
+    await js(`document.querySelector('[data-ui="palette-input"]').select()`);
+    await key('Backspace');
+    await until(`document.querySelector('${list} > .ui-scrollbar:not([hidden])')`, 5000);
+    const again = await listed();
+    await key('Escape');
+    await until(`!document.querySelector('[data-ui="palette"]')`, 3000);
+    // Dialogs and sheets scroll themselves in a low window.
+    await viewport(1280, 180);
+    const boxes = {};
+    for (const [name, words, box] of [['dialog', 'Open Prompt', '.ui-dialog'], ['sheet', 'Open Sheet', '.ui-sheet']]) {
+        await js(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('${words}')).click()`);
+        await until(`(() => { const el = document.querySelector('${box}'); return el?.querySelector(':scope > .ui-scrollbar:not([hidden])') && !el.getAnimations().length; })()`, 5000);
+        boxes[name] = await barOf(box);
+        await key('Escape');
+        await until(`!document.querySelector('${box}')`, 3000);
+    }
+    await viewport(1280, 900);
+    check(
+        S,
+        "the palette's bar goes when what it lists fits and comes back when it doesn't, with nothing to scroll into meanwhile; a dialog and a sheet taller than the window have it too",
+        !long.hidden && long.spare > 1 && short.hidden && short.spare <= 1 && !again.hidden && again.spare > 1 && right(boxes.dialog) && right(boxes.sheet, 1),
+        { long, short, again, boxes },
+    );
     // React and votes (docs/web-controls.md, "An item's actions"): one height a bar, the token's; the choice opens over it.
     const heights = await js(`[...document.querySelectorAll('[data-ui="reactions-bar"]')].map((b) => { const token = getComputedStyle(b).getPropertyValue(b.dataset.size === 'mini' ? '--control-xs' : '--control-sm').trim(); return { size: b.dataset.size, token, got: [...b.querySelectorAll('.button-group')].map((g) => g.getBoundingClientRect().height + 'px') }; })`);
     check(S, 'React and votes in /ui are one height, their token’s, standard and compact, on an item and a comment, and where no reaction may be given', heights.length === 8 && heights.every((h) => h.got.length === 2 && h.got.every((g) => g === h.token)), heights);

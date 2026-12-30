@@ -4430,6 +4430,7 @@ dependencies = [
  "una-graph",
  "una-identity",
  "una-kernel",
+ "una-media",
  "una-realtime",
  "una-social",
  "utoipa",

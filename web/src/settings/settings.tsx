@@ -38,6 +38,7 @@ import { NotFound } from '../pages/not-found';
 import { links, loadLinks, loadMenu } from './api';
 import { attentionSection, checkup, type Attention } from './model';
 import { known, SECTIONS, sectionOf, type Screen, type Section, type SectionId } from './routes';
+import { ScrollBar } from '../ui/scrollbar';
 import { Wait } from '../ui/wait';
 import './settings.css';
 
@@ -330,6 +331,7 @@ function Switcher(props: { me: Me }): JSX.Element {
                             )}
                         </For>
                     </ul>
+                    <ScrollBar />
                 </div>
             </Show>
         </div>

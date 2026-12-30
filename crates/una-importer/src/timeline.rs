@@ -26,7 +26,7 @@ use una_timeline::TimelineSettings;
 use una_timeline::events::ActivityCreated;
 
 use crate::attachments::{self, Held, Refs, Target};
-use crate::content::{Item, deleted_here, placement, upsert_item};
+use crate::content::{self, Item, deleted_here, placement, upsert_item};
 use crate::map::{self, Entity};
 use crate::media::account_of;
 use crate::php;
@@ -57,8 +57,12 @@ struct Extras {
     held: Held,
     /// The posts that carry a poll.
     polls: HashSet<i64>,
-    /// The posts someone deleted in una-rs.
+    /// The posts that stay out: deleted in una-rs, or new and by someone
+    /// deleted here.
     deleted: HashSet<Id>,
+    /// Of what the batch's reposts are of and who made them, the items and
+    /// profiles deleted here.
+    gone: HashSet<Id>,
     /// Who may see each timeline the batch's posts are on, by the owner's
     /// legacy profile id.
     owners: HashMap<i64, FieldAudience>,
@@ -79,8 +83,12 @@ async fn post_extras(
         .map(|r| Entity::FeedPost.id(int(r, "id"), int(r, "date")))
         .collect();
     let held = Held::load(import, &ids, &refs).await?;
-    let known = posts.iter().map(|r| int(r, "id")).zip(ids.iter().copied());
+    let known = posts
+        .iter()
+        .zip(&ids)
+        .map(|(r, id)| (int(r, "id"), *id, int(r, "object_id")));
     let deleted = deleted_here(import, Entity::FeedPost, known).await?;
+    let gone = gone_of_reposts(import, rows).await?;
     let mut polls = HashSet::new();
     if !posts.is_empty() {
         let sql = format!(
@@ -118,8 +126,29 @@ async fn post_extras(
         held,
         polls,
         deleted,
+        gone,
         owners,
     })
+}
+
+/// Of the items reposted among `rows` and the profiles that reposted them,
+/// those deleted here.
+async fn gone_of_reposts(
+    import: &Import<'_>,
+    rows: &[sqlx::mysql::MySqlRow],
+) -> anyhow::Result<HashSet<Id>> {
+    let reposts = || rows.iter().filter(|r| text(r, "type") == REPOST);
+    let items: Vec<i64> = reposts()
+        .filter_map(|r| reposted(import, r).ok())
+        .map(Id::get)
+        .collect();
+    let actors: Vec<i64> = reposts()
+        .filter_map(|r| import.id(Entity::Profile, int(r, "object_id")))
+        .map(Id::get)
+        .collect();
+    let mut gone = content::gone(import, &items).await?;
+    gone.extend(crate::people::gone(import.state.db().rw(), &actors).await?);
+    Ok(gone)
 }
 
 /// Pinned, sticky and promoted times of an event.
@@ -233,7 +262,7 @@ async fn events(import: &mut Import<'_>) -> anyhow::Result<()> {
             let kind = text(row, "type");
             match kind.as_str() {
                 POST => feed_post(import, row, &mut extras).await?,
-                REPOST => repost(import, row).await?,
+                REPOST => repost(import, row, &extras.gone).await?,
                 // These items came with their own rows.
                 "bx_posts" | "bx_forum" | "bx_photos" | "bx_videos" | "bx_files" | "bx_albums"
                 | "bx_events" => {}
@@ -637,18 +666,9 @@ async fn posted_activity(
     Ok(())
 }
 
-async fn repost(import: &mut Import<'_>, row: &sqlx::mysql::MySqlRow) -> anyhow::Result<()> {
-    let name = Entity::Repost.name();
-    import.report.counts(name).read += 1;
-    let legacy = int(row, "id");
-    let Some(actor) = import.id(Entity::Profile, int(row, "object_id")) else {
-        import.report.skip(name, "no_actor");
-        return Ok(());
-    };
-    let Ok(content) = php::unserialize(text(row, "content").as_bytes()) else {
-        import.report.skip(name, "unreadable");
-        return Ok(());
-    };
+/// The item a repost is of, or why there is none.
+fn reposted(import: &Import<'_>, row: &sqlx::mysql::MySqlRow) -> Result<Id, &'static str> {
+    let content = php::unserialize(text(row, "content").as_bytes()).map_err(|_| "unreadable")?;
     let original = content
         .get("object_id")
         .and_then(php::Value::as_i64)
@@ -657,17 +677,40 @@ async fn repost(import: &mut Import<'_>, row: &sqlx::mysql::MySqlRow) -> anyhow:
         .get("type")
         .and_then(php::Value::as_str)
         .unwrap_or_default();
-    let object = match kind.as_str() {
+    match kind.as_str() {
         "bx_posts" => import.id(Entity::Post, original),
         "bx_forum" => import.id(Entity::Discussion, original),
         "bx_events" => import.id(Entity::Event, original),
         POST => import.id(Entity::FeedPost, original),
         _ => None,
-    };
-    let Some(object) = object else {
-        import.report.skip(name, "object_not_imported");
+    }
+    .ok_or("object_not_imported")
+}
+
+/// `gone` are the items and profiles deleted here.
+async fn repost(
+    import: &mut Import<'_>,
+    row: &sqlx::mysql::MySqlRow,
+    gone: &HashSet<Id>,
+) -> anyhow::Result<()> {
+    let name = Entity::Repost.name();
+    import.report.counts(name).read += 1;
+    let legacy = int(row, "id");
+    let Some(actor) = import.id(Entity::Profile, int(row, "object_id")) else {
+        import.report.skip(name, "no_actor");
         return Ok(());
     };
+    let object = match reposted(import, row) {
+        Ok(object) => object,
+        Err(reason) => {
+            import.report.skip(name, reason);
+            return Ok(());
+        }
+    };
+    if gone.contains(&object) || gone.contains(&actor) {
+        import.report.skip(name, "deleted_in_una_rs");
+        return Ok(());
+    }
     let at = int(row, "date");
     let id = Entity::Repost.id(legacy, at);
     let mut tx = import.state.db().rw().begin().await?;

@@ -21,6 +21,11 @@ before, and by reading the commits between them.
   caller doesn't have, which `listDiscussionCategories` leaves out; the
   posts' says each one's `position`, which `updatePostCategory` writes and
   `listPostCategories` doesn't tell.
+- Changed: the starting site's dashboard page (`/dashboard`) is for everyone
+  signed in, not members alone. `resolvePage` at `/` answers it, rather than
+  the guests' page, for an account whose email isn't confirmed yet, a profile
+  waiting for approval, someone suspended and an account with no profile. A
+  site that changed the page's audience keeps its own.
 - New: `Me.rights`, a short name for what the account may do (its roles and
   permissions), and `rights` beside `protocol` in the first `sync` frame
   after a `hello`, and in a later one once it is another. Where it isn't
@@ -46,6 +51,10 @@ before, and by reading the commits between them.
   have an `action`: a button with a `label` and an `href`, a path on the site
   or an http or https address. A translation may word the button too. An
   intro saved without them is answered with `shapes` and no button.
+- New: a deleted item or comment is erased with its files once the site has
+  kept it for `social.deleted_items_days`, a setting of 1 to 365 days, 30
+  unless changed. Its files stop counting against the member's storage limit
+  as soon as it is deleted.
 - Changed: `config.changed` is also sent when an admin changes settings
   (`updateSettings`; not for a group saved as it was), turns a module on or off (`setModule`), changes what a
   role may do (`setGrant`, `resetGrant`) or stops the agents, not only when
@@ -236,6 +245,10 @@ before, and by reading the commits between them.
   the account uploaded, the new group's from the start. `422 invalid_input`
   names the field, with `unknown_media` or `not_an_image`; no group is made
   then.
+- Changed: a deleted profile's `avatar` and `cover` become `null`, where it
+  is still named (as the author of what it wrote), and `setProfileAvatar`,
+  `clearProfileAvatar`, `setProfileCover` and `clearProfileCover` answer
+  `404` for one, or for one whose account is deleted, to staff too.
 - New: `/events/{id}/attendees` and `/events/{id}/comments` resolve to the
   event's page with `ResolvedPage.section` naming the part, as a profile's
   sections do.
@@ -333,6 +346,12 @@ before, and by reading the commits between them.
   result is recorded; deciding again meanwhile is `409 approval_not_pending`.
 - New: `AgentApprovalInfo.run_error`, why the run an approval belongs to
   failed or was stopped, `null` when it didn't.
+- Fixed: a profile's `avatar` or `cover` became `null` when a message or an
+  item that had the same upload attached was deleted, or was edited to no
+  longer have it. It stays until the profile lets it go.
+- Fixed: `deleteMedia` deleted an upload that was in use as an avatar, a
+  cover, one of the site's images or a message's file. It is `404` until
+  nothing uses it, as one attached to an item already was.
 - Fixed: `listDiscussions` left out discussions pinned past the site's
   `max_pinned`. They keep their own place in the list now, and only those put
   first are left out further down.

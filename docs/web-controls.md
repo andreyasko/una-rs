@@ -435,7 +435,26 @@ density follows by itself:
   drive the same menus over WebMCP. `E2E_ONLY=layout` fails when a part
   measures other than its token in either density. A new shared component
   (a menu, a popover, a row) gets the same: its own code in `/ui`, both
-  densities, measured.
+  densities, measured, as the sidebar's Create row and the menu beside it
+  (`frame/create.tsx`) are.
+
+## Scrollbars
+
+What scrolls inside the page has one of two bars (29 December 2026); the page's own stays the browser's.
+
+- **A rounded box draws its own** (`ui/scrollbar.tsx`), as UNA's popups and its Studio's blocks do: a 4 px track and
+  thumb 2 px in from the box's edge, which run round its corners with it. The browser's bar is square there, cuts the
+  corners off and takes room from the rows. Every popup, dialog, sheet and drawer of `src/ui/` has it, and so have the
+  command palette's list and Studio's settings navigation. A new box takes `<ScrollBar />` as its last child, and
+  that is all: it hides the browser's bar, needs no class and takes no room in the box, whatever its layout.
+- It shows while the pointer or the focus is in the box or the box scrolls, and the whole time the palette is open; a
+  box whose content fits has none. A mouse can drag it. The box scrolls by wheel, finger and keyboard as before, so
+  it is hidden from screen readers. In a right-to-left page it is at the left.
+- **Every other box** (the messenger's columns, tables, code) has the browser's thin bar in the same greys, from one
+  rule in `app.css`; a strip that hides its bar still does.
+- The greys are `--scroll-track` and `--scroll-thumb`, UNA's Studio's, with a stronger thumb for more contrast.
+- `/ui/overlays` shows both, and `E2E_ONLY=layout` checks where the bar is, in both directions, that it goes to the end
+  with what scrolls, and that a mouse drags it.
 
 ## Busy effects: the beam and the orb
 

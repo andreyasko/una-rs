@@ -176,8 +176,8 @@ Every kind's `/{kind}/new` and `/{kind}/{id}/edit` is in the default
 was reached only because it matched `/{kind}/{id}`, and an edit page said
 "Not here yet". The ways in:
 
-- **The sidebar's Create button**: the add menu (UNA's Plus menu,
-  `Navigation.add`), [web-frame.md](web-frame.md).
+- **The sidebar's Create row**: the add menu (UNA's Plus menu,
+  `Navigation.add`), beside the sidebar, [web-frame.md](web-frame.md).
 - **A list's header**: its New action, as before.
 - **A group's Content tab**: a button over each kind's list opens its new
   form with `?context_id=` set, which the form takes as the group

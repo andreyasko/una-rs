@@ -466,8 +466,9 @@ start: the screenshot is for the layout, not the text.
 
 ## The frame's layout and navigation
 
-Screenshots in [`web/docs-shots/`](../web/docs-shots/) (1280 and 390 wide,
-light and dark; one rtl), made by the same run with `--shots`. Stage 2c adds
+Screenshots in [`web/docs-shots/`](https://github.com/andreyasko/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/web/docs-shots) (1280 and 390 wide,
+light and dark; one rtl), made by the same run with `--shots` and removed from
+the repository since: the link goes to the last commit that had them. Stage 2c adds
 the navigation's: `rail-1280-*`, `palette-1280-*`, `bar-390-*`,
 `more-390-*` and `palette-390-*`, light and dark, and
 `stalled-boot-1280-light` (the Russian error screen); the others now show
@@ -506,9 +507,10 @@ Structure, Navigation, "Page at /": the dashboard by default, or the feed, or
 the landing). una-rs resolves `/` to that page (`navigation`'s `guest_home`
 and `member_home`), and every page is the same at its own address, so a
 member can open `/home` too, and anyone may link to `/dashboard` or `/feed`.
-Someone signed in whom the members' page doesn't let in (an account whose
-email isn't confirmed yet holds no member role, and the dashboard is
-members' only) gets the guests' page at `/`, not a 404.
+The dashboard lets in everyone signed in (since 29 December; members alone
+before, so an account whose email wasn't confirmed yet landed on the guests'
+page). Someone signed in whom a site's own choice of members' page doesn't let
+in still gets the guests' page at `/`, not a 404.
 
 - **The landing is a page like any other**, built in the Pages builder, not
   a Designer snippet as UNA's splash is: an Intro block (`layout.intro`: the
@@ -616,12 +618,16 @@ desktop is often wrong for a phone:
   (their desktop's, `rail` or `top`) for clients with one choice.
 - **Vertical** on a desktop or a tablet is the sidebar, and there is no top
   bar: the site's mark at its head, then the menu, and at its foot what was
-  in the bar: search, the Create button under it (since 23 December; at the
+  in the bar: search, the Create row under it (since 23 December; at the
   head before), notifications and the account, or sign-in for guests. The
   account's face is 32 px (28 compact, `--avatar-rail`), centred where the
   rows' icons are. The tools are rows like the menu's, their words
-  hidden where the sidebar is icons alone (folded, tablets), and their
-  popups open upward. Its edge (`frame/rail-edge.tsx`, since 17 December) is a
+  hidden where the sidebar is icons alone (folded, tablets). Create and
+  the notifications open beside the sidebar, their top at their row's or as
+  near as the window leaves room for, and a chevron at the row's end says so
+  (`side="end"` of `ui/menu.tsx` and `ui/popover.tsx`, `ui/beside.ts`; since
+  29 December, upward before); the row keeps its quiet fill while its popup
+  is open. The account, the last row, opens upward. Its edge (`frame/rail-edge.tsx`, since 17 December) is a
   window splitter and the one way to fold the sidebar (its foot had a row
   for it until 23 December): a press folds it to its icons or unfolds it; a
   drag sets its width from 200 to 360 px (256 by
@@ -635,9 +641,9 @@ desktop is often wrong for a phone:
   rather than 8, as nothing else unfolds the sidebar. A page's
   columns have such edges too ("The columns' edges", below); the drag and the
   highlight are shared (`frame/splitter.ts`, `frame/splitter.css`). The Create
-  button (`frame/create.tsx`) is a primary button the sidebar's width, a
-  44 px square with a plus where it is icons alone, over a menu of the
-  viewer's `Navigation.add` (UNA's Plus menu: post, group, discussion,
+  row (`frame/create.tsx`; a primary button until 29 December) is a row like
+  the others, its plus alone where they are icons alone, and opens a menu of
+  the viewer's `Navigation.add` (UNA's Plus menu: post, group, discussion,
   update, photo, video, file, album, event), whose code its press loads
   (`frame/create-menu.tsx`). It comes in the edge's chunk, as the
   navigation's own chunk is in the first view's budget and had no room for

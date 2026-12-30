@@ -40,7 +40,7 @@ use subtle::ConstantTimeEq;
 use una_core::{Error, FieldError, Id, Result};
 use una_kernel::http::percent_encode;
 use una_kernel::{
-    AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
+    AppState, Envelope, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
 };
 use utoipa::ToSchema;
 
@@ -105,6 +105,13 @@ impl Module for MediaModule {
             "media.prune_uploads",
             "0 */15 * * * *",
             process::PruneUploads,
+        );
+        r.on(
+            "forget_profile",
+            |state: AppState, e: Envelope<una_identity::events::ProfileDeleted>| async move {
+                profile_images::forget(&state, e.event.profile_id).await?;
+                Ok(())
+            },
         );
         r.settings::<BrandingSettings>();
         r.install(|state: AppState| async move {
@@ -504,7 +511,8 @@ pub const MEDIA_CHANGED: &str = "media.content";
 pub(crate) struct ContentMedia(una_kernel::IdCache<Vec<api::MediaRow>>);
 
 /// Makes `media_ids`, in order, the attachments of `content_id`: uploads no
-/// longer listed are detached and expire; new ones must be the account's
+/// longer listed are detached and expire, unless something else still shows
+/// them (the `media_orphaned` trigger asks); new ones must be the account's
 /// own unattached uploads.
 pub async fn replace_attachments(
     conn: &mut PgConnection,
@@ -651,9 +659,10 @@ pub fn split_cover(attached: Vec<Media>, cover: Option<Id>) -> (Option<Media>, V
 }
 
 /// Keeps the account's own unattached uploads for something other than
-/// content, such as a message: they stop expiring and can't be used again.
-/// Fails without changes if any id isn't such an upload. The caller
-/// records what they belong to and serves them with [`stored_by_ids`].
+/// content, such as a message: they stop expiring. Fails without changes if
+/// any id isn't such an upload, or something keeps it already. The caller
+/// records what they belong to, serves them with [`stored_by_ids`] and lets
+/// them go with [`release_pictures`].
 pub async fn claim(conn: &mut PgConnection, account_id: Id, media_ids: &[Id]) -> Result<()> {
     if media_ids.is_empty() {
         return Ok(());
@@ -678,34 +687,22 @@ pub async fn claim(conn: &mut PgConnection, account_id: Id, media_ids: &[Id]) ->
     Ok(())
 }
 
-/// Lets go of uploads taken with [`claim`]: they expire like any
-/// unattached upload.
-pub async fn release(conn: &mut PgConnection, media_ids: &[Id]) -> Result<()> {
-    if media_ids.is_empty() {
-        return Ok(());
-    }
-    let ids: Vec<i64> = media_ids.iter().map(|id| id.get()).collect();
-    sqlx::query!(
-        "UPDATE media SET expires_at = now() + interval '1 hour'
-         WHERE id = ANY($1) AND content_id IS NULL AND expires_at IS NULL",
-        &ids,
-    )
-    .execute(conn)
-    .await?;
-    Ok(())
-}
-
-/// Lets go of pictures something kept by id and no longer does (a profile's
-/// avatar and cover, replaced or deleted with it): each expires like any
-/// unattached upload, unless something else still holds it. One upload may
-/// be several things' picture, and expiring removes it from all of them.
+/// Lets go of uploads something kept by id and no longer does (a profile's
+/// avatar and cover, replaced or deleted with it, a message's files): each
+/// expires like any unattached upload, unless something else still holds it.
+/// One upload may be several things' picture or file, and expiring removes it
+/// from all of them. Call it after the change that stops naming them, in its
+/// transaction: what still names an upload holds it (`media_held` in the
+/// database, which the triggers on `media` and `message_media` ask too).
 pub async fn release_pictures(conn: &mut PgConnection, media_ids: &[Id]) -> Result<()> {
     if media_ids.is_empty() {
         return Ok(());
     }
     let ids: Vec<i64> = media_ids.iter().map(|id| id.get()).collect();
-    // Locked in a statement of its own: the next one then sees the place that
-    // whoever held a row gave it, or took from it.
+    // Taken first, in a statement of its own, so the check below sees what
+    // others letting go of the same upload, or taking it up, committed. Two
+    // profiles that share a picture and go at once would otherwise each see
+    // the other still holding it, and neither would let it go.
     sqlx::query_scalar!(
         "SELECT id FROM media WHERE id = ANY($1) ORDER BY id FOR UPDATE",
         &ids,
@@ -714,13 +711,8 @@ pub async fn release_pictures(conn: &mut PgConnection, media_ids: &[Id]) -> Resu
     .await?;
     sqlx::query!(
         "UPDATE media m SET expires_at = now() + interval '1 hour'
-         WHERE m.id = ANY($1) AND m.content_id IS NULL
-           AND NOT EXISTS (SELECT 1 FROM profiles WHERE avatar_media_id = m.id)
-           AND NOT EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = m.id)
-           AND NOT EXISTS (SELECT 1 FROM site_images WHERE media_id = m.id)
-           AND NOT EXISTS (SELECT 1 FROM pages WHERE cover_media_id = m.id)
-           AND NOT EXISTS (SELECT 1 FROM page_sections WHERE cover_media_id = m.id)
-           AND NOT EXISTS (SELECT 1 FROM message_media WHERE media_id = m.id)",
+         WHERE m.id = ANY($1) AND m.content_id IS NULL AND m.expires_at IS NULL
+           AND NOT media_held(m.id)",
         &ids,
     )
     .execute(conn)

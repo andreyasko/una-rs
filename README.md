@@ -119,7 +119,6 @@ load/         load tests and what they measured
 fixtures/     databases of earlier releases, for the upgrade check
 deploy/       Railway's image
 scripts/      checks CI runs, and their local gate (verify.sh)
-spike/        throwaway experiments, not built by CI
 ```
 
 [docs/architecture.md](docs/architecture.md#crates-from-the-bottom-up) says what each crate holds.

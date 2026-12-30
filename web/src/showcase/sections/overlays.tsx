@@ -13,6 +13,8 @@ import { Specimen, type SpecimenMeta } from '../specimen';
 import { Icon } from '../../frame/icon';
 import { ACCOUNT_MENU_SPECIMEN } from './account-menu';
 import { REACTIONS_SPECIMEN } from './reactions';
+import { SCROLL_SPECIMEN } from './scroll';
+import { SIDE_MENU_SPECIMEN } from './side-menu';
 
 const PALETTE_SECTIONS: CommandSection[] = [
     {
@@ -332,6 +334,8 @@ function OverlaysDemo(): JSX.Element {
 
 export const OVERLAY_SPECIMENS: SpecimenMeta[] = [
     ACCOUNT_MENU_SPECIMEN,
+    SIDE_MENU_SPECIMEN,
+    SCROLL_SPECIMEN,
     REACTIONS_SPECIMEN,
     {
         id: 'overlays-dialogs',

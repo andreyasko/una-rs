@@ -200,7 +200,8 @@ one, else the kind's name.
 
 **The quick view.** The bell is a plain button until pressed (`OnIntent`,
 as the display settings and the account menu are); pointing at it or
-focusing it starts loading the chunk. It opens UI SDK's popover with the
+focusing it starts loading the chunk. It opens UI SDK's popover, under the
+bell in the top bar and beside the sidebar from the sidebar's row, with the
 latest six rows, "See all" and "Mark all as read". Escape and a press
 outside close it with focus back on the bell; following a row closes it.
 

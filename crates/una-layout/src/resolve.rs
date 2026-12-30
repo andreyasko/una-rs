@@ -849,9 +849,9 @@ fn item_section(
 /// The page `/` shows the viewer when no page has that address itself: the
 /// members' home (`navigation`'s `member_home`) for whoever is signed in,
 /// or the guests' (`guest_home`), answered at `/` as at its own address. A
-/// signed-in viewer the members' home doesn't let in (an account whose
-/// email isn't confirmed yet holds no member role) gets the guests' home,
-/// not a page that isn't there.
+/// signed-in viewer a site's own choice of members' home doesn't let in (one
+/// for members alone, while their email isn't confirmed) gets the guests'
+/// home, not a page that isn't there; the dashboard lets in everyone signed in.
 fn home_page(
     state: &AppState,
     viewer: &MaybeViewer,

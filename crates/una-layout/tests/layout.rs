@@ -1499,7 +1499,7 @@ async fn every_site_has_about_terms_and_privacy(pool: PgPool) {
 }
 
 /// `/` is a page per audience, as Vercel's and Expo's root: guests the
-/// landing at /home, members their dashboard, each at its own address too.
+/// landing at /home, everyone signed in their dashboard, each at its own address too.
 /// A member opening /home sees the landing with a way to their dashboard
 /// where guests have the sign-in form.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1535,8 +1535,8 @@ async fn the_root_is_a_page_per_audience(pool: PgPool) {
         "main/timeline.post"
     );
 
-    // Signed in but not yet a member (the email isn't confirmed): the
-    // dashboard is members' only, so `/` is the landing, not a 404.
+    // Signed in but not yet a member (the email isn't confirmed): their
+    // dashboard too, never the guests' landing.
     let joined = app
         .post(
             "/api/v1/auth/register",
@@ -1554,10 +1554,26 @@ async fn the_root_is_a_page_per_audience(pool: PgPool) {
     let newcomer = Auth::Bearer(joined.body["session"]["token"].as_str().unwrap().to_owned());
     let theirs = resolve(&app, &newcomer, "/").await;
     assert_eq!(theirs.status, StatusCode::OK, "{}", theirs.body);
-    assert_eq!(theirs.body["uri"], "/home");
+    assert_eq!(theirs.body["uri"], "/dashboard");
+    assert!(block(&theirs.body, "identity.dashboard")["data"].is_array());
+    // So do a profile that waits for a moderator and a suspended one.
+    let bob = app.member("bob").await;
+    for status in ["pending", "suspended"] {
+        sqlx::query("UPDATE profiles SET status = $2::text::profile_status WHERE id = $1")
+            .bind(bob.profile_id.get())
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.sync().await;
+        let theirs = resolve(&app, &bob.auth, "/").await;
+        assert_eq!(theirs.status, StatusCode::OK, "{status}: {}", theirs.body);
+        assert_eq!(theirs.body["uri"], "/dashboard", "{status}");
+        assert_eq!(blocks(&theirs.body), ["main/identity.dashboard"]);
+    }
     assert_eq!(
-        block(&theirs.body, "layout.intro")["data"]["signed_in"],
-        true
+        resolve(&app, &Auth::None, "/dashboard").await.status,
+        StatusCode::NOT_FOUND
     );
 
     // Studio names each audience's page; it must be one there is.

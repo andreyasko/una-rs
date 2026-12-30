@@ -34,6 +34,7 @@ import { SchemaForm, type Json, type JsonSchema } from './schema-form';
 import { NavArrangementEditor } from './nav-arrangement';
 import { useUnsaved } from './unsaved';
 import { ChoiceControl } from '../ui/form-controls';
+import { ScrollBar } from '../ui/scrollbar';
 import { Tabs } from '../ui/tabs';
 
 /** Focuses what `find` answers once it is on the page, and has been for `settle` ms; gives up after two seconds. */
@@ -141,6 +142,7 @@ export function Settings(props: { group?: string }): JSX.Element {
                             </For>
                         </ul>
                     </Show>
+                    <ScrollBar />
                 </nav>
                 <Show when={current()} fallback={<p class="card muted">{t('web.studio.settings.no_groups')}</p>}>
                     {(g) => (

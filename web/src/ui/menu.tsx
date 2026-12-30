@@ -35,7 +35,9 @@ import {
     MenuTrigger,
 } from '@ui-sdk/solid/menu';
 import { navigate } from '../app/router';
+import { BESIDE } from './beside';
 import { Glyph } from './glyphs';
+import { ScrollBar } from './scrollbar';
 import './ui.css';
 
 /** An entry of a menu the system draws (desktop/native.ts hands it to the app's `popup_menu`). */
@@ -140,8 +142,8 @@ type MenuProps = {
     footer?: (close: () => void) => JSX.Element;
     /** False keeps it the page's own in the desktop app, where menus are the system's (`nativeMenus`). */
     native?: boolean;
-    /** Where it opens: under its button (the default), or above it, as from the sidebar's foot. */
-    side?: 'bottom' | 'top';
+    /** Where it opens: under its button (the default), above it, or beside it at its end, as from a sidebar's row. */
+    side?: 'bottom' | 'top' | 'end';
     align?: 'start' | 'end';
 };
 
@@ -229,13 +231,14 @@ function PageMenu(props: MenuProps): JSX.Element {
             <MenuContent
                 class={props.popupClass ? `ui-popup ui-menu ${props.popupClass}` : 'ui-popup ui-menu'}
                 data-ui="menu"
-                sideOffset={6}
+                sideOffset={props.side === 'end' ? BESIDE : 6}
                 side={props.side ?? 'bottom'}
                 align={props.align ?? 'end'}
             >
                 <Show when={props.header}>{(h) => h()(close)}</Show>
                 <Entries entries={props.entries} close={close} onChoice={props.onChoice} onCheck={props.onCheck} />
                 <Show when={props.footer}>{(f) => f()(close)}</Show>
+                <ScrollBar />
             </MenuContent>
         </Root>
     );
@@ -377,6 +380,7 @@ export function SubMenu(props: {
             </MenuSubTrigger>
             <MenuSubContent class="ui-popup ui-menu" data-ui="menu">
                 <Entries entries={props.entries} close={props.close} onChoice={props.onChoice} onCheck={props.onCheck} />
+                <ScrollBar />
             </MenuSubContent>
         </MenuSub>
     );
@@ -445,7 +449,12 @@ export function ContextMenu<P>(props: {
                 class="ui-popup ui-menu"
                 data-ui="context-menu"
             >
-                {(state) => <Show when={state.payload}>{(p) => <Entries entries={props.entries(p())} close={close} />}</Show>}
+                {(state) => (
+                    <>
+                        <Show when={state.payload}>{(p) => <Entries entries={props.entries(p())} close={close} />}</Show>
+                        <ScrollBar />
+                    </>
+                )}
             </MenuContent>
         </Root>
     );

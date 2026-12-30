@@ -30,6 +30,7 @@ import {
     DialogDescription,
     DialogTitle,
 } from '@ui-sdk/solid/dialog';
+import { ScrollBar } from './scrollbar';
 import './ui.css';
 
 /** Why a dialog opened or closed. */
@@ -95,6 +96,7 @@ export function Prompt(props: {
                 <DialogClose class="button ghost icon small ui-dialog-x" data-ui="prompt-close" aria-label={props.closeLabel}>
                     <X />
                 </DialogClose>
+                <ScrollBar />
             </DialogContent>
         </Root>
     );
@@ -124,6 +126,7 @@ export function Sheet(props: {
                 <DialogClose class="button ghost icon small ui-dialog-x" data-ui="sheet-close" aria-label={props.closeLabel}>
                     <X />
                 </DialogClose>
+                <ScrollBar />
             </DialogContent>
         </Root>
     );
@@ -149,6 +152,7 @@ export function Drawer(props: {
                 <DialogClose class="button ghost icon small ui-dialog-x" data-ui="drawer-close" aria-label={props.closeLabel}>
                     <X />
                 </DialogClose>
+                <ScrollBar />
             </DialogContent>
         </Root>
     );

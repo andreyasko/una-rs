@@ -3,12 +3,13 @@
 use std::sync::Arc;
 
 use axum::http::StatusCode;
+use futures::future::BoxFuture;
 use serde_json::json;
 use sqlx::PgPool;
-use una_admin::{AdminModule, FeatureSwitches, StudioSettings};
-use una_kernel::{Manifest, Module, Registrar};
+use una_admin::{AdminModule, FeatureSwitches, SettingsChecks, StudioSettings};
+use una_kernel::{AppState, Manifest, Module, Registrar, SettingsGroup};
 use una_realtime::RealtimeModule;
-use una_testkit::TestApp;
+use una_testkit::{TestApp, blocked};
 
 struct SampleOptionalModule;
 
@@ -22,7 +23,23 @@ impl Module for SampleOptionalModule {
         }
     }
 
-    fn register(&self, _r: &mut Registrar<'_>) {}
+    /// Checks the feature switches as modules check settings: by asking
+    /// the database.
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<SettingsChecks>();
+        r.install(|state: AppState| async move {
+            let check = |state: AppState, _| {
+                Box::pin(async move {
+                    sqlx::query("SELECT 1").execute(state.db().rw()).await?;
+                    Ok(())
+                }) as BoxFuture<'static, una_core::Result<()>>
+            };
+            state
+                .ext::<SettingsChecks>()
+                .install(FeatureSwitches::KEY, Arc::new(check));
+            Ok(())
+        });
+    }
 }
 
 async fn boot(pool: &PgPool) -> TestApp {
@@ -447,4 +464,70 @@ async fn a_switch_that_moved_is_refused_and_rolled_back_over(pool: PgPool) {
             .get::<FeatureSwitches>()
             .comments_enabled
     );
+}
+
+/// Another admin's publish holds the site's revisions while a rollback and
+/// a discard wait for it: each then finds what it was about changed.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_revision_published_meanwhile_is_heeded(pool: PgPool) {
+    let app = boot(&pool).await;
+    let boss = app.member("owner").await;
+    app.grant_studio(&boss, "owner").await;
+    app.confirm(&boss).await;
+    let draft = async |title: &str| {
+        let body = json!({
+            "title": title,
+            "operations": [{ "kind": "set_setting", "group": "feature_switches", "value_json": "{\"comments_enabled\":false}" }]
+        });
+        let draft = app.post("/api/v1/admin/revisions", &boss.auth, body).await;
+        assert_eq!(draft.status, StatusCode::CREATED, "{}", draft.body);
+        let id = draft.body["id"].as_str().unwrap().to_owned();
+        (id, draft.body["digest"].clone())
+    };
+    let (first, digest) = draft("First").await;
+    let publish = format!("/api/v1/admin/revisions/{first}/publish");
+    let published = app
+        .post(&publish, &boss.auth, json!({ "digest": digest }))
+        .await;
+    assert_eq!(published.status, StatusCode::OK, "{}", published.body);
+    let (second, _) = draft("Second").await;
+    // `act` on a revision, let go of once the second is published by hand.
+    let while_published = async |act: String| {
+        let mut other = pool.begin().await.unwrap();
+        for sql in [
+            "SELECT pg_advisory_xact_lock(hashtext('una.config_revisions'))",
+            "UPDATE config_revisions SET status = 'published', published_at = now(),
+                 revision = (SELECT max(revision) + 1 FROM config_revisions)
+             WHERE title = 'Second'",
+        ] {
+            sqlx::query(sql).execute(&mut *other).await.unwrap();
+        }
+        let release = async {
+            blocked(&mut other, 1).await;
+            other.commit().await.unwrap();
+        };
+        tokio::join!(app.post(&act, &boss.auth, json!({})), release).0
+    };
+    while_published(format!("/api/v1/admin/revisions/{first}/rollback"))
+        .await
+        .assert_problem(StatusCode::CONFLICT, "revision_conflict");
+    assert!(
+        !app.state()
+            .settings()
+            .get::<FeatureSwitches>()
+            .comments_enabled
+    );
+    sqlx::query("UPDATE config_revisions SET status = 'draft', revision = NULL, published_at = NULL WHERE title = 'Second'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    while_published(format!("/api/v1/admin/revisions/{second}/discard"))
+        .await
+        .assert_problem(StatusCode::CONFLICT, "revision_not_draft");
+    let status: String =
+        sqlx::query_scalar("SELECT status::text FROM config_revisions WHERE title = 'Second'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(status, "published");
 }

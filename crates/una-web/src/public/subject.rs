@@ -6,7 +6,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use super::render::Renderer;
+use super::render::{Renderer, SUBJECTS, day_in, renderer};
 
 /// The blocks that head a page about what they show, and what that is.
 const KINDS: &[(&str, &str)] = &[
@@ -31,7 +31,7 @@ pub(crate) struct SubjectView<'a> {
     pub(crate) kind: &'static str,
     /// What the block answered: the profile, the group or the event.
     pub(crate) data: &'a Value,
-    /// An event's day, on the tile where the others have a picture.
+    /// An event's day where it is, on the tile where the others have a picture.
     month: Option<String>,
     day: Option<u32>,
     /// What names the tabs to a screen reader.
@@ -65,8 +65,33 @@ fn main_blocks(resolved: &Value) -> impl Iterator<Item = &Value> {
         .flat_map(|cell| cell["blocks"].as_array().into_iter().flatten())
 }
 
-fn answered(block: &Value) -> bool {
+/// Whether the block shows what it asked for.
+pub(crate) fn answered(block: &Value) -> bool {
     block["error"].is_null() && !block["data"].is_null()
+}
+
+/// The block the page is about: a person's, a group's or an item's own that
+/// the address names (`from_path`, `GET /layout/resolve`), so that one an
+/// admin put beside it, set to someone else, says nothing about the page.
+/// Of several, one that answered: what the address names is there then. A
+/// page of one block, of a kind nothing here draws (an agent's chat), is
+/// about what that block shows. The app judges by the same rule
+/// (`about` in `web/src/blocks/refused.ts`), and both are held to
+/// `web/scripts/fixtures/page-subjects.json`.
+pub(crate) fn about(resolved: &Value) -> Option<&Value> {
+    let drawn = |block: &Value| renderer(block["kind"].as_str().unwrap_or_default());
+    let mut all = super::meta::blocks(resolved);
+    if let (Some(alone), None) = (all.next(), all.next())
+        && drawn(alone).is_none()
+    {
+        return (alone["from_path"] == true).then_some(alone);
+    }
+    let named: Vec<&Value> = super::meta::blocks(resolved)
+        .filter(|block| block["from_path"] == true)
+        .filter(|block| drawn(block).is_some_and(|renderer| SUBJECTS.contains(&renderer)))
+        .collect();
+    let there = named.iter().find(|block| answered(block));
+    there.or(named.first()).copied()
 }
 
 /// The block a page about something is headed by: its main column's
@@ -196,8 +221,12 @@ pub(crate) fn view<'a>(
 ) -> Option<SubjectView<'a>> {
     let (kind, block) = block(resolved)?;
     let data = &block["data"];
+    let starts = data["starts_at"].as_str().map(|at| {
+        let zone = data["timezone"].as_str().unwrap_or_default();
+        day_in(at, zone)
+    });
     let part = |range: std::ops::Range<usize>| -> Option<u32> {
-        data["starts_at"].as_str()?.get(range)?.parse().ok()
+        starts.as_deref()?.get(range)?.parse().ok()
     };
     let event = kind == "event";
     Some(SubjectView {
@@ -223,4 +252,32 @@ pub(crate) fn view<'a>(
         },
         data,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(serde::Deserialize)]
+    struct Case {
+        why: String,
+        cells: Value,
+        /// What the block the page is about was refused with, if it was.
+        status: Option<u64>,
+    }
+
+    /// The cases the app's own rule is held to (`web/scripts/test-blocks.mjs`).
+    #[test]
+    fn the_server_and_the_app_agree_what_a_page_is_about() {
+        let cases: Vec<Case> = serde_json::from_str(include_str!(
+            "../../../../web/scripts/fixtures/page-subjects.json"
+        ))
+        .unwrap();
+        assert!(cases.len() > 10);
+        for case in cases {
+            let page = serde_json::json!({ "cells": case.cells });
+            let status = about(&page).and_then(|block| block["error"]["status"].as_u64());
+            assert_eq!(status, case.status, "{}", case.why);
+        }
+    }
 }

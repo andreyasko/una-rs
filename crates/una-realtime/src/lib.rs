@@ -269,6 +269,36 @@ pub async fn publish(conn: &mut PgConnection, profile: Id, kind: &str, data: Val
     notify(conn, &envelope).await
 }
 
+/// [`publish`] to several profiles, each its own `data`, in one round trip.
+pub async fn publish_each(
+    conn: &mut PgConnection,
+    kind: &str,
+    messages: Vec<(Id, Value)>,
+) -> Result<()> {
+    let mut payloads = Vec::with_capacity(messages.len());
+    for (profile, data) in messages {
+        payloads.extend(payload(&Envelope {
+            topic: None,
+            broadcast: false,
+            profiles: Vec::new(),
+            profile: Some(profile),
+            kind: kind.to_owned(),
+            data,
+        })?);
+    }
+    if payloads.is_empty() {
+        return Ok(());
+    }
+    sqlx::query!(
+        "SELECT una_realtime_send($1, p) FROM unnest($2::text[]) AS p",
+        CHANNEL,
+        &payloads,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// The kind of an envelope that no client is sent: it has each connection
 /// of its profiles check everything it holds ([`recheck`]).
 const RECHECK: &str = "realtime.recheck";
@@ -345,7 +375,9 @@ pub async fn broadcast(conn: &mut PgConnection, kind: &str, data: Value) -> Resu
     notify(conn, &envelope).await
 }
 
-async fn notify(conn: &mut PgConnection, envelope: &Envelope) -> Result<()> {
+/// What `envelope` is sent as; `None` for one that's too large, which is
+/// dropped.
+fn payload(envelope: &Envelope) -> Result<Option<String>> {
     let kind = envelope.kind.as_str();
     let payload = serde_json::to_string(envelope).map_err(anyhow::Error::from)?;
     if payload.len() > MAX_PAYLOAD {
@@ -354,8 +386,15 @@ async fn notify(conn: &mut PgConnection, envelope: &Envelope) -> Result<()> {
             size = payload.len(),
             "realtime message too large; dropped"
         );
-        return Ok(());
+        return Ok(None);
     }
+    Ok(Some(payload))
+}
+
+async fn notify(conn: &mut PgConnection, envelope: &Envelope) -> Result<()> {
+    let Some(payload) = payload(envelope)? else {
+        return Ok(());
+    };
     // NOTIFY, or the outbox on a server that relays over Valkey.
     sqlx::query!("SELECT una_realtime_send($1, $2)", CHANNEL, payload)
         .execute(conn)

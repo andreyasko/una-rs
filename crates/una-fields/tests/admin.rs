@@ -11,7 +11,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_admin::StudioSettings;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, racing};
 
 async fn app(pool: &PgPool) -> (TestApp, Member) {
     let app = TestApp::new(
@@ -1328,7 +1328,7 @@ async fn rules_that_dont_decode_are_kept_and_flagged(pool: PgPool) {
 /// Admins adding the hundredth field at once: one gets it.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn concurrent_admins_dont_pass_the_limit(pool: PgPool) {
-    let (app, boss) = app(&pool).await;
+    let (app, boss) = app(&racing(&pool)).await;
     sqlx::query!(
         "INSERT INTO field_defs (id, form, name, type, position, module)
          SELECT 1000 + n, 'person', 'f' || n, 'text', 10 + n, 'custom' FROM generate_series(1, 96) n"

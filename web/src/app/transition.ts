@@ -66,10 +66,13 @@ let landing: (() => void) | null = null;
  */
 export const morphs: { plan?: (motion: Motion, from: number, to: number, link?: Element) => Plan | undefined } = {};
 
-/** Whether a change may animate now: the API is there, the tab is seen, and motion isn't reduced. */
+/**
+ * Whether a change may animate now: the API is there, the tab is seen, and motion isn't reduced (`data-motion`, the
+ * viewer's choice or the device's, app/access.ts).
+ */
 export function animates(): boolean {
-    const d = globalThis.document as { startViewTransition?: unknown; visibilityState?: string } | undefined;
-    return typeof d?.startViewTransition === 'function' && d.visibilityState === 'visible' && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const d = globalThis.document as Document | undefined;
+    return typeof d?.startViewTransition === 'function' && d.visibilityState === 'visible' && d.documentElement.dataset.motion === 'full';
 }
 
 /** Whether a transition's update is running: what is drawn now is in its picture (member/scroll.ts puts the scroll back at once then). */

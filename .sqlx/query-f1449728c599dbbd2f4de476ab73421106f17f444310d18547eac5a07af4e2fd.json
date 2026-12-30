@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT una_realtime_send($1, p) FROM unnest($2::text[]) AS p",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "una_realtime_send",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f1449728c599dbbd2f4de476ab73421106f17f444310d18547eac5a07af4e2fd"
+}

@@ -1,0 +1,16 @@
+use serde::{Deserialize, Serialize};
+use una_core::Id;
+use una_kernel::DomainEvent;
+
+/// Something that happened, published in the transaction that made it so.
+/// A subscriber gets it at least once, some time later: it reacts, and
+/// can't veto or change it. An event names what changed and leaves the rest
+/// to be read, since that may have changed again by then.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct __PASCAL__ {
+    pub item: Id,
+}
+
+impl DomainEvent for __PASCAL__ {
+    const TYPE: &'static str = "__MODULE__.__NAME__";
+}

@@ -10,6 +10,8 @@ import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import type { NavLink } from '../app/navigation';
 import { Sheet } from '../ui/dialog';
+// The whole set of icons, for the items a site gave one the navigation's own lacks.
+import './icon';
 import { Item } from './nav';
 
 export function More(props: { open: boolean; items: NavLink[]; finalFocus: HTMLElement | null; onOpenChange: (open: boolean) => void }): JSX.Element {

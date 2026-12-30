@@ -1,5 +1,5 @@
 // The app in a real browser against a real una serve: headless Chrome over
-// the DevTools protocol (as spike/solid/a11y.mjs drives it), with trusted
+// the DevTools protocol (no driver library), with trusted
 // key and mouse events, so Tab moves focus as it does for a person. It
 // prints each check as PASS or FAIL with what it saw, and exits 1 if any
 // failed.
@@ -73,6 +73,7 @@ import { columnChecks } from './e2e-columns.mjs';
 import { sectionChecks } from './e2e-sections.mjs';
 import { hoverChecks } from './e2e-hover.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
+import { forgetSelectedChecks, oversightListChecks } from './e2e-studio-lists.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
 const API = BASE + '/api/v1';
@@ -182,6 +183,17 @@ async function confirmed(account) {
 function verifyEmail(email) {
     execFileSync(UNA_BIN, ['admin', 'grant-role', email, 'premium', '--verify-email'], { stdio: 'ignore' });
     execFileSync(UNA_BIN, ['admin', 'revoke-role', email, 'premium'], { stdio: 'ignore' });
+}
+
+/** Suspends an account of the run or lifts it, as a moderator's decision on a report does; its open pages are told. */
+function stand(account, status) {
+    const email = account.email.replaceAll("'", "''");
+    execFileSync('bash', ['-c', process.env.E2E_SQL], { input: `UPDATE accounts SET status = '${status}' WHERE email = '${email}';`, stdio: ['pipe', 'ignore', 'inherit'] });
+}
+
+/** The same for one profile of an account, by its id: its other profiles stand as they did. */
+function standProfile(id, status) {
+    execFileSync('bash', ['-c', process.env.E2E_SQL], { input: `UPDATE profiles SET status = '${status}' WHERE id = ${BigInt(id)};`, stdio: ['pipe', 'ignore', 'inherit'] });
 }
 
 console.log(`Setting up accounts on ${BASE}`);
@@ -492,6 +504,8 @@ const pausedIn = new Map();
  * that asked and the run goes on (one call once hung a run for fourteen hours).
  */
 const CALL_TIMEOUT_MS = 60_000;
+/** When the page crashed or was loaded, for what is said of a call without an answer: either takes the answer with it. */
+const loads = [];
 /** A DevTools call: to the page, or to `sessionId`. The page's interception is its workers' too (above). */
 function send(method, params = {}, sessionId) {
     if (!sessionId && method.startsWith('Fetch.')) {
@@ -509,10 +523,12 @@ function send(method, params = {}, sessionId) {
 const call = (method, params = {}, sessionId) =>
     new Promise((r) => {
         const i = ++seq;
+        const asked = Date.now();
         const timer = setTimeout(() => {
             if (!waits.has(i)) return;
             waits.delete(i);
-            console.error(`DevTools call ${method} gave no answer in ${CALL_TIMEOUT_MS / 1000} s`);
+            const since = loads.filter((l) => l.at >= asked).map((l) => l.what);
+            console.error(`DevTools call ${method} gave no answer in ${CALL_TIMEOUT_MS / 1000} s: ${String(params.expression ?? '').slice(0, 200)}; since then ${since.join(', ') || 'the page neither crashed nor loaded again'}`);
             r({ id: i, error: { code: -1, message: `timeout: ${method}` } });
         }, CALL_TIMEOUT_MS);
         waits.set(i, (msg) => {
@@ -630,11 +646,12 @@ async function clickOn(selector) {
 }
 /**
  * Picks `value` in the UI SDK select inside `field` (a selector: the field's `data-ui`, or a row holding it), as a
- * person does: its trigger opens the app's popup and the option is clicked (ui/form-controls.tsx).
+ * person does: its trigger opens the app's popup and the option is clicked (ui/form-controls.tsx). `opened`: its popup is open
+ * already.
  */
-async function pick(field, value) {
+async function pick(field, value, { opened = false } = {}) {
     const open = `document.querySelector('[data-ui="select-popup"]:popover-open')`;
-    await clickOn(`${field} [data-ui="select-trigger"]`);
+    if (!opened) await clickOn(`${field} [data-ui="select-trigger"]`);
     if (!(await until(open, 5000))) throw new Error('no popup opened: ' + field);
     await clickOn(`[data-ui="select-popup"]:popover-open [role=option][data-value=${JSON.stringify(value)}]`);
     await until(`!${open}`, 3000);
@@ -741,6 +758,8 @@ workerHandlers.set('Network.requestWillBeSent', [
     },
 ]);
 await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+on('Inspector.targetCrashed', () => loads.push({ at: Date.now(), what: 'the page crashed' }));
+on('Page.frameNavigated', (p) => p.frame.parentId || loads.push({ at: Date.now(), what: `${p.frame.url} was loaded` }));
 // A page leaving unsaved changes asks before it unloads (Studio's editors): accepted, and counted, so a navigation
 // the script makes never waits on a dialog nobody answers.
 const unloadDialogs = [];
@@ -759,6 +778,8 @@ async function media({ dark = false, reduce = false } = {}) {
             { name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' },
         ],
     });
+    // The page hears of it with its next frame (index.html's inline script), unless motion was chosen there.
+    await until(`!document.documentElement.dataset.motion || localStorage.getItem('una.motion') || (document.documentElement.dataset.motion === 'reduce') === ${reduce}`, 2000);
 }
 /** Loads `path` and waits until the app has rendered. */
 async function go(path) {
@@ -819,6 +840,16 @@ await media();
  * for paused requests are set aside meanwhile (some are never removed, and one letting a request go on would let
  * through the request this holds). It ends signed out.
  */
+let unbuiltPages;
+/** Three addresses the site has a page at and the app doesn't answer (`[web] member_routes` lacks them), made once a run. */
+async function unbuilt() {
+    if (unbuiltPages) return unbuiltPages;
+    const tag = Date.now().toString(36);
+    const uris = ['one', 'two', 'three'].map((n) => `/unbuilt-${n}-${tag}`);
+    await confirmed(admin);
+    for (const uri of uris) await api('POST', '/admin/layout/pages', { uri, layout: 'single', title: 'Unbuilt', blocks: [{ cell: 'main', kind: 'layout.text', params: { body_html: '<p>Not in the app.</p>' } }] }, admin.token);
+    return (unbuiltPages = uris);
+}
 async function memberScenarios() {
     const others = handlers.get('Fetch.requestPaused') ?? [];
     handlers.set('Fetch.requestPaused', []);
@@ -826,11 +857,11 @@ async function memberScenarios() {
     handlers.set('Fetch.requestPaused', [...others, ...(handlers.get('Fetch.requestPaused') ?? [])]);
     await clearSession();
 }
-const memberCtx = { API, api, reader: other, author: member, js, until, go, key, clickOn, check, signInAs, clearSession, viewport, hold, shot, sent, sleep, ui, words };
+const memberCtx = { API, api, reader: other, author: member, js, until, go, key, clickOn, check, signInAs, clearSession, viewport, hold, shot, sent, sleep, ui, words, unbuilt };
 /** Stage 4c's scenarios (scripts/e2e-compose.mjs). They start from no session and end with none. */
-const composeScenarios = () => composeChecks({ api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other, writer });
+const composeScenarios = () => composeChecks({ api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, BASE, other, writer, admin, confirmed });
 /** Stage 4e's scenarios (scripts/e2e-groups.mjs). They end in the session they started in. */
-const groupScenarios = () => groupChecks({ API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew, other, writer, member });
+const groupScenarios = () => groupChecks({ API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew, other, writer, member, stand, standProfile });
 
 // The app's own words are compiled into the server (crates/una-web/i18n). Every check compares what a page says
 // with the catalog the server serves, so a binary built before the tree's keys would fail them one by one, or
@@ -842,15 +873,15 @@ if (group('catalog')) {
 }
 
 /** The member pages' forms (scripts/e2e-forms.mjs). They end in the session they started in. */
-const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, sleep, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer });
+const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, sleep, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer, words });
 /** Stage 4h's scenarios (scripts/e2e-messages.mjs), as whoever the browser's session is (`me`); they stay in it. */
-const messageScenarios = (me) => messagesChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed });
+const messageScenarios = (me) => messagesChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed, stand });
 /** Stage 4j's scenarios (scripts/e2e-search.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const searchScenarios = (me) => searchChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, tag, alone, BASE, me, other, writer });
 /** Layout shift on a member's pages (scripts/e2e-layout.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const layoutScenarios = (me) => layoutChecks({ api, go, js, until, check, ui, send, sleep, viewport, clickOn, key, sent, me, other: me === other ? member : other });
 /** View transitions on a member's pages (scripts/e2e-transitions.mjs), as whoever the browser's session is (`me`); they stay in it. */
-const transitionScenarios = (me) => transitionChecks({ API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, hold, key, typeText, nextCode, media, errors, logs, alone, me, other: me === other ? member : other, transitionChunk: chunkOf('src/app/transition.ts') });
+const transitionScenarios = (me) => transitionChecks({ API, api, go, js, until, check, ui, send, sleep, viewport, clickOn, hold, key, typeText, nextCode, media, errors, logs, alone, me, other: me === other ? member : other, transitionChunk: chunkOf('src/app/transition.ts'), unbuilt });
 /** The hover highlight (scripts/e2e-hover.mjs), in the owner's session, whose tabs have menus of their own; they stay in it. */
 const hoverScenarios = () => hoverChecks({ js, until, go, check, send, sleep, key, clickOn, staff: true });
 /** A list's rows in every frame its block may have (scripts/e2e-frames.mjs), in the owner's session; they stay in it. */
@@ -860,12 +891,12 @@ const columnScenarios = () => columnChecks({ api, admin, confirmed, js, until, g
 /** The sections' one header and width (scripts/e2e-sections.mjs), in the owner's session; they stay in it. */
 const sectionScenarios = () => sectionChecks({ api, admin, js, until, go, check, send, sleep, viewport, words });
 /** Stage 4d's scenarios (scripts/e2e-profiles.mjs): a profile's page and People. They start from no session and end with none. */
-const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot, pushPage, drawnAnew, member, other });
+const profileScenarios = () => profileChecks({ api, go, js, until, key, typeText, clickOn, check, ui, sleep, signInAs, clearSession, viewport, sent, send, words, focused, shot, pushPage, drawnAnew, member, other, admin, confirmed });
 /** Stage 5.1's scenarios (scripts/e2e-sync.mjs): the sync worker's one socket for a browser's tabs, as the member, signed in by them; they end signed out. */
 // Not as the other member: offline's and the outbox's sign-ins are most of the ten one email may have in fifteen minutes.
 const syncScenarios = () => syncChecks({ api, go, js, until, key, check, ui, send, sleep, signInAs, clearSession, me: member, counterpart: other, writer, tag, BASE, CDP_PORT });
 /** Stage 5.2's scenarios (scripts/e2e-offline.mjs): opening offline from the store, and its wipe. They end signed out. */
-const offlineScenarios = () => offlineChecks({ api, check, send, signInAs, clearSession, words, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
+const offlineScenarios = () => offlineChecks({ api, check, send, signInAs, clearSession, words, admin, confirmed, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
 /** Stage 5.3's scenarios (scripts/e2e-outbox.mjs): writes made offline, kept and sent once. They end signed out. */
 const outboxScenarios = () => outboxChecks({ api, check, send, signInAs, clearSession, words, me: other, counterpart: member, second: writer, tag, BASE, CDP_PORT });
 /** Stage 5.4's scenarios (scripts/e2e-store.mjs): pages drawn from the store, Back with no request, offline with writes in place. They end signed out. */
@@ -878,10 +909,10 @@ const storeScenarios = () => storeChecks({ api, check, send, signInAs, clearSess
  */
 const people = {};
 const paymentScenarios = () => paymentChecks({ send, alone, api, as, go, js, until, key, typeText, clickOn, pick, check, ui, sleep, viewport, media, words, fill, shot, clearSession, nextCode, confirmed, sent, BASE, STRIPE_PORT, admin, member, writer, editor, tag });
-const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, pick, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, BASE, member, pager, editor, people, tag, other, admin, confirmed });
+const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, pick, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, alone, BASE, member, pager, editor, people, tag, other, admin, confirmed });
 
 /** Sign-up, the address confirmed, a password reset (scripts/e2e-sign-up.mjs). They start from no session and end with none. */
-const signUpScenarios = () => signUpChecks({ go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, tag, siteName: originalName });
+const signUpScenarios = () => signUpChecks({ go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, admin, confirmed, api, tag, siteName: originalName });
 
 // ---------- Guest ----------
 async function guestScenarios() {
@@ -941,7 +972,7 @@ async function guestScenarios() {
         s,
         "a guest's page ends with the full footer: the footer menu's links, the copyright line and Powered by UNA, at the end of the page or the window's bottom, in the server's HTML too",
         footer &&
-            ['/about', '/terms', '/privacy'].every((h) => drawn.links.includes(h)) &&
+            ['/about', '/terms', '/privacy', '/contact'].every((h) => drawn.links.includes(h)) &&
             drawn.copyright.includes(String(new Date().getFullYear())) &&
             drawn.powered &&
             Math.abs(drawn.end - drawn.bottom) <= 1 &&
@@ -951,6 +982,18 @@ async function guestScenarios() {
             served.includes('data-ui="footer-access"'),
         drawn,
     );
+
+    // The header, a wide page and the footer are one column (`--site-width`), wider than it and narrower.
+    const edges = [];
+    for (const width of [1600, 1100]) {
+        await viewport(width, 800);
+        await go('/posts');
+        await until(`document.querySelector('.layout-page[data-width="wide"]') && document.querySelector('.site-footer-inner')?.offsetWidth`, 10000);
+        edges.push(await js(`['header.bar', '.layout-page', '.site-footer-inner'].map((q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(), c = getComputedStyle(e); return [Math.round(r.left + parseFloat(c.paddingLeft)), Math.round(r.right - parseFloat(c.paddingRight))]; })`));
+    }
+    check(s, "a visitor's header, page and footer have the same edges", edges.every(([bar, ...rest]) => rest.every((e) => e.join() === bar.join())), edges);
+    await viewport(1280, 800);
+    await go('/about');
 
     // The footer's display tools (frame/display-tools.tsx), by keyboard: Enter opens the theme's menu above its button
     // with focus inside, choosing Dark sets it and closes the menu, and focus goes back to the button.
@@ -963,7 +1006,50 @@ async function guestScenarios() {
     const darkened = await until(`document.documentElement.dataset.theme === 'dark' && !document.querySelector('[role=menu]')`, 3000);
     const back = await js(`!!document.activeElement?.closest('.site-footer-tools')`);
     check(s, "the footer's theme menu opens above its button by keyboard, chooses Dark, closes and gives focus back", themeMenu && above && darkened && back, { above, darkened, back: await focused() });
+    await key('Enter');
+    await until(`document.activeElement?.closest('[role=menu]')`, 5000);
+    const themes = await js(`[...document.querySelectorAll('[role=menu] [role=menuitemradio]')].map((e) => ({ value: e.dataset.value, checked: e.getAttribute('aria-checked'), current: 'current' in e.dataset, icon: !!e.querySelector('.u-menu-row-chip > svg') }))`);
+    check(s, 'the theme menu lists Light, Dark and System, each with its icon, the one chosen marked', themes.map((r) => r.value).join() === 'light,dark,system' && themes.every((r) => r.icon && r.current === (r.value === 'dark') && r.checked === String(r.value === 'dark')), themes);
+    // On a phone the footer centres its words, and the popup in it doesn't take that on.
+    await viewport(390, 844);
+    const aligned = await js(`['.site-footer-inner', '[role=menu]'].map((q) => getComputedStyle(document.querySelector(q)).textAlign)`);
+    check(s, "on a phone the footer is centred and its menu's words start at the edge", aligned.join() === 'center,start', aligned);
+    await viewport(1280, 800);
+    await key('Escape');
+    await until(`!document.querySelector('[role=menu]')`, 3000);
     await js(`localStorage.removeItem('una.theme'); delete document.documentElement.dataset.theme`);
+
+    // The accessibility menu: three switches, each showing what applies now (the choice, else the device's) and keeping
+    // the opposite when turned, so Off wins over a device that reduces motion (app/access.ts).
+    await media({ reduce: true });
+    const followed = await until(`document.documentElement.dataset.motion === 'reduce'`, 3000);
+    await clickOn('[data-ui="footer-access"]');
+    await until(`document.activeElement?.closest('[role=menu]')`, 5000);
+    const switches = () => js(`Object.fromEntries([...document.querySelectorAll('[role=menu] [role=menuitemcheckbox]')].map((e) => [e.dataset.value, e.getAttribute('aria-checked') === 'true' && 'checked' in e.querySelector('.ui-switch').dataset]))`);
+    const root = () => js(`({ motion: document.documentElement.dataset.motion, contrast: document.documentElement.dataset.contrast ?? null, density: document.documentElement.dataset.density ?? null, dur: getComputedStyle(document.documentElement).getPropertyValue('--dur').trim(), keptMotion: localStorage.getItem('una.motion'), keptContrast: localStorage.getItem('una.contrast') })`);
+    const before = { ...(await switches()), ...(await root()) };
+    check(s, 'the accessibility menu has three switches, Reduce motion on because the device asks for it', followed && Object.keys(await switches()).join() === 'contrast,motion,density' && before.motion === 'reduce' && before.keptMotion === null && (await switches()).motion && !(await switches()).contrast && /^0m?s$/.test(before.dur), before);
+    await clickOn('[role=menu] [data-value="motion"]');
+    await until(`localStorage.getItem('una.motion') === 'full'`, 2000);
+    const moving = { on: await switches(), ...(await root()), open: await js(`!!document.querySelector('[role=menu]')`) };
+    check(s, 'turning Reduce motion off wins over the device, and the menu stays open', moving.motion === 'full' && moving.keptMotion === 'full' && !moving.on.motion && !/^0m?s$/.test(moving.dur) && moving.open, moving);
+    await clickOn('[role=menu] [data-value="contrast"]');
+    await until(`localStorage.getItem('una.contrast') === 'more'`, 2000);
+    const strong = { on: await switches(), ...(await root()) };
+    await clickOn('[role=menu] [data-value="contrast"]');
+    await until(`localStorage.getItem('una.contrast') === 'less'`, 2000);
+    const soft = { on: await switches(), ...(await root()) };
+    check(s, 'Increase contrast turns on and off, each kept', strong.on.contrast && strong.contrast === 'more' && !soft.on.contrast && soft.contrast === 'less', { strong, soft });
+    // Another tab's choice, as the browser tells this one.
+    await js(`localStorage.setItem('una.motion', 'reduce'); dispatchEvent(new StorageEvent('storage', { key: 'una.motion' }))`);
+    const told = await until(`document.documentElement.dataset.motion === 'reduce' && document.querySelector('[role=menu] [data-value="motion"]').getAttribute('aria-checked') === 'true'`, 2000);
+    // Without a choice it follows the device as it changes.
+    await js(`localStorage.removeItem('una.motion'); localStorage.removeItem('una.contrast'); dispatchEvent(new StorageEvent('storage', { key: null }))`);
+    await media();
+    const follows = await until(`document.documentElement.dataset.motion === 'full' && !('contrast' in document.documentElement.dataset) && document.querySelector('[role=menu] [data-value="motion"]').getAttribute('aria-checked') === 'false'`, 2000);
+    check(s, "another tab's choice applies at once, and with no choice the switches follow the device", told && follows, { told, follows, now: await root() });
+    await key('Escape');
+    await until(`!document.querySelector('[role=menu]')`, 3000);
 
     // The footer stays as the app draws the next pages: a guest's first page came whole from una-rs, so it never waits
     // for it to settle, and the pages after it mustn't wait for a settling that never comes.
@@ -986,6 +1072,9 @@ async function guestScenarios() {
     check(s, 'an unknown path shows the not-found page', nf, await js(`document.querySelector('h1')?.textContent`));
     const nfTitle = await js('document.title');
     check(s, 'and names it in the title', nfTitle === `${words['web.not_found.title']} · ${originalName}`, nfTitle);
+    const answered = `fetch(location.href).then((r) => r.status + ' ' + r.headers.get('x-robots-tag'))`;
+    check(s, 'una-rs answers it 404, for no search engine to keep', (await js(answered)) === '404 noindex', await js(answered));
+    check(s, 'with the frame around it, and a way home', await js(`!!document.querySelector('header.bar') && !!${ui('not-found')}.querySelector('a[href="/"]')`), await js(`${ui('not-found')}?.innerHTML`));
 
     // Wrong password: the problem is worded from the catalog by its code.
     await go('/sign-in');
@@ -1240,12 +1329,28 @@ if (group('public')) {
     // Loaded at its address, a page about someone keeps the server's title once taken over: a crawler that
     // runs the script indexes the same one.
     const at = await js('location.pathname');
-    const head = /<title>([^<]*)<\/title>/.exec(await (await fetch(BASE + at)).text())?.[1] ?? '';
-    const served_title = head.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-    await go(at);
-    await until(`!document.querySelector('[data-public]') && document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
-    const titled = await js('document.title');
-    check(s, "a profile's page keeps the server's title after the takeover", served_title !== '' && titled === served_title, { served: served_title, now: titled });
+    const titles = async (path) => {
+        const head = /<title>([^<]*)<\/title>/.exec(await (await fetch(BASE + path)).text())?.[1] ?? '';
+        const served = head.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+        await go(path);
+        await until(`!document.querySelector('[data-public]') && document.querySelector('.page-head[data-subject="profile"] h1')`, 6000);
+        return { served, now: await js('document.title') };
+    };
+    const own = await titles(at);
+    check(s, "a profile's page keeps the server's title after the takeover", own.served !== '' && own.now === own.served, own);
+
+    // So does one with a group an admin chose beside the person, first in the page, whether or not the group is there.
+    const club = await api('POST', '/groups', { display_name: 'Beside the person' }, admin.token);
+    await confirmed(admin);
+    for (const [how, id] of [['there', club.id], ['gone', '1']]) {
+        const uri = `/beside-${how}-${tag}/{id}`;
+        const blocks = [{ cell: 'side', kind: 'groups.view', params: { id } }, { cell: 'main', kind: 'identity.profile', params: {} }];
+        const page = await api('POST', '/admin/layout/pages', { uri, layout: 'sidebar_left', title: 'Beside', blocks }, admin.token);
+        const named = await titles(uri.replace('{id}', at.split('/').pop()));
+        check(s, `a person's page is named by the person, by the server and once taken over, with a group beside them that is ${how}`, named.served === own.served && named.now === named.served, named);
+        await api('DELETE', `/admin/layout/pages/${page.id}`, undefined, admin.token);
+    }
+    await api('DELETE', `/groups/${club.id}`, undefined, admin.token);
 
     // UNA's old links, which imported posts keep as they were, lead where una-rs redirects them when clicked
     // in the page, as on a full load: a .php address is left to the browser, and a friendly link the layout
@@ -1509,10 +1614,15 @@ if (group('studio-areas')) {
     await go('/studio/settings');
     await until(`${ui('settings-form')} && document.querySelectorAll('[data-ui="settings-group"]').length > 10`, 8000);
     const groups = await js(`document.querySelectorAll('[data-ui="settings-group"]').length`);
+    // The list of groups is taller than its card: the card has the thin bar round its corners (ui/scrollbar.tsx).
+    const navBar = () => js(`(() => { const nav = document.querySelector('.settings-nav'); const bar = nav.querySelector(':scope > .ui-scrollbar'); return { hidden: bar.hidden, turns: (bar.querySelector('path').getAttribute('d')?.match(/A/g) ?? []).length, browsers: getComputedStyle(nav).scrollbarWidth, spare: nav.scrollHeight - nav.clientHeight }; })()`);
+    const navLong = await navBar();
     await js(`${ui('settings-search')}.focus()`);
     await typeText('password');
     await until(`document.querySelector('[data-ui="settings-match"]')`, 3000);
     const found = await js(`[...document.querySelectorAll('[data-ui="settings-match"]')].map((a) => a.textContent)`);
+    const navShort = await navBar();
+    check(s, "configuration: the card of groups has the thin bar round its corners in place of the browser's, and none once a search leaves what fits", !navLong.hidden && navLong.turns === 2 && navLong.browsers === 'none' && navShort.hidden === navShort.spare <= 1, { navLong, navShort });
     check(s, 'configuration: every group listed, and "password" finds the fields that say it, across groups', groups > 10 && found.some((f) => f.startsWith(words['form.identity.min_password_length'])), { groups, found });
     await js(`[...document.querySelectorAll('[data-ui="settings-match"]')].find((a) => a.textContent.startsWith(${JSON.stringify(words['form.identity.min_password_length'])})).focus()`);
     await key('Enter');
@@ -1577,7 +1687,13 @@ if (group('studio-areas')) {
     await go('/studio/permissions');
     await until(`${ui('permission-grid')} && document.querySelector('[data-ui="permission-cell"]')`, 8000);
     const grid = await js(`(() => { const g = ${ui('permission-grid')}; return { role: g.getAttribute('role'), label: g.getAttribute('aria-label'), roles: [...g.querySelectorAll('thead th[data-role]')].map((t) => t.dataset.role), modules: g.querySelectorAll('tbody[data-module]').length, tabbable: g.querySelectorAll('[data-r][tabindex="0"]').length }; })()`);
-    check(s, 'permissions: a named grid, roles as columns (none for suspended), permissions grouped by module, one cell in the Tab order', grid.role === 'grid' && grid.roles.includes('member') && !grid.roles.includes('suspended') && grid.modules > 3 && grid.tabbable === 1, grid);
+    check(s, 'permissions: a named grid, roles as columns, permissions grouped by module, one cell in the Tab order', grid.role === 'grid' && grid.roles.includes('member') && grid.roles.includes('suspended') && grid.modules > 3 && grid.tabbable === 1, grid);
+    // Of what a suspended account may do, only what a module declares for it is the site's to change.
+    const cells = await js(`[...document.querySelectorAll('[data-ui="permission-cell"][data-role="suspended"]')].map((c) => [c.closest('tr').dataset.permission, c.dataset.state, c.getAttribute('aria-disabled')])`);
+    const open = cells.filter(([, state]) => state !== 'fixed');
+    await clickOn('tr[data-permission="posts.create"] [data-role="suspended"]');
+    const unmoved = await js(`document.querySelector('tr[data-permission="posts.create"] [data-role="suspended"]').dataset.state`);
+    check(s, 'permissions: a suspended account holds the contact form alone, and no other cell of it can be pressed', open.length === 1 && open[0][0] === 'contact.send' && open[0][1] === 'allowed' && cells.every(([, state, off]) => (state === 'fixed') === (off === 'true')) && unmoved === 'fixed', { open, unmoved });
     await js(`document.querySelector('[data-ui="permission-grid"] [data-r="0"][data-c="0"]').focus()`);
     await key('ArrowRight');
     const right = await js(`[document.activeElement?.dataset.r, document.activeElement?.dataset.c]`);
@@ -2771,9 +2887,20 @@ if (group('studio-tools')) {
     check(s, 'Deleting a custom category returns its apps to their built-in categories', deletedCat, deletedCat);
     await clickOn('[data-ui="launcher-customize"]');
     await until(`document.querySelector('[data-ui="category-group"][data-category="system"] [data-area="jobs"]')`, 5000);
+    // Settings saved anywhere have every open page ask `/me` again: an answer that says the same draws nothing anew.
+    await confirmed(admin);
+    const asIs = (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'feature_switches').value;
+    const tiles = `[...document.querySelectorAll('[data-ui="studio-app"]')]`;
+    await js(`(() => { window.__tiles = ${tiles}; performance.clearResourceTimings(); })()`);
+    await api('PUT', '/admin/settings/feature_switches', asIs, admin.token);
+    const meAgain = await until(`performance.getEntriesByType('resource').some((e) => e.name.endsWith('/api/v1/me'))`, 8000);
+    await sleep(500);
+    const sameTiles = await js(`[window.__tiles.length, ${tiles}.filter((e, i) => e === window.__tiles[i]).length]`);
+    check(s, 'settings saved elsewhere that change nothing for the viewer leave the Launcher as it was drawn', meAgain && sameTiles[0] === 13 && sameTiles[1] === 13, { meAgain, sameTiles });
     await clickOn('[data-ui="studio-app"][href="/studio/jobs"]');
     const jobsReady = await until(`${ui('jobs-overview')} && ${ui('studio-crumb-app')}?.getAttribute('href') === '/studio/jobs'`, 8000);
     check(s, 'Studio Jobs screen loads its queue overview with breadcrumb', jobsReady, { url: await js('location.pathname') });
+    await forgetSelectedChecks({ js, until, clickOn, check, ui, send, alone });
     await clickOn('[role="tab"][data-value="workflows"]');
     const wfReady = await until(`${ui('workflows-overview')} && ${ui('workflows-list')}`, 8000);
     check(s, 'Studio Jobs Workflows tab loads durable workflows overview and list', wfReady, wfReady);
@@ -2809,7 +2936,18 @@ if (group('studio-tools')) {
     await until(`${ui('settings-form')}`, 8000);
     menus.settings = await highlit('.settings-groups a');
     check(s, "Studio's app switcher and settings menu light the row under the pointer with their one highlight", Object.values(menus).flat().every((m) => m && m.lit === '1' && m.off <= 1 && m.own === 'rgba(0, 0, 0, 0)'), menus);
-    await clickOn('[role="tab"][data-value="revisions"]');
+    // A panel is out of the page's flow the moment another tab is chosen, whatever in it still moves (a row's hover fading):
+    // left there, it held the new one below it until that was over, and what was about to be pressed jumped away.
+    const panels = await js(`(async () => {
+        const shown = () => [...document.querySelectorAll('[data-ui="tab-panel"]')].filter((p) => p.getClientRects().length).length;
+        const frame = () => new Promise((r) => requestAnimationFrame(r));
+        document.querySelector('[data-ui="tab-panel"] [data-ui="settings-group"]').animate({ opacity: [0.5, 1] }, 1000);
+        const seen = [shown()];
+        document.querySelector('[role="tab"][data-value="revisions"]').click();
+        for (let i = 0; i < 6; i++) { await frame(); seen.push(shown()); }
+        return seen;
+    })()`);
+    check(s, 'choosing another tab takes the last one off the page at once, though something in it still moves', panels.every((n) => n === 1), panels);
     const revReady = await until(`${ui('revisions-overview')} && ${ui('revisions-list')}`, 8000);
     check(s, 'Studio Settings Revisions tab loads overview and timeline', revReady, revReady);
     await clickOn('[data-ui="revision-new"]');
@@ -2821,6 +2959,23 @@ if (group('studio-tools')) {
     await clickOn('[data-ui="revision-create-dialog-submit"]');
     const revDiff = await until(`${ui('revision-diff')} && document.querySelector('[data-ui="revision-diff"]')?.textContent?.includes('uploads_enabled') && !document.querySelector('[data-ui="prompt"]')`, 8000);
     check(s, 'Staging a configuration draft renders its typed before/after diff', revDiff, revDiff);
+    // Another admin saves settings of their own meanwhile: the draft being read stays open, its differences read again.
+    await js(`document.querySelector('[data-ui="revision-diff"]').closest('[data-ui="revision-row"]').__kept = true`);
+    await confirmed(admin);
+    // The draft holds every switch as it was: one turned off now is one more it would change.
+    const switches = (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'feature_switches').value;
+    const differs = `${ui('revision-diff')}?.textContent.includes('reports_enabled')`;
+    const differed = await js(differs);
+    let draftRead = false;
+    let andBack = false;
+    try {
+        await api('PUT', '/admin/settings/feature_switches', { ...switches, reports_enabled: false }, admin.token);
+        draftRead = await until(differs, 8000);
+    } finally {
+        await api('PUT', '/admin/settings/feature_switches', switches, admin.token);
+        andBack = await until(`${ui('revision-diff')} && !(${differs})`, 8000);
+    }
+    check(s, 'settings saved elsewhere leave the open draft open, in its place, and show its differences as they are now', !differed && draftRead && andBack && (await js(`document.querySelector('[data-ui="revision-diff"]')?.closest('[data-ui="revision-row"]').__kept === true`)), { differed, draftRead, andBack });
     await clickOn('[data-ui="revision-publish"]');
     await until(`${ui('revision-confirm-dialog-submit')}`, 5000);
     await clickOn('[data-ui="revision-confirm-dialog-submit"]');
@@ -2837,6 +2992,9 @@ if (group('studio-tools')) {
     await clickOn('[data-ui="switcher-app"][href="/studio/agents"]');
     const oversightReady = await until(`${ui('agents-oversight')} && ${ui('oversight-summary')} && ${ui('emergency-stop')} && (document.querySelector('[data-ui="oversight-approvals-empty"]') || document.querySelector('[data-ui="agent-approval-row"]')) && (document.querySelector('[data-ui="oversight-rules-empty"]') || document.querySelector('[data-ui="agent-rule-row"]'))`, 8000);
     check(s, 'Studio Agents opens on Oversight Workbench with budgets and emergency stop', oversightReady, oversightReady);
+    // Turns reports off, or back (`on`): what every signed-in page may do changes with it.
+    const reports = (on) => api('PUT', '/admin/settings/feature_switches', on ? switches : { ...switches, reports_enabled: false }, admin.token);
+    await oversightListChecks({ js, until, clickOn, pick, check, send, sleep, alone, reports });
     await until(`(() => { const b = document.querySelector('[data-ui="rule-new"]'); if (!b || document.querySelector('[data-ui="prompt"], .ui-backdrop') || b.closest('[inert]')) return false; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!(hit && (hit === b || b.contains(hit))); })()`, 5000);
     await clickOn('[data-ui="rule-new"]');
     await until(`${ui('rule-create-dialog')}`, 5000);
@@ -2967,7 +3125,7 @@ if (group('navigation')) {
     await until(`document.querySelector('header.bar [data-ui="sections"] a')`, 5000);
     const visitor = await visibleLabels('header.bar [data-ui="sections"] a');
     const guestNav = await navMenu();
-    check(s, "a guest's navigation is the visitors' menu (Home, About) in the top bar, no sidebar, and no phone bar by default", guestNav.rail.name === 'visitor' && visitor.join() === [words['menu.home'], words['menu.about']].join() && !(await js(`!!${ui('rail')}`)) && guestNav.arrangement.phone_bar === false, { visitor, arrangement: guestNav.arrangement });
+    check(s, "a guest's navigation is the visitors' menu (Home, About, Contact) in the top bar, no sidebar, and no phone bar by default", guestNav.rail.name === 'visitor' && visitor.join() === [words['menu.home'], words['menu.about'], words['menu.contact']].join() && !(await js(`!!${ui('rail')}`)) && guestNav.arrangement.phone_bar === false, { visitor, arrangement: guestNav.arrangement });
     await confirmed(admin);
     await api('PUT', '/admin/settings/navigation', { member_home: '/feed', guest_menu: 'main', guest: VERTICAL }, admin.token);
     await go('/');
@@ -3480,7 +3638,7 @@ if (group('new-build')) {
     await viewport(1280, 800);
     await go('/');
     // About, a link both menus have, as the guest below follows it: a member's sidebar, a guest's top bar (by default
-    // guests have the visitors' menu, Home and About).
+    // guests have the visitors' menu: Home, About and Contact).
     const href = '/about';
     const LINK = `:is([data-ui="rail"], header.bar [data-ui="sections"]) a[href="${href}"]`;
     await until(`document.querySelector(${JSON.stringify(LINK)})`, 5000);
@@ -3842,6 +4000,8 @@ if (providers && offeredHere) {
     const expired = await settled('failed');
     await send('Fetch.disable');
     off('Fetch.requestPaused', spent);
+    // Its button's name comes with what the site offers, an answer of its own.
+    await until(`document.querySelector('${button}')`, 8000);
     const stale = await js(`[document.querySelector('[data-ui="external"] [role=alert]')?.textContent.trim(), document.querySelector('${button}')?.textContent.trim(), location.search, sessionStorage.getItem('una.external')]`);
     check(s, "an expired or spent sign-in (external_state_invalid) is said in the catalog's words, with the provider's button to start again", expired && stale[0] === words['problem.external_state_invalid'] && stale[1] === fill('web.external.again', { name: offeredHere.name }) && stale[2] === '' && stale[3] === null, stale);
 
@@ -4162,6 +4322,17 @@ if (group('notifications')) {
     check(s, 'a switch is named by its kind and its channel, and Space saves it at once with one request; focus stays on it', named[0] === 'switch' && named[1] === `${labelOfKind('social.comment')} / ${words['notify.channel.in_app']}` && named[2] === channel.enabled && saved && nowApi.enabled === !channel.enabled && nowApi.chosen && puts === 1 && (await js(`document.activeElement === document.querySelector('${sel}')`)), { named, saved, api: nowApi, puts });
     await key(' ');
     await until(`document.querySelector('${sel}').checked === ${channel.enabled} && document.querySelector('${sel}').getAttribute('aria-busy') === null`, 8000);
+    // The account's own switches above them: `/me` changes, the profile doesn't.
+    const news = `document.querySelector('[data-ui="setting-email_news"]')`;
+    const newsWas = await js(`(() => { document.querySelector('${sel}').__kept = true; return ${news}.checked; })()`);
+    const newsSaved = [];
+    for (const want of [!newsWas, newsWas]) {
+        await clickOn('[data-ui="setting-email_news"]');
+        newsSaved.push(await until(`${news}.checked === ${want} && ${news}.getAttribute('aria-busy') === null`, 8000));
+    }
+    await sleep(300);
+    const switchKept = await js(`document.querySelector('${sel}')?.__kept === true`);
+    check(s, "an email switch of the account's is saved with the settings under it left as they were drawn", newsSaved.every(Boolean) && switchKept, { newsSaved, switchKept });
     const push = await js(`(() => { const i = document.querySelector('[data-ui="notification-switch"][data-channel="push"]'); return i ? [i.disabled, document.getElementById(i.getAttribute('aria-describedby'))?.textContent.trim()] : null; })()`);
     check(s, 'a channel nothing can go out on is off as a whole and says why (push, with no device registered); with no push column there is nothing to say', push === null || (push[0] === true && push[1] === words['notify.settings.push_none']), push ?? 'no push column');
     await viewport(390, 844);
@@ -4173,7 +4344,7 @@ if (group('notifications')) {
     await viewport(1280, 800);
 
     // Stage 4f, with Nina still signed in: links from these rows, a poll voted in, who reacted (scripts/e2e-links.mjs).
-    await linksChecks({ api, js, until, go, key, clickOn, check, ui, sleep, words, fill, sent, requests, viewport, shot, alone, send, focused, nina, ninaId, other, editor, staff, posts, yuriPost, ninaComment });
+    await linksChecks({ api, js, until, go, key, clickOn, check, ui, sleep, words, fill, sent, requests, viewport, shot, alone, send, focused, nina, ninaId, other, editor, staff, admin, confirmed, posts, yuriPost, ninaComment });
 
     // A guest is asked to sign in, and brought back.
     await clearSession();

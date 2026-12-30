@@ -15,6 +15,9 @@
  * - `split(actions)`: which are buttons on the row and which are in its
  *   menu: two at most on the row; three or more, the first on the row and
  *   the rest in the menu.
+ * - `offered(action, state, may)`: whether una-rs would take the press.
+ *   Taking something back leaves an action some can't do again: someone
+ *   suspended doesn't join again.
  * - `LOCAL`: actions on content a client does itself rather than by one
  *   write: edit opens the item's edit page, delete and report ask first.
  */
@@ -108,6 +111,23 @@ export function step(action: string, state: string, row: string): Step | null {
             return null;
     }
 }
+
+/** What a press needs beyond the row being there. Taking something back needs nothing. */
+const NEEDS: Record<string, 'connect' | 'join'> = {
+    'graph.follow/follow': 'connect',
+    'graph.friend/add': 'connect',
+    'graph.friend/accept': 'connect',
+    'groups.join/join': 'join',
+    'groups.join/ask': 'join',
+    'groups.join/accept': 'join',
+    'events.rsvp/attend': 'join',
+};
+
+/** Whether one who may `connect` (follow, be friends) and `join` (a group, an event) is offered `action` in `state`. */
+export const offered = (action: string, state: string, may: { connect: boolean; join: boolean }): boolean => {
+    const need = NEEDS[`${action}/${state}`];
+    return !need || may[need];
+};
 
 /** Toggles, and whether they are on in each state. */
 const PRESSED: Record<string, Record<string, boolean>> = {

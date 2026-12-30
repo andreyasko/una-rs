@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE going AS (\n             SELECT id FROM unnest($1::bigint[]) AS top (id)\n             UNION SELECT r.id FROM going g JOIN comments r ON r.parent_id = g.id\n         )\n         SELECT id FROM content WHERE id IN (SELECT id FROM going)\n         ORDER BY id FOR NO KEY UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "29afca8028a3a6ba1fe67d044ec362409485e3d6bd5b9a979530b6af9857208a"
+}

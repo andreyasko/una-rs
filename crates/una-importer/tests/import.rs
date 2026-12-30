@@ -4,6 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
@@ -1319,6 +1320,24 @@ impl Scratch {
     /// What the importer reads it by.
     fn url(&self) -> String {
         format!("{}/{}", self.root, self.name)
+    }
+
+    /// Adds a page of the site's own, with its blocks, as another of them
+    /// is but for one column.
+    async fn copy_page(&self, object: &str, column: &str, value: &str) {
+        self.alter(&format!(
+            "CREATE TEMPORARY TABLE a_page AS
+                 SELECT p.* FROM sys_objects_page p JOIN sys_pages_blocks b ON b.object = p.object
+                 WHERE p.module = 'custom' ORDER BY p.id LIMIT 1;
+             CREATE TEMPORARY TABLE its_blocks AS
+                 SELECT b.* FROM sys_pages_blocks b JOIN a_page p ON p.object = b.object;
+             UPDATE a_page SET id = 9001, uri = '{object}', object = '{object}', {column} = {value};
+             UPDATE its_blocks SET id = id + 90000, object = '{object}';
+             INSERT INTO sys_objects_page SELECT * FROM a_page;
+             INSERT INTO sys_pages_blocks SELECT * FROM its_blocks;
+             DROP TEMPORARY TABLE a_page, its_blocks"
+        ))
+        .await;
     }
 
     /// Changes the source's schema, which changes no rows.
@@ -5846,6 +5865,22 @@ const MARKS: [&str; 10] = [
 /// Bans and mutes are read whole on every run; the others once, by id.
 const READ_WHOLE: [&str; 2] = ["mute", "group_ban"];
 
+/// The kinds that once had no number for UNA: a loss of them didn't show.
+const COUNTED: [&str; 12] = [
+    "account_role",
+    "account_studio_role",
+    "field_label",
+    "field_list_value",
+    "field_value",
+    "group_member",
+    "link",
+    "page_block",
+    "poll_vote",
+    "profile_role",
+    "studio_role",
+    "poll",
+];
+
 /// Every row a run read of these kinds was brought or left out for a
 /// reason, on every kind of run.
 #[track_caller]
@@ -5991,6 +6026,37 @@ async fn timeline_comments_come_with_their_posts(pool: PgPool) {
     source
         .run("INSERT INTO bx_timeline_comments (cmt_id, cmt_object_id, cmt_author_id, cmt_text, cmt_time) VALUES (10, 4, 2, 'Clear today.', 1750600000)")
         .await;
+    // The comment on post 1's event is deleted here once Brook has answered
+    // it: its place stays, and none of UNA's words come back to it.
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT c.id FROM comments c JOIN content i ON i.id = c.id
+         WHERE c.target_id = $1 AND c.body = 'Seen on the timeline.'",
+    )
+    .bind(post(1))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let answered = app
+        .post(
+            &format!("/api/v1/content/{}/comments", post(1)),
+            &brook,
+            serde_json::json!({ "body": "So did I.", "parent_id": kept.to_string() }),
+        )
+        .await;
+    assert_eq!(answered.status, StatusCode::CREATED, "{}", answered.body);
+    let gone = app.delete(&format!("/api/v1/comments/{kept}"), &ada).await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    let words = async || -> (String, i64) {
+        sqlx::query_as(
+            "SELECT body, (SELECT count(*) FROM content_search WHERE content_id = $1 AND document <> '')
+             FROM comments WHERE id = $1",
+        )
+        .bind(kept)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(words().await, (String::new(), 0));
     let theirs = async |app: &TestApp| {
         assert_eq!(
             comments_of(app, fog, &Auth::None).await[0],
@@ -6018,7 +6084,8 @@ async fn timeline_comments_come_with_their_posts(pool: PgPool) {
     balanced(&full);
     let brought = counts(&full, "feed_comment");
     assert_eq!(brought.removed, 1, "{brought:?}");
-    assert_eq!(brought.skipped.get("deleted_in_una_rs"), Some(&1));
+    assert_eq!(brought.skipped.get("deleted_in_una_rs"), Some(&2));
+    assert_eq!(words().await, (String::new(), 0), "words UNA still has");
     theirs(&app).await;
     assert!(bodies(&app.get(&closed, &ada).await).is_empty());
     // Three shown comments of the four there are: Ada's is deleted.
@@ -6028,6 +6095,52 @@ async fn timeline_comments_come_with_their_posts(pool: PgPool) {
         2,
         "Brook's and the new one; the held one is in the moderation queue (A5)"
     );
+}
+
+/// A comment deleted in una-rs whose row is gone, with the last answer to
+/// it, stays deleted while UNA has both, and what UNA's members answer to it
+/// since stands alone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn comments_gone_here_stay_gone(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "comments_gone", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    // Brook's comment on Ada's post, which she answered.
+    let answer = Entity::PostComment.id(2, 1_750_011_100).get();
+    for id in [post_comment_one(), answer] {
+        let gone = app.delete(&format!("/api/v1/comments/{id}"), &ada).await;
+        assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    }
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM content WHERE id = ANY($1)")
+        .bind(vec![post_comment_one(), answer])
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    let before = comments_of(&app, post(1), &Auth::None).await;
+    source
+        .run(
+            "INSERT INTO bx_posts_cmts (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time)
+             VALUES (700, 1, 1, 3, 1, 'It did.', 1752000002)",
+        )
+        .await;
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        balanced(&report);
+        let now = comments_of(&app, post(1), &Auth::None).await;
+        assert_eq!(now.len(), before.len() + 1, "full: {full}: {now:?}");
+        assert!(now.contains(&"It did.".to_owned()), "{now:?}");
+        let skipped = &counts(&report, "post_comment").skipped;
+        assert_eq!(
+            skipped.get("deleted_in_una_rs"),
+            full.then_some(&2),
+            "full: {full}: {report}"
+        );
+    }
 }
 
 /// UNA's likes and reactions are una-rs's reactions, one of a member on
@@ -6472,6 +6585,11 @@ async fn bans_and_mutes_hold(pool: PgPool) {
     let (walkers, bakers) = (group(WALKERS), group(BAKERS));
     let dana = profile(DANA, DANA_ADDED);
 
+    // Dana's request is a ban here, not a membership.
+    let members = counts(&report, "group_member");
+    assert_eq!(members.skipped.get("banned"), Some(&1), "{members:?}");
+    let accounted = members.imported_total + members.skipped.values().sum::<u64>() as i64;
+    assert_eq!(accounted, members.source_total, "{members:?}");
     let bans = counts(&report, "group_ban");
     assert_eq!((bans.read, bans.imported), (12, 4), "{bans:?}");
     assert_eq!(
@@ -9501,6 +9619,54 @@ async fn a_full_run_takes_back_what_una_removed(pool: PgPool) {
     }
 }
 
+/// A message sent here at the moment the importer takes back the talk UNA
+/// removed: the run waits for it, sees it and leaves the talk with it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_message_sent_as_its_talk_is_taken_back_stays(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "talk_race", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    for change in [
+        "DELETE FROM bx_messenger_lots WHERE id = 2",
+        "DELETE FROM bx_messenger_jots WHERE lot_id = 2",
+    ] {
+        source.run(change).await;
+    }
+    // What sending one does, stopped before it is saved. It names no author:
+    // the run would wait for whoever is named long before it comes to talks.
+    let talk = talk(2).parse::<i64>().unwrap();
+    let mut sending = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE")
+        .bind(talk)
+        .execute(&mut *sending)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO messages (id, conversation_id, body_html, body_text)
+         VALUES (1, $1, '<p>Still there?</p>', 'Still there?')",
+    )
+    .bind(talk)
+    .execute(&mut *sending)
+    .await
+    .unwrap();
+    let url = source.url();
+    let (report, ()) = tokio::join!(import(&app, &url, false), async {
+        una_testkit::blocked(&mut sending, 1).await;
+        sending.commit().await.unwrap();
+    });
+    assert_eq!(counts(&report, "talk").removed, 0, "{report}");
+    let left: Vec<String> =
+        sqlx::query_scalar("SELECT body_text FROM messages WHERE conversation_id = $1")
+            .bind(talk)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(left, ["Still there?"]);
+}
+
 /// Counts the statements this thread sends about messages, to UNA and to
 /// una-rs.
 struct MessageStatements(Arc<std::sync::atomic::AtomicUsize>);
@@ -10667,6 +10833,25 @@ async fn pages_and_menus_of_an_older_una(pool: PgPool) {
     assert!(!report.entities.contains_key("menu_item"), "{report}");
 }
 
+/// A link the site made to UNA's contact form leads to una-rs's own.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_link_to_the_contact_form_leads_to_it_here(pool: PgPool) {
+    let Some(fixture) = fixture() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "contact_link", None).await;
+    source
+        .run("UPDATE sys_menu_items SET link = 'page.php?i=contact' WHERE id = 314")
+        .await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let main = menu_items(&app, "main", &Auth::None).await;
+    assert!(
+        main.iter().any(|(_, target)| target["path"] == "/contact"),
+        "{main:?}"
+    );
+}
+
 /// Blocks and items of an older UNA, without columns UNA added since,
 /// come as far as they go: a block without levels is everyone's.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -11641,7 +11826,7 @@ async fn a_role_taken_away_here_stays_away(pool: PgPool) {
         let report = import(&app, &source, full).await;
         assert_eq!(
             counts(&report, "account_role")
-                .notes
+                .skipped
                 .get("role_removed_in_una_rs"),
             Some(&1),
             "full: {full}: {report}"
@@ -11959,9 +12144,16 @@ async fn an_account_deleted_here_stays_deleted(pool: PgPool) {
             .await;
         assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
     }
-    // UNA changes both.
+    app.kernel.run_pending().await.unwrap();
+    // UNA changes both, and makes Brook an operator with the editors' role.
     source
         .run("UPDATE sys_accounts SET changed = changed + 1000 WHERE id IN (1, 2)")
+        .await;
+    source
+        .run("UPDATE sys_accounts SET role = role | 2 WHERE id = 2")
+        .await;
+    source
+        .run("INSERT INTO sys_std_roles_members (account_id, role) VALUES (2, 4)")
         .await;
     let state = || async {
         sqlx::query_as::<_, (String, String)>(
@@ -11982,6 +12174,19 @@ async fn an_account_deleted_here_stays_deleted(pool: PgPool) {
             "full: {full}: {report}"
         );
         assert_eq!(state().await, before, "full: {full}");
+        let held = studio_held(&pool).await;
+        assert!(
+            !held.iter().any(|(who, _)| *who == ADA || *who == BROOK),
+            "full: {full}: {held:?}"
+        );
+        // Ada's two, and Brook's.
+        assert_eq!(
+            counts(&report, "account_studio_role")
+                .skipped
+                .get("deleted_in_una_rs"),
+            Some(&3),
+            "full: {full}: {report}"
+        );
         let hidden: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT status::text FROM profiles WHERE account_id = ANY($1) AND kind <> 'group'",
         )
@@ -12418,8 +12623,9 @@ async fn a_wider_role_of_the_same_name_is_not_given(pool: PgPool) {
         ["studio.configuration", "studio.roles"]
     );
     let roles = counts(&report, "studio_role");
-    assert!(
-        notes(roles).contains(&("studio_role_not_ours_not_granted", 1)),
+    assert_eq!(
+        roles.skipped.get("studio_role_not_ours_not_granted"),
+        Some(&1),
         "{roles:?}"
     );
 
@@ -12505,4 +12711,1415 @@ async fn the_importer_keeps_the_last_owners_account(pool: PgPool) {
     let report = import(&app, &source.url(), true).await;
     assert_eq!(counts(&report, "account").removed, 1, "{report}");
     assert_eq!(status().await, "deleted");
+}
+
+/// What a site may lack: a module never installed has no tables at all.
+const OPTIONAL_MODULES: [&str; 13] = [
+    "bx_albums",
+    "bx_convos",
+    "bx_events",
+    "bx_files",
+    "bx_forum",
+    "bx_groups",
+    "bx_inv",
+    "bx_messenger",
+    "bx_notifications",
+    "bx_organizations",
+    "bx_photos",
+    "bx_posts",
+    "bx_videos",
+];
+
+/// Imports a copy of the fixture without the tables of `modules`, once and
+/// in full, and holds every row that is left to being here or explained.
+async fn imports_without(pool: &PgPool, test: &str, modules: &[&str]) {
+    let Some(fixture) = fixture() else { return };
+    let app = app(pool).await;
+    let source = Scratch::without(&fixture, test, modules).await;
+    // Nor has it profiles of theirs.
+    for module in modules {
+        source
+            .alter(&format!("DELETE FROM sys_profiles WHERE type = '{module}'"))
+            .await;
+    }
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        for kind in ["account", "profile", "feed_post"] {
+            assert!(counts(&report, kind).imported_total > 0, "{kind}: {report}");
+        }
+        // Polls are in a table of each module's: the one a site lacks
+        // doesn't hide the others'.
+        assert!(counts(&report, "poll").source_total > 0, "{report}");
+        balanced(&report);
+        // As `every_row_is_imported_or_explained` holds a whole site to.
+        for (name, c) in report.entities.iter().filter(|(_, c)| c.source_total > 0) {
+            let here = c.imported_total + c.skipped.values().sum::<u64>() as i64;
+            assert_eq!(here, c.source_total, "{name}, full {full}: {c:?}");
+        }
+    }
+}
+
+/// A small site: people and a timeline, and nothing else installed.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_site_of_people_and_a_timeline_is_imported(pool: PgPool) {
+    imports_without(&pool, "small_site", &OPTIONAL_MODULES).await;
+}
+
+/// Any one of the modules may be the one a site never installed.
+macro_rules! without_a_module {
+    ($($test:ident: $module:literal,)*) => {
+        $(
+            #[sqlx::test(migrator = "una_db::MIGRATOR")]
+            async fn $test(pool: PgPool) {
+                assert!(OPTIONAL_MODULES.contains(&$module));
+                imports_without(&pool, stringify!($test), &[$module]).await;
+            }
+        )*
+    };
+}
+
+without_a_module! {
+    without_albums: "bx_albums",
+    without_convos: "bx_convos",
+    without_events: "bx_events",
+    without_files: "bx_files",
+    without_forum: "bx_forum",
+    without_groups: "bx_groups",
+    without_invites: "bx_inv",
+    without_messenger: "bx_messenger",
+    without_notifications: "bx_notifications",
+    without_organizations: "bx_organizations",
+    without_photos: "bx_photos",
+    without_posts: "bx_posts",
+    without_videos: "bx_videos",
+}
+
+/// A table that is gone though its rows were brought isn't a module never
+/// installed: a full run says so and deletes none of them.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_table_that_vanished_deletes_nothing(pool: PgPool) {
+    let Some(fixture) = fixture() else { return };
+    let app = app(&pool).await;
+    let source = Scratch::new(&fixture, "vanished", None).await;
+    import(&app, &source.url(), false).await;
+    let shown = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM content WHERE kind = 'post' AND state = 'published'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = shown().await;
+    assert!(before > 0);
+    source.alter("DROP TABLE bx_posts_posts").await;
+    let options = Options {
+        source: source.url(),
+        full: true,
+        files: None,
+    };
+    let refused = una_importer::run(app.state(), &options).await.unwrap_err();
+    assert!(format!("{refused:#}").contains("`post`"), "{refused:#}");
+    assert_eq!(shown().await, before);
+}
+
+/// A source table that can't be read stops the run. Taken for an empty one,
+/// it would delete what was brought from it, make a group's admins members,
+/// and open the categories UNA shows some people alone.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_table_that_cannot_be_read_changes_nothing(pool: PgPool) {
+    let Some(fixture) = fixture() else { return };
+    let app = app(&pool).await;
+    let source = Scratch::new(&fixture, "unreadable", None).await;
+    import(&app, &source.url(), false).await;
+    let held = || async {
+        sqlx::query_as::<_, (i64, i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM polls),
+                    (SELECT count(*) FROM group_members WHERE role IN ('admin', 'moderator')),
+                    (SELECT count(*) FROM discussion_categories WHERE visible_to IS NOT NULL),
+                    (SELECT count(*) FROM poll_votes)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = held().await;
+    assert!(
+        before.0 > 0 && before.1 > 0 && before.2 > 0 && before.3 > 0,
+        "{before:?}"
+    );
+    for (table, column) in [
+        ("bx_groups_admins", "role"),
+        ("bx_forum_categories", "visible_for_levels"),
+        ("bx_forum_polls", "text"),
+        ("bx_forum_polls_answers", "title"),
+        ("bx_forum_polls_answers_votes_track", "author_id"),
+        ("bx_forum_links2content", "content_id"),
+        ("sys_seo_links", "uri"),
+    ] {
+        source
+            .alter(&format!(
+                "ALTER TABLE {table} RENAME COLUMN `{column}` TO `was_{column}`"
+            ))
+            .await;
+        for full in [false, true] {
+            let options = Options {
+                source: source.url(),
+                full,
+                files: None,
+            };
+            let refused = una_importer::run(app.state(), &options).await;
+            assert!(refused.is_err(), "{table}, full {full}");
+            assert_eq!(held().await, before, "{table}, full {full}");
+        }
+        source
+            .alter(&format!(
+                "ALTER TABLE {table} RENAME COLUMN `was_{column}` TO `{column}`"
+            ))
+            .await;
+    }
+    // Nor does one that is gone, though polls of it were brought.
+    source.alter("DROP TABLE bx_forum_polls").await;
+    let options = Options {
+        source: source.url(),
+        full: true,
+        files: None,
+    };
+    let refused = una_importer::run(app.state(), &options).await.unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("bx_forum_polls"),
+        "{refused:#}"
+    );
+    assert_eq!(held().await, before);
+}
+
+/// Invitations and requests for one, from the tables UNA had before 15,
+/// which gave a code a `multi`, and since.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn invitations_come_from_every_version(pool: PgPool) {
+    let Some(fixture) = fixture() else { return };
+    let app = app(&pool).await;
+    let source = Scratch::new(&fixture, "invitations", None).await;
+    for table in [
+        "CREATE TABLE bx_inv_invites (
+             id int(11) NOT NULL auto_increment PRIMARY KEY,
+             account_id int(11) NOT NULL,
+             profile_id int(11) NOT NULL,
+             `key` varchar(128) NOT NULL,
+             redirect varchar(255) NOT NULL DEFAULT '',
+             email varchar(128) NOT NULL,
+             date int(11) NOT NULL DEFAULT 0,
+             date_seen int(11) DEFAULT NULL,
+             date_joined int(11) DEFAULT NULL,
+             joined_account_id int(11) DEFAULT NULL,
+             request_id int(11) DEFAULT NULL)",
+        "CREATE TABLE bx_inv_requests (
+             id int(11) NOT NULL auto_increment PRIMARY KEY,
+             name varchar(255) NOT NULL,
+             email varchar(128) NOT NULL,
+             text text NOT NULL,
+             nip int(11) unsigned NOT NULL DEFAULT 0,
+             date int(11) NOT NULL DEFAULT 0,
+             status tinyint(4) DEFAULT 0)",
+    ] {
+        source.alter(table).await;
+    }
+    source
+        .run(
+            "INSERT INTO bx_inv_requests (id, name, email, text, date, status) VALUES
+                 (1, 'Gale', 'gale@una.example', 'Let me in, please.', 1750005000, 1),
+                 (2, 'Hana', 'hana@una.example', '', 1750005100, 0)",
+        )
+        .await;
+    source
+        .run(
+            "INSERT INTO bx_inv_invites (id, account_id, profile_id, `key`, email, date, request_id) VALUES
+                 (1, 1, 1, 'code-one', 'iris@una.example', 1750005000, NULL),
+                 (2, 0, 0, 'code-two', 'gale@una.example', 1750005050, 1),
+                 (3, 1, 1, '', 'nocode@una.example', 1750005060, NULL)",
+        )
+        .await;
+    let held = |report: &Report, invites: i64| {
+        let c = counts(report, "invite");
+        assert_eq!(
+            (c.source_total, c.imported_total),
+            (invites + 1, invites),
+            "{report}"
+        );
+        let c = counts(report, "invite_request");
+        assert_eq!((c.source_total, c.imported_total), (2, 2), "{report}");
+    };
+    let report = import(&app, &source.url(), false).await;
+    held(&report, 2);
+    assert_eq!(counts(&report, "invite").skipped["no_code"], 1, "{report}");
+    let approved: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT status::text, invite_id IS NOT NULL FROM invite_requests ORDER BY created_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        approved,
+        [("approved".to_owned(), true), ("pending".to_owned(), false)]
+    );
+
+    // A run that stopped after the invitations, one of which is deleted since,
+    // goes on with the requests.
+    for sql in [
+        "DELETE FROM invites WHERE id = (SELECT invite_id FROM invite_requests WHERE invite_id IS NOT NULL)",
+        "DELETE FROM import_marks WHERE entity = 'bx_inv_requests:id'",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    import(&app, &source.url(), false).await;
+    let led: i64 = sqlx::query_scalar("SELECT count(invite_id) FROM invite_requests")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(led, 0);
+
+    // The site moves to UNA 15 and makes a link anyone may use.
+    source
+        .alter("ALTER TABLE bx_inv_invites ADD multi tinyint(4) DEFAULT 0 AFTER `key`, DROP COLUMN redirect")
+        .await;
+    source
+        .run(
+            "INSERT INTO bx_inv_invites (id, account_id, profile_id, `key`, multi, email, date)
+             VALUES (4, 1, 1, 'code-four', 1, '', 1750005070)",
+        )
+        .await;
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        held(&report, 3);
+        assert_eq!(
+            counts(&report, "invite").notes["shared_link_now_single_use"],
+            1,
+            "{report}"
+        );
+    }
+}
+
+/// What is lost of these kinds shows: here, and left out for a reason, come
+/// to UNA's number on every run that reads everything, a second one too.
+/// UNA's number is what was read for those that aren't rows of its by
+/// themselves (roles in a mask, fields' values and labels, list values).
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_loss_of_any_kind_shows(pool: PgPool) {
+    let Some(fixture) = fixture() else { return };
+    let app = app(&pool).await;
+    let source = Scratch::new(&fixture, "losses", None).await;
+    // A vote and a link given twice, a link without its page, a question a
+    // group asked that nobody has answered, a page of no layout with a
+    // block, and a role with no name an operator holds.
+    for sql in [
+        "INSERT INTO bx_forum_polls_answers_votes_track (object_id, author_id, date)
+         SELECT object_id, author_id, date FROM bx_forum_polls_answers_votes_track LIMIT 1",
+        "INSERT INTO bx_posts_links (id, profile_id, media_id, url, title, text, added)
+         SELECT 901, profile_id, media_id, url, title, text, added FROM bx_posts_links LIMIT 1",
+        "INSERT INTO bx_posts_links2content (id, content_id, link_id)
+         SELECT 901, j.content_id, 901 FROM bx_posts_links2content j
+         JOIN bx_posts_links l ON l.id = j.link_id ORDER BY l.id LIMIT 1",
+        "INSERT INTO bx_posts_links2content (id, content_id, link_id) VALUES (902, 1, 999)",
+        "INSERT INTO bx_groups_fans (initiator, content, mutual, added) VALUES (8, 4, 0, 1750004400)",
+        "INSERT INTO sys_std_roles (id, name, title) VALUES (20, '9', 'Nine')",
+        "UPDATE sys_std_roles_members SET role = role | (1 << 19) | 4",
+    ] {
+        source.run(sql).await;
+    }
+    source
+        .copy_page("custom_nowhere", "layout_id", "9999")
+        .await;
+    // A date no calendar has, which is no value, and a column whose type
+    // isn't read.
+    source
+        .alter(
+            "SET SESSION sql_mode = '';
+             UPDATE bx_persons_data SET birthday = '0000-00-00' WHERE id = 1;
+             ALTER TABLE bx_persons_data MODIFY boat_length DECIMAL(10, 2) NOT NULL DEFAULT 0",
+        )
+        .await;
+    let held = |report: &Report, name: &str| {
+        for kind in COUNTED {
+            let c = counts(report, kind);
+            assert!(c.source_total > 0, "{kind}, {name}: {c:?}");
+            let accounted = c.imported_total + c.skipped.values().sum::<u64>() as i64;
+            assert_eq!(accounted, c.source_total, "{kind}, {name}: {c:?}");
+        }
+    };
+    let report = import(&app, &source.url(), false).await;
+    held(&report, "first");
+    for (kind, reason) in [
+        ("poll_vote", "already_voted"),
+        ("link", "same_link"),
+        ("link", "not_a_web_address"),
+        ("group_member", "invited_by_group"),
+        ("page_block", "page_not_brought"),
+        ("studio_role", "unnamed"),
+        ("account_studio_role", "role_not_brought"),
+        ("field_value", "unreadable"),
+    ] {
+        assert!(
+            counts(&report, kind).skipped.contains_key(reason),
+            "{kind}, {reason}: {report}"
+        );
+    }
+    held(&import(&app, &source.url(), true).await, "full");
+    held(&import(&app, &source.url(), true).await, "full again");
+
+    // A block an admin took off a page here is left out, not here.
+    let blocks: i64 = sqlx::query_scalar(
+        "WITH gone AS (DELETE FROM page_blocks WHERE id = (
+             SELECT b.id FROM page_blocks b JOIN import_ids i ON i.entity = 'page' AND i.id = b.page_id
+             ORDER BY b.id LIMIT 1) RETURNING 1)
+         SELECT count(*) FROM gone",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(blocks, 1);
+    let changed = import(&app, &source.url(), true).await;
+    held(&changed, "a block gone");
+    assert_eq!(
+        counts(&changed, "page_block")
+            .skipped
+            .get("changed_in_una_rs"),
+        Some(&1),
+        "{changed}"
+    );
+
+    // A vote and a link that go missing here come up short on the next run,
+    // which doesn't read them again.
+    let whole = import(&app, &source.url(), false).await;
+    for (kind, table) in [("poll_vote", "poll_votes"), ("link", "content_links")] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE ctid = (SELECT min(ctid) FROM {table})"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let short = import(&app, &source.url(), false).await;
+        assert_eq!(
+            counts(&short, kind).imported_total,
+            counts(&whole, kind).imported_total - 1,
+            "{kind}"
+        );
+    }
+}
+
+/// A member deleted here has no choices of what to be told of: what they
+/// change in UNA afterwards brings none back.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_members_choices_are_not_brought(pool: PgPool) {
+    let Some(fixture) = fixture() else { return };
+    let source = Scratch::new(&fixture, "deleted_choices", None).await;
+    let app = app(&pool).await;
+    import(&app, &source.url(), false).await;
+    let ada = profile(ADA, 1_750_000_000);
+    let held = || async {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT (SELECT count(*) FROM notification_prefs WHERE profile_id = $1),
+                    (SELECT count(*) FROM import_ids WHERE entity = 'notification_pref' AND id = $1)",
+        )
+        .bind(ada)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = held().await;
+    assert!(before.0 > 0 && before.1 > 0, "{before:?}");
+    // As `POST /me/delete` and its cleanup leave an account.
+    sqlx::query("UPDATE accounts SET status = 'deleted' WHERE id = $1")
+        .bind(account_of(ADA))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM notification_prefs WHERE profile_id = $1")
+        .bind(ada)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Ada switches push about reposts on in UNA, which is off by default.
+    source
+        .run("INSERT INTO bx_notifications_settings2users (user_id, setting_id, active) VALUES (1, 45, 1)")
+        .await;
+    for full in [false, true] {
+        let report = import(&app, &source.url(), full).await;
+        assert_eq!(held().await, (0, 0), "full {full}: {report}");
+        assert_eq!(
+            report.notification_settings.choices_left_out["deleted_in_una_rs"], 5,
+            "full {full}: {report}"
+        );
+    }
+}
+
+/// A picture the importer replaces, or removes once UNA has none, stays
+/// while anything else of the site shows it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_replaced_picture_something_else_shows_stays(pool: PgPool) {
+    let Some((fixture, files)) = fixture_files() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "held", None).await;
+    let app = app(&pool).await;
+    import_from(&app, &source.url(), false, Some(&files)).await;
+    sqlx::query(
+        "INSERT INTO site_images (slot, media_id)
+         SELECT 'cover', avatar_media_id FROM profiles WHERE id = $1
+         UNION ALL SELECT 'logo', cover_media_id FROM profiles WHERE id = $1",
+    )
+    .bind(member(BROOK))
+    .execute(&pool)
+    .await
+    .unwrap();
+    for change in [
+        "INSERT INTO bx_persons_pictures (id, profile_id, remote_id, path, file_name, mime_type, ext, size, dimensions, added, modified, private) VALUES
+           (11, 2, 'personpic0011', 'a/b/ada-cover.png', 'brook-new.jpg', 'image/jpeg', 'jpg', 96, '48x16', 1751000020, 1751000020, 0)",
+        "UPDATE bx_persons_data SET picture = 11, cover = 0 WHERE id = 2",
+    ] {
+        source.run(change).await;
+    }
+    import_from(&app, &source.url(), true, Some(&files)).await;
+    assert_eq!(
+        picture_of(&pool, member(BROOK), "avatar_media_id")
+            .await
+            .as_deref(),
+        Some("brook-new.jpg")
+    );
+    assert_eq!(
+        picture_of(&pool, member(BROOK), "cover_media_id").await,
+        None
+    );
+    let expiring: Vec<bool> = sqlx::query_scalar(
+        "SELECT m.expires_at IS NOT NULL FROM site_images s JOIN media m ON m.id = s.media_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(expiring, [false, false]);
+}
+
+/// A member who deleted their account gets no picture from UNA: not one
+/// back that the deletion let go, nor one the import hadn't brought yet.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_deleted_members_pictures_are_not_brought(pool: PgPool) {
+    let Some((source, files)) = fixture_files() else {
+        return;
+    };
+    let app = app(&pool).await;
+    // The files come with a later run than the members.
+    import_from(&app, &source, false, None).await;
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let gone = app
+        .post(
+            "/api/v1/me/delete",
+            &brook,
+            serde_json::json!({ "current_password": "battery staple" }),
+        )
+        .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    app.kernel.run_pending().await.unwrap();
+    for full in [false, true] {
+        let report = import_from(&app, &source, full, Some(&files)).await;
+        for column in ["avatar_media_id", "cover_media_id"] {
+            assert_eq!(picture_of(&pool, member(BROOK), column).await, None);
+        }
+        assert!(
+            counts(&report, "profile_picture").skipped["deleted_in_una_rs"] >= 1,
+            "{report}"
+        );
+    }
+    assert!(
+        picture_of(&pool, member(ADA), "avatar_media_id")
+            .await
+            .is_some()
+    );
+}
+
+/// An account UNA no longer has is deleted by a full run, and the pictures
+/// its member set in una-rs, which the importer never brought, go with it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_account_una_dropped_takes_its_own_pictures(pool: PgPool) {
+    let Some((fixture, files)) = fixture_files() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "dropped_pictures", None).await;
+    let app = app(&pool).await;
+    import_from(&app, &source.url(), false, Some(&files)).await;
+    app.kernel.run_pending().await.unwrap();
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let png = std::fs::read(files.join("bx_photos_photos/a/b/lighthouse.png")).unwrap();
+    let mine = app.upload(&brook, "mine.png", &png).await;
+    let set = app
+        .put(
+            &format!("/api/v1/profiles/{}/avatar", member(BROOK)),
+            &brook,
+            serde_json::json!({ "media_id": mine.body["id"] }),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+    let expiring = async || -> bool {
+        sqlx::query_scalar(
+            "SELECT expires_at IS NOT NULL FROM media WHERE original_name = 'mine.png'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    assert!(!expiring().await);
+
+    source.run("DELETE FROM sys_accounts WHERE id = 2").await;
+    source
+        .run("DELETE FROM sys_profiles WHERE account_id = 2 AND type <> 'bx_groups'")
+        .await;
+    import_from(&app, &source.url(), true, Some(&files)).await;
+    app.kernel.run_pending().await.unwrap();
+    for column in ["avatar_media_id", "cover_media_id"] {
+        assert_eq!(picture_of(&pool, member(BROOK), column).await, None);
+    }
+    assert!(expiring().await);
+    // Ada is still there, with hers.
+    assert!(
+        picture_of(&pool, member(ADA), "avatar_media_id")
+            .await
+            .is_some()
+    );
+}
+
+/// How many rows each table of what a deletion takes has of `profile`:
+/// its fields, ties, memberships, roles and marks.
+async fn holdings(pool: &PgPool, profile: i64) -> Vec<(&'static str, i64)> {
+    let mut found = Vec::new();
+    for (what, sql) in [
+        (
+            "fields",
+            "SELECT count(*) FROM profile_field_values WHERE profile_id = $1",
+        ),
+        (
+            "follows",
+            "SELECT count(*) FROM follows WHERE follower_id = $1 OR followee_id = $1",
+        ),
+        (
+            "friendships",
+            "SELECT count(*) FROM friendships WHERE a_id = $1 OR b_id = $1",
+        ),
+        (
+            "friend requests",
+            "SELECT count(*) FROM friend_requests WHERE from_id = $1 OR to_id = $1",
+        ),
+        ("mutes", "SELECT count(*) FROM mutes WHERE muter_id = $1"),
+        (
+            "memberships",
+            "SELECT count(*) FROM group_members WHERE profile_id = $1 AND role <> 'owner'",
+        ),
+        (
+            "roles",
+            "SELECT count(*) FROM profile_roles WHERE profile_id = $1",
+        ),
+        (
+            "reactions",
+            "SELECT count(*) FROM reactions WHERE profile_id = $1",
+        ),
+        ("votes", "SELECT count(*) FROM votes WHERE profile_id = $1"),
+        (
+            "favorites",
+            "SELECT count(*) FROM favorites WHERE profile_id = $1",
+        ),
+        (
+            "poll votes",
+            "SELECT count(*) FROM poll_votes WHERE profile_id = $1",
+        ),
+        (
+            "message reactions",
+            "SELECT count(*) FROM message_reactions WHERE profile_id = $1",
+        ),
+        (
+            "saved messages",
+            "SELECT count(*) FROM message_saves WHERE profile_id = $1",
+        ),
+        (
+            "pictures",
+            "SELECT count(*) FROM profiles
+             WHERE id = $1 AND (avatar_media_id IS NOT NULL OR cover_media_id IS NOT NULL)",
+        ),
+    ] {
+        let n: i64 = sqlx::query_scalar(sql)
+            .bind(profile)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        if n > 0 {
+            found.push((what, n));
+        }
+    }
+    found
+}
+
+async fn profile_status(pool: &PgPool, profile: i64) -> String {
+    sqlx::query_scalar("SELECT status::text FROM profiles WHERE id = $1")
+        .bind(profile)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// What UNA's member does in [`busy_in_una`]: whom they tie themselves to
+/// and what they mark. Two that share no pair, as the importer keeps a pair
+/// it brought before as una-rs has it.
+struct Busy {
+    /// The first of the ids the rows take.
+    base: i64,
+    friend: i64,
+    asked: i64,
+    asked_by: i64,
+    group: i64,
+    post: i64,
+    discussion: i64,
+    jots: [i64; 2],
+}
+
+const BUSY: Busy = Busy {
+    base: 500,
+    friend: ELI,
+    asked: FLO,
+    asked_by: DANA,
+    group: 8,
+    post: 2,
+    discussion: 1,
+    jots: [3, 7],
+};
+const BUSIER: Busy = Busy {
+    base: 600,
+    friend: CYRUS,
+    asked: DANA,
+    asked_by: FLO,
+    group: 9,
+    post: 3,
+    discussion: 2,
+    jots: [5, 8],
+};
+
+/// UNA's member `who` marks, joins and befriends more: rows no import has
+/// read.
+async fn busy_in_una(source: &Scratch, who: i64, busy: &Busy) {
+    let Busy {
+        base,
+        friend,
+        asked,
+        asked_by,
+        group,
+        post,
+        discussion,
+        jots: [reacted, saved],
+    } = busy;
+    for change in [
+        format!(
+            "INSERT INTO sys_profiles_conn_subscriptions (id, initiator, content, added) VALUES
+               ({base}, {who}, {friend}, 1751000000), ({base} + 1, {friend}, {who}, 1751000000)"
+        ),
+        format!(
+            "INSERT INTO sys_profiles_conn_friends (id, initiator, content, mutual, added) VALUES
+               ({base}, {who}, {friend}, 1, 1751000000), ({base} + 1, {friend}, {who}, 1, 1751000000),
+               ({base} + 2, {who}, {asked}, 0, 1751000000), ({base} + 3, {asked_by}, {who}, 0, 1751000000)"
+        ),
+        format!(
+            "INSERT INTO bx_groups_fans (id, initiator, content, mutual, added) VALUES
+               ({base}, {who}, {group}, 1, 1751000000), ({base} + 1, {group}, {who}, 1, 1751000000)"
+        ),
+        format!(
+            "INSERT INTO bx_timeline_mute (id, initiator, content, mutual, added) VALUES
+               ({base}, {who}, {friend}, 0, 1751000000)"
+        ),
+        format!(
+            "INSERT INTO bx_posts_reactions_track (id, object_id, author_id, reaction, value, date) VALUES
+               ({base}, {post}, {who}, 'love', 1, 1751000000)"
+        ),
+        format!(
+            "INSERT INTO bx_posts_scores_track (id, object_id, author_id, type, date) VALUES
+               ({base}, {post}, {who}, 'up', 1751000000)"
+        ),
+        format!(
+            "INSERT INTO bx_forum_favorites_track (id, object_id, author_id, list_id, date) VALUES
+               ({base}, {discussion}, {who}, 0, 1751000000)"
+        ),
+        format!(
+            "INSERT INTO bx_posts_polls_answers_votes_track (id, object_id, author_id, value, date) VALUES
+               ({base}, 1, {who}, 1, 1751000000)"
+        ),
+        format!(
+            "INSERT INTO bx_messenger_jot_reactions (id, jot_id, native, emoji_id, user_id, added) VALUES
+               ({base}, {reacted}, '👍', '+1', {who}, 1751500650)"
+        ),
+        format!(
+            "INSERT INTO bx_messenger_saved_jots (jot_id, profile_id) VALUES ({saved}, {who})"
+        ),
+    ] {
+        source.run(&change).await;
+    }
+}
+
+/// A profile deleted on its own here (`DELETE /profiles/{id}`) stays
+/// deleted, whatever UNA's copy says and whichever way the import runs: no
+/// run makes it active or suspends it, writes what UNA says of it, or
+/// brings back what its deletion took, not what UNA gained since either.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_profile_deleted_here_stays_deleted(pool: PgPool) {
+    let Some((fixture, files)) = fixture_files() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "profile_deleted_here", None).await;
+    let app = app(&pool).await;
+    let org = member(ORG);
+    busy_in_una(&source, ORG, &BUSY).await;
+    import_from(&app, &source.url(), false, Some(&files)).await;
+    app.kernel.run_pending().await.unwrap();
+    // It had some of everything, or the test would say nothing. A saved
+    // message needs a seat in its talk, which it has none of.
+    let had: Vec<&str> = holdings(&pool, org).await.iter().map(|h| h.0).collect();
+    assert_eq!(
+        had,
+        [
+            "fields",
+            "follows",
+            "friendships",
+            "friend requests",
+            "mutes",
+            "memberships",
+            "reactions",
+            "votes",
+            "favorites",
+            "poll votes",
+            "message reactions",
+            "pictures",
+        ]
+    );
+
+    let ada = sign_in(&app, "ada@example.test", "correct horse").await;
+    let confirmed = app
+        .post(
+            "/api/v1/me/confirm",
+            &ada,
+            serde_json::json!({ "password": "correct horse" }),
+        )
+        .await;
+    assert_eq!(confirmed.status, StatusCode::OK, "{}", confirmed.body);
+    let gone = app
+        .delete(&format!("/api/v1/profiles/{org}?delete_content=true"), &ada)
+        .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    app.kernel.run_pending().await.unwrap();
+    assert_eq!(holdings(&pool, org).await, []);
+    let row = async || -> (String, String, Option<String>, Option<String>) {
+        sqlx::query_as(
+            "SELECT status::text, display_name, about, handle::text FROM profiles WHERE id = $1",
+        )
+        .bind(org)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = row().await;
+    assert_eq!(before.0, "deleted");
+
+    // UNA changes its copy, gives it a level and marks more for it.
+    source
+        .run(
+            "UPDATE bx_organizations_data
+             SET org_name = 'Quill Ltd', org_desc = 'Moved.', motto = 'North', changed = 1752000000
+             WHERE id = 1",
+        )
+        .await;
+    source
+        .run(
+            "INSERT INTO sys_acl_levels_members (IDMember, IDLevel, DateStarts, DateExpires, State, TransactionID)
+             VALUES (7, 9, '2025-06-01 00:00:00', NULL, '', '')",
+        )
+        .await;
+    busy_in_una(&source, ORG, &BUSIER).await;
+    for full in [false, true] {
+        let report = import_from(&app, &source.url(), full, Some(&files)).await;
+        assert_eq!(row().await, before, "full: {full}: {report}");
+        assert_eq!(holdings(&pool, org).await, [], "full: {full}: {report}");
+        assert_eq!(
+            counts(&report, "profile").notes.get("deleted_here"),
+            Some(&1),
+            "full: {full}: {report}"
+        );
+        for entity in [
+            "field_value",
+            "follow",
+            "friend",
+            "friend_request",
+            "mute",
+            "group_member",
+            "profile_role",
+            "reaction",
+            "vote",
+            "favorite",
+            "poll_vote",
+            "message_reaction",
+        ] {
+            assert!(
+                counts(&report, entity)
+                    .skipped
+                    .contains_key("deleted_in_una_rs"),
+                "{entity}, full: {full}: {report}"
+            );
+        }
+        app.kernel.run_pending().await.unwrap();
+        assert_eq!(holdings(&pool, org).await, [], "full: {full}");
+        // The others' counts have nothing of it.
+        let counted: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM profile_stats s
+             WHERE s.followers <> (SELECT count(*) FROM follows WHERE followee_id = s.profile_id)
+                OR s.following <> (SELECT count(*) FROM follows WHERE follower_id = s.profile_id)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(counted, 0, "full: {full}");
+    }
+
+    // Nor is it hidden instead, as profiles UNA no longer has are.
+    source.run("DELETE FROM sys_profiles WHERE id = 7").await;
+    import_from(&app, &source.url(), true, Some(&files)).await;
+    assert_eq!(profile_status(&pool, org).await, "deleted");
+}
+
+/// An account UNA no longer has loses in a full run what an account
+/// deleted here does (`POST /me/delete`): its email, password and
+/// sessions, what its profiles said and marked, their ties and pictures.
+/// UNA's leftovers of it bring nothing back, nor does the account when UNA
+/// has it again.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_account_una_dropped_is_erased(pool: PgPool) {
+    let Some((fixture, files)) = fixture_files() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "dropped_erased", None).await;
+    let app = app(&pool).await;
+    busy_in_una(&source, BROOK, &BUSY).await;
+    import_from(&app, &source.url(), false, Some(&files)).await;
+    app.kernel.run_pending().await.unwrap();
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let had: Vec<&str> = holdings(&pool, member(BROOK))
+        .await
+        .iter()
+        .map(|h| h.0)
+        .collect();
+    for what in [
+        "fields",
+        "follows",
+        "memberships",
+        "roles",
+        "saved messages",
+    ] {
+        assert!(had.contains(&what), "{what}: {had:?}");
+    }
+
+    // UNA deletes the account and leaves its profiles and their rows.
+    source
+        .run("CREATE TABLE kept_account AS SELECT * FROM sys_accounts WHERE id = 2")
+        .await;
+    source.run("DELETE FROM sys_accounts WHERE id = 2").await;
+    let report = import_from(&app, &source.url(), true, Some(&files)).await;
+    assert_eq!(counts(&report, "account").removed, 1, "{report}");
+    let account = async || -> (String, String, Option<String>, bool) {
+        sqlx::query_as(
+            "SELECT status::text, email::text, password_hash, email_verified_at IS NOT NULL
+             FROM accounts WHERE id = $1",
+        )
+        .bind(account_of(BROOK))
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let erased = (
+        "deleted".to_owned(),
+        format!("deleted-{}@deleted.invalid", account_of(BROOK)),
+        None,
+        false,
+    );
+    assert_eq!(account().await, erased);
+    app.sync().await;
+    assert_eq!(
+        app.get("/api/v1/me", &brook).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    // Each of its profiles is said to be gone, once; the group it made
+    // isn't one of them.
+    let told = async || -> Vec<(i64, bool, bool)> {
+        sqlx::query_as(
+            "SELECT (payload->>'profile_id')::bigint, (payload->>'account_deleted')::boolean,
+                    (payload->>'delete_content')::boolean
+             FROM outbox WHERE event_type = 'identity.profile_deleted' ORDER BY 1",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let mut profiles = [of(BROOK), of(BAKERY), of(SOCIETY)];
+    profiles.sort_unstable();
+    let once = profiles.map(|p| (p, true, false));
+    assert_eq!(told().await, once);
+    app.kernel.run_pending().await.unwrap();
+    let nothing_left = async |when: &str| {
+        for profile in profiles {
+            assert_eq!(holdings(&pool, profile).await, [], "{when}");
+            assert_eq!(profile_status(&pool, profile).await, "suspended", "{when}");
+        }
+    };
+    nothing_left("after the run").await;
+    // The group it made keeps its owner, and what it wrote stays.
+    let owner: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM group_members WHERE profile_id = $1 AND role = 'owner'",
+    )
+    .bind(member(BROOK))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(owner, 1);
+    let wrote: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM content WHERE author_id = $1 AND state <> 'deleted'",
+    )
+    .bind(member(BROOK))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(wrote > 0);
+
+    // Later runs find UNA's leftovers, more of them, and then the account
+    // again.
+    source
+        .run("DELETE FROM bx_groups_fans WHERE (initiator, content) IN ((2, 9), (9, 2))")
+        .await;
+    busy_in_una(&source, BROOK, &BUSIER).await;
+    for full in [false, true] {
+        import_from(&app, &source.url(), full, Some(&files)).await;
+        assert_eq!(told().await, once, "full: {full}");
+        app.kernel.run_pending().await.unwrap();
+        nothing_left("on a later run").await;
+    }
+    source
+        .run("INSERT INTO sys_accounts SELECT * FROM kept_account")
+        .await;
+    source
+        .run("UPDATE sys_accounts SET changed = 1799999999 WHERE id = 2")
+        .await;
+    for full in [false, true] {
+        import_from(&app, &source.url(), full, Some(&files)).await;
+        assert_eq!(told().await, once, "back in UNA, full: {full}");
+        app.kernel.run_pending().await.unwrap();
+        nothing_left("with the account back in UNA").await;
+        assert_eq!(account().await, erased);
+    }
+}
+
+/// UNA gets another row like the one whose `key` is `from`, under
+/// `to`, with `set` changed.
+async fn another(source: &Scratch, table: &str, key: &str, from: i64, to: i64, set: &str) {
+    source
+        .run(&format!(
+            "CREATE TEMPORARY TABLE another AS SELECT * FROM {table} WHERE {key} = {from};
+             UPDATE another SET {key} = {to}, {set};
+             INSERT INTO {table} SELECT * FROM another;
+             DROP TEMPORARY TABLE another"
+        ))
+        .await;
+}
+
+/// UNA's members go on with what Brook wrote, which was erased here:
+/// comments, marks, reports, a poll, a link, a photo in the album, a talk
+/// of the event and a repost. And Brook writes more.
+async fn on_erased_items_in_una(source: &Scratch) {
+    for change in [
+        // On Brook's post 2, and a reply there. On Ada's post 1: a reply to
+        // Brook's comment, which stays without its words, and one of
+        // Brook's.
+        "INSERT INTO bx_posts_cmts (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time) VALUES
+           (700, 0, 2, 1, 0, 'How long does the rye take?', 1752000000),
+           (701, 700, 2, 3, 1, 'Two days.', 1752000001),
+           (702, 1, 1, 3, 1, 'It did.', 1752000002),
+           (703, 0, 1, 2, 0, 'One more from me.', 1752000003)",
+        // Brook's comment on Ada's photo is gone whole.
+        "INSERT INTO bx_photos_cmts (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time) VALUES
+           (700, 1, 1, 3, 1, 'Agreed.', 1752000004)",
+        "INSERT INTO bx_timeline_comments (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time) VALUES
+           (700, 0, 9, 1, 0, 'On a timeline post.', 1752000005)",
+        "INSERT INTO bx_posts_reactions_track (id, object_id, author_id, reaction, value, date) VALUES
+           (700, 2, 3, 'love', 1, 1752000000)",
+        "INSERT INTO sys_cmts_reactions_track (id, object_id, author_id, reaction, value, date) VALUES
+           (690, 690, 3, 'love', 1, 1752000000)",
+        "INSERT INTO bx_posts_scores_track (id, object_id, author_id, type, date) VALUES
+           (700, 2, 3, 'up', 1752000000)",
+        "INSERT INTO bx_posts_favorites_track (id, object_id, author_id, list_id, date) VALUES
+           (700, 2, 3, 0, 1752000000)",
+        "INSERT INTO bx_posts_reports_track (id, object_id, author_id, type, text, date) VALUES
+           (700, 2, 3, 'spam', '', 1752000000), (701, 1, 2, 'spam', 'From Brook.', 1752000000)",
+        "INSERT INTO bx_events_fans (id, initiator, content, mutual, added) VALUES
+           (700, 3, 14, 1, 1752000000), (701, 14, 3, 1, 1752000000)",
+        // An answer and a vote on the poll that went with post 2, and a
+        // new poll on post 9.
+        "INSERT INTO bx_posts_polls_answers (id, poll_id, title, `order`) VALUES
+           (702, 700, 'Barley', 3), (703, 701, 'Yes', 1)",
+        "INSERT INTO bx_posts_polls (id, author_id, content_id, text) VALUES (701, 2, 9, 'Shall we?')",
+        "INSERT INTO bx_posts_polls_answers_votes_track (id, object_id, author_id, value, date) VALUES
+           (700, 700, 3, 1, 1752000000)",
+        "INSERT INTO bx_posts_links2content (id, content_id, link_id) VALUES (700, 2, 1)",
+        "INSERT INTO bx_albums_files2albums (id, content_id, file_id, author, title, views, rate, votes, comments, featured, data, exif, `order`) VALUES
+           (700, 2, 1, 1, 'Late', 0, 0, 0, 0, 0, '', '', 9)",
+        "INSERT INTO bx_messenger_lots (id, title, url, type, created, updated, author, participants, class, parent_jot, hash) VALUES
+           (700, 'Supper', 'i=view-event-profile&id=12', 5, 1752000000, 1752000000, 2, '', 'custom', 0, 'erasederas')",
+        "INSERT INTO bx_messenger_jots (id, lot_id, message, created, user_id) VALUES
+           (700, 3, 'One more from Brook', 1752000000, 2), (701, 3, 'And from Cyrus', 1752000001, 3)",
+    ] {
+        source.run(change).await;
+    }
+    let reposted = |id: i64| {
+        format!(
+            "content = 'a:4:{{s:4:\"type\";s:8:\"bx_posts\";s:6:\"action\";s:5:\"added\";s:9:\"object_id\";i:{id};s:5:\"rdata\";b:0;}}'"
+        )
+    };
+    for (table, from, to, set) in [
+        ("bx_timeline_events", 11, 700, reposted(2)),
+        (
+            "bx_timeline_events",
+            11,
+            701,
+            format!("{}, owner_id = 2, object_id = 2", reposted(8)),
+        ),
+        ("bx_timeline_events", 9, 702, String::new()),
+        ("bx_posts_posts", 2, 700, String::new()),
+        ("bx_forum_discussions", 2, 700, String::new()),
+        ("bx_events_data", 12, 700, String::new()),
+        ("bx_albums_albums", 2, 700, String::new()),
+        ("bx_videos_entries", 1, 700, String::new()),
+    ] {
+        let when = if table == "bx_timeline_events" {
+            "date = 1752000000"
+        } else {
+            "added = 1752000000, changed = 1752000000"
+        };
+        let set = if set.is_empty() {
+            when.to_owned()
+        } else {
+            format!("{when}, {set}")
+        };
+        another(source, table, "id", from, to, &set).await;
+    }
+}
+
+/// What a member erased here with their account (`delete_content`) stays
+/// erased while UNA still has it, whichever way the import runs. What
+/// UNA's members add to it is left out, as there is nothing here to hang it
+/// on, and so is what UNA has more of from the member.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_was_erased_here_stays_erased(pool: PgPool) {
+    let Some((fixture, files)) = fixture_files() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "content_erased", None).await;
+    for change in [
+        "INSERT INTO bx_posts_polls (id, author_id, content_id, text) VALUES (700, 2, 2, 'Which flour?')",
+        "INSERT INTO bx_posts_polls_answers (id, poll_id, title, `order`) VALUES
+           (700, 700, 'Rye', 1), (701, 700, 'Spelt', 2)",
+        // Ada's comment on Brook's post, which goes with it.
+        "INSERT INTO bx_posts_cmts (cmt_id, cmt_parent_id, cmt_object_id, cmt_author_id, cmt_level, cmt_text, cmt_time) VALUES
+           (690, 0, 2, 1, 0, 'Lovely crust.', 1751000000)",
+        "INSERT INTO sys_cmts_ids (id, system_id, cmt_id, author_id) VALUES (690, 1, 690, 1)",
+    ] {
+        source.run(change).await;
+    }
+    let app = app(&pool).await;
+    import_from(&app, &source.url(), false, Some(&files)).await;
+    app.kernel.run_pending().await.unwrap();
+    let ids = async || -> HashSet<i64> {
+        sqlx::query_scalar("SELECT id FROM content")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .collect()
+    };
+    // Everything here of Brook's: words, files, what the importer remembers
+    // of each file, reposts, reports and messages.
+    let brooks = async || -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT c.kind::text || ' ' || c.id || ' ' || c.state || ' ' || (m.erased_at IS NOT NULL) || ' ' || m.body
+             FROM content c LEFT JOIN comments m ON m.id = c.id WHERE c.author_id = $1
+             UNION ALL SELECT 'media ' || id FROM media WHERE owner_id = $1
+             UNION ALL SELECT 'upload ' || i.id FROM import_ids i JOIN media m ON m.id = i.id
+                       WHERE i.entity = 'upload' AND m.owner_id = $1
+             UNION ALL SELECT 'activity ' || id FROM activities WHERE actor_id = $1
+             UNION ALL SELECT 'report ' || id FROM reports WHERE reporter_id = $1
+             UNION ALL SELECT 'message ' || id FROM messages WHERE author_id = $1 AND deleted_at IS NULL
+             ORDER BY 1",
+        )
+        .bind(member(BROOK))
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let before = ids().await;
+    let polls = async || -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM polls")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let polls_before = polls().await;
+
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let gone = app
+        .post(
+            "/api/v1/me/delete",
+            &brook,
+            serde_json::json!({ "current_password": "battery staple", "delete_content": true }),
+        )
+        .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    app.kernel.run_pending().await.unwrap();
+    let left = ids().await;
+    let erased: HashSet<i64> = before.difference(&left).copied().collect();
+    for id in [post(2), post(9), discussion(2), event(12)] {
+        assert!(erased.contains(&id), "{id}");
+    }
+    let kept = brooks().await;
+    let placeholders = kept.iter().filter(|r| r.contains(" true ")).count();
+    assert_eq!(placeholders, 3, "{kept:?}");
+    assert_eq!(polls().await, polls_before - 1);
+
+    // UNA has it all still: neither run brings any of it back.
+    for full in [false, true] {
+        let report = import_from(&app, &source.url(), full, Some(&files)).await;
+        let now = ids().await;
+        let back = erased.intersection(&now).count();
+        assert_eq!(back, 0, "full: {full}: {report}");
+        assert_eq!(brooks().await, kept, "full: {full}: {report}");
+    }
+
+    on_erased_items_in_una(&source).await;
+    // The replies to Brook's comments on others' items.
+    let new: HashSet<i64> = [
+        Entity::PostComment.id(702, 1_752_000_002).get(),
+        Entity::PhotoComment.id(700, 1_752_000_004).get(),
+    ]
+    .into();
+    for full in [false, true] {
+        let report = import_from(&app, &source.url(), full, Some(&files)).await;
+        balanced(&report);
+        app.kernel.run_pending().await.unwrap();
+        let now = ids().await;
+        let back: Vec<&i64> = erased.intersection(&now).collect();
+        assert!(back.is_empty(), "full: {full}: {back:?}: {report}");
+        assert_eq!(
+            now.difference(&left).copied().collect::<HashSet<_>>(),
+            new,
+            "full: {full}: {report}"
+        );
+        assert_eq!(brooks().await, kept, "full: {full}: {report}");
+        assert_eq!(polls().await, polls_before - 1, "full: {full}: {report}");
+        // Nothing is marked that has no words here to mark.
+        let marks: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM reactions r JOIN content c ON c.id = r.target_id
+             WHERE c.kind = 'comment' AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.id = c.id)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(marks, 0, "full: {full}: {report}");
+        for entity in [
+            "post",
+            "discussion",
+            "event",
+            "album",
+            "video",
+            "feed_post",
+            "post_comment",
+            "feed_comment",
+            "reaction",
+            "vote",
+            "favorite",
+            "report",
+            "poll",
+            "poll_option",
+            "poll_vote",
+            "link",
+            "album_media",
+            "repost",
+            "talk",
+            "jot",
+        ] {
+            assert!(
+                counts(&report, entity)
+                    .skipped
+                    .contains_key("deleted_in_una_rs"),
+                "{entity}, full: {full}: {report}"
+            );
+        }
+        // The reply to a comment that is there without its words is under
+        // it; the one to a comment that is gone stands alone.
+        let parents: Vec<Option<i64>> =
+            sqlx::query_scalar("SELECT parent_id FROM comments WHERE id = ANY($1) ORDER BY id")
+                .bind(new.iter().copied().collect::<Vec<_>>())
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            parents,
+            [Some(Entity::PostComment.id(1, 1_750_011_000).get()), None],
+            "full: {full}"
+        );
+    }
+}
+
+/// What was deleted here and erased once its time was over
+/// (`social.erase_deleted`) stays gone while UNA still has it, its comments
+/// and files with it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_was_erased_in_time_stays_erased(pool: PgPool) {
+    let Some((fixture, files)) = fixture_files() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "erased_in_time", None).await;
+    let app = app(&pool).await;
+    import_from(&app, &source.url(), false, Some(&files)).await;
+    app.kernel.run_pending().await.unwrap();
+    // Every item and comment there is, and every upload attached to one.
+    let there = async || -> (HashSet<i64>, i64) {
+        let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM content")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        let uploads = sqlx::query_scalar("SELECT count(*) FROM media WHERE content_id IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        (ids.into_iter().collect(), uploads)
+    };
+    let (before, uploads_before) = there().await;
+    for sql in [
+        "UPDATE content SET state = 'deleted' WHERE kind IN ('post', 'event', 'discussion')",
+        "UPDATE content SET state = 'deleted' WHERE id IN (
+             SELECT min(id) FROM content WHERE kind = 'album'
+             UNION SELECT id FROM file_items
+             WHERE album_id = (SELECT min(id) FROM content WHERE kind = 'album'))",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    sqlx::query("UPDATE reports SET status = 'dismissed' WHERE status = 'open'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE content SET deleted_at = now() - interval '31 days' WHERE state = 'deleted'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES ($1, 'social.erase_deleted', 'null')")
+        .bind(app.state().new_id().unwrap().get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.kernel.run_pending().await.unwrap();
+    let left = there().await;
+    assert!(!left.0.contains(&post(1)) && !left.0.contains(&post(2)));
+    assert!(left.0.len() < before.len() && left.1 < uploads_before);
+
+    for full in [false, true] {
+        let report = import_from(&app, &source.url(), full, Some(&files)).await;
+        app.kernel.run_pending().await.unwrap();
+        assert_eq!(there().await, left, "full: {full}: {report}");
+        // Only a full run reads again what UNA hasn't changed.
+        if !full {
+            continue;
+        }
+        for entity in ["post", "event", "discussion", "album", "post_comment"] {
+            assert!(
+                counts(&report, entity)
+                    .skipped
+                    .contains_key("deleted_in_una_rs"),
+                "{entity}, full: {full}: {report}"
+            );
+        }
+    }
+}
+
+/// A group deleted here, whose row goes with what was posted in it, isn't
+/// made again, and what UNA has of it since is left out.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_group_deleted_here_stays_deleted(pool: PgPool) {
+    let Some((fixture, files)) = fixture_files() else {
+        return;
+    };
+    let source = Scratch::new(&fixture, "group_deleted", None).await;
+    let app = app(&pool).await;
+    import_from(&app, &source.url(), false, Some(&files)).await;
+    app.kernel.run_pending().await.unwrap();
+    let group: i64 =
+        sqlx::query_scalar("SELECT id FROM import_ids WHERE entity = 'profile' AND legacy_id = 9")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let brook = sign_in(&app, "brook@example.test", "battery staple").await;
+    let gone = app.delete(&format!("/api/v1/groups/{group}"), &brook).await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT, "{}", gone.body);
+    let there = async || -> (i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM profiles WHERE id = $1),
+                    (SELECT count(*) FROM content) + (SELECT count(*) FROM conversations)",
+        )
+        .bind(group)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let since = "added = 1752000000, changed = 1752000000";
+    another(&source, "bx_posts_posts", "id", 3, 700, since).await;
+    another(
+        &source,
+        "bx_timeline_events",
+        "id",
+        9,
+        700,
+        "date = 1752000000",
+    )
+    .await;
+    for change in [
+        "UPDATE bx_groups_data SET group_name = 'Early Bakers', changed = 1752000000 WHERE id = 2",
+        "INSERT INTO bx_groups_fans (id, initiator, content, mutual, added) VALUES
+           (700, 10, 9, 1, 1752000000), (701, 9, 10, 1, 1752000000)",
+        "INSERT INTO sys_profiles_conn_subscriptions (id, initiator, content, added) VALUES (700, 10, 9, 1752000000)",
+        "INSERT INTO bx_messenger_lots (id, title, url, type, created, updated, author, participants, class, parent_jot, hash) VALUES
+           (700, 'Bakers', 'i=view-group-profile&id=2', 4, 1752000000, 1752000000, 2, '', 'custom', 0, 'groupgroup')",
+    ] {
+        source.run(change).await;
+    }
+    // Before the jobs have taken its row, and after.
+    for (purged, full) in [(false, false), (true, false), (true, true)] {
+        if purged {
+            app.kernel.run_pending().await.unwrap();
+        }
+        let before = there().await;
+        assert_eq!(before.0, i64::from(!purged));
+        let report = import_from(&app, &source.url(), full, Some(&files)).await;
+        assert_eq!(there().await, before, "full: {full}: {report}");
+        assert_eq!(
+            counts(&report, "profile").notes.get("deleted_here"),
+            Some(&1),
+            "full: {full}: {report}"
+        );
+        for entity in ["post", "feed_post", "group_member", "talk"] {
+            // Timeline events are read once, but by a full run.
+            if entity == "feed_post" && purged && !full {
+                continue;
+            }
+            assert!(
+                counts(&report, entity)
+                    .skipped
+                    .contains_key("deleted_in_una_rs"),
+                "{entity}, full: {full}: {report}"
+            );
+        }
+    }
 }

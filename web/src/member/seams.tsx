@@ -62,9 +62,9 @@ const draftText = (html: string) => (new DOMParser().parseFromString(html, 'text
  * The `timeline.post` block: the composer closed to one line (the acting profile's avatar and "Write a post…", or
  * the start of a draft kept for this place), drawn with the page so it never comes in later and moves what is
  * under it. Its code is asked for on intent; pressed, the composer takes the line's place, and closes back to it
- * when the post is sent or discarded.
+ * when the post is sent or discarded. `open`: the group it goes into is a public one.
  */
-export function PostBlock(props: { into: string | null }): JSX.Element {
+export function PostBlock(props: { into: string | null; open?: boolean }): JSX.Element {
     const [open, setOpen] = createSignal(false);
     // While the account's standing limits it the line stays, saying why it is off; pressed, the frame's notice says
     // what to do (frame/standing.tsx).
@@ -126,7 +126,7 @@ export function PostBlock(props: { into: string | null }): JSX.Element {
         <div class="composer-slot" data-ui="composer-slot" data-context={props.into ?? undefined} ref={(el: HTMLDivElement) => (root = el)}>
             <Show when={open() && !limited()} fallback={closed()}>
                 <Loading fallback={closed()}>
-                    <Composer contextId={props.into} onDone={close} onCancel={close} />
+                    <Composer contextId={props.into} openGroup={props.open} onDone={close} onCancel={close} />
                 </Loading>
             </Show>
         </div>

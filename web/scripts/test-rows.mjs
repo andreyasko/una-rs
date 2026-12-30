@@ -159,6 +159,15 @@ test('the server declares the actions this client performs', () => {
 test('every state an action is declared with is one this client performs', () => {
     for (const d of declared) for (const s of d.states) assert.ok(r.step(d.name, s, '1') || r.LOCAL.includes(d.name), `${d.name}/${s}`);
 });
+test('one who may not connect or join is offered only the way back', () => {
+    const nothing = { connect: false, join: false };
+    const left = (name) => declared.find((d) => d.name === name).states.filter((s) => r.offered(name, s, nothing));
+    assert.deepEqual(left('graph.follow'), ['following']);
+    assert.deepEqual(left('graph.friend').sort(), ['friends', 'requested']);
+    assert.deepEqual(left('groups.join'), ['requested']);
+    assert.deepEqual(left('events.rsvp'), ['attending']);
+    for (const d of declared) for (const s of d.states) assert.ok(r.offered(d.name, s, { connect: true, join: true }), `${d.name}/${s}`);
+});
 test('every action and state is worded in English and Russian, with a name for the row', () => {
     const catalogs = ['crates/una-graph/i18n', 'crates/una-identity/i18n', 'modules/groups/i18n', 'crates/una-social/i18n', 'modules/discussions/i18n', 'modules/events/i18n'].flatMap((dir) => ['en', 'ru'].map((l) => [`${dir}/${l}.json`, JSON.parse(readFileSync(root(`${dir}/${l}.json`), 'utf8'))]));
     const has = (lang, key) => catalogs.some(([file, c]) => file.endsWith(`${lang}.json`) && typeof c[key] === 'string');

@@ -17,6 +17,45 @@ use crate::{ModerationRegistry, item_to_take_part};
 /// How much of a subject's words the queue shows.
 pub(crate) const SHOWN_TEXT: usize = 500;
 
+/// An item or a comment the queue shows, and the item the comment is on.
+struct Read {
+    id: Id,
+    author_id: Id,
+    target_id: Option<Id>,
+}
+
+/// Records which of them, or of the items the comments are on, the
+/// moderator's own audience wouldn't show: those are read through the
+/// reports.
+async fn record_reads(
+    state: &AppState,
+    moderator: &Viewer,
+    ctx: &ViewerCtx,
+    read: &[Read],
+) -> Result<()> {
+    let mut asked: Vec<Id> = read
+        .iter()
+        .flat_map(|r| std::iter::once(r.id).chain(r.target_id))
+        .collect();
+    asked.sort_unstable();
+    asked.dedup();
+    let seen: HashSet<Id> = una_content::audience_shows(state.db(), ctx, &asked)
+        .await?
+        .into_iter()
+        .collect();
+    let past: Vec<(String, una_acl::Subject)> = read
+        .iter()
+        .filter(|r| !seen.contains(&r.id) || r.target_id.is_some_and(|t| !seen.contains(&t)))
+        .map(|r| {
+            (
+                r.id.to_string(),
+                una_acl::Subject::item(r.id, Some(r.author_id)),
+            )
+        })
+        .collect();
+    record_report_reads(state, moderator, &past, serde_json::json!({})).await
+}
+
 /// Items and comments: every row of `content`.
 pub(crate) struct ContentReports;
 
@@ -42,6 +81,13 @@ impl Reportable for ContentReports {
                 Err(Error::NotFound { .. }) => hidden_by_own_block(state, &ctx, id).await?,
                 found => found?,
             };
+            // A placeholder says nothing to report, nor who wrote it.
+            if item.kind == "comment" {
+                let mut conn = state.db().rw().acquire().await?;
+                if crate::comments::is_placeholder(&mut conn, id).await? {
+                    return Err(Error::not_found("content"));
+                }
+            }
             Ok(ctx.owns(item.author_id))
         })
     }
@@ -57,7 +103,8 @@ impl Reportable for ContentReports {
             let rows = sqlx::query!(
                 r#"SELECT c.id AS "id!: Id", c.kind AS "kind!", c.author_id AS "author_id!: Id",
                           c.anonymous AS "anonymous!", c.state AS "state!: ContentState",
-                          cm.target_id AS "target_id?: Id", t.kind AS "target_kind?", cm.body AS "body?"
+                          cm.target_id AS "target_id?: Id", t.kind AS "target_kind?", cm.body AS "body?",
+                          cm.erased_at IS NOT NULL AS "erased!"
                    FROM content c
                    LEFT JOIN comments cm ON cm.id = c.id
                    LEFT JOIN content t ON t.id = cm.target_id
@@ -67,34 +114,16 @@ impl Reportable for ContentReports {
             .fetch_all(state.db().rw())
             .await?;
             let ctx = ViewerCtx::load(state, &MaybeViewer(Some(moderator.clone()))).await?;
-            // Which of them, and of the items the comments are on, the
-            // moderator's own audience would show them: the others are
-            // read through the reports, and recorded.
-            let mut asked: Vec<Id> = Vec::new();
-            for row in rows.iter().filter(|r| r.state != ContentState::Deleted) {
-                asked.push(row.id);
-                asked.extend(row.target_id);
-            }
-            asked.sort_unstable();
-            asked.dedup();
-            let seen: HashSet<Id> = una_content::audience_shows(state.db(), &ctx, &asked)
-                .await?
-                .into_iter()
-                .collect();
-            let past: Vec<(String, una_acl::Subject)> = rows
+            let read: Vec<Read> = rows
                 .iter()
                 .filter(|r| r.state != ContentState::Deleted)
-                .filter(|r| {
-                    !seen.contains(&r.id) || r.target_id.is_some_and(|t| !seen.contains(&t))
-                })
-                .map(|r| {
-                    (
-                        r.id.to_string(),
-                        una_acl::Subject::item(r.id, Some(r.author_id)),
-                    )
+                .map(|r| Read {
+                    id: r.id,
+                    author_id: r.author_id,
+                    target_id: r.target_id,
                 })
                 .collect();
-            record_report_reads(state, moderator, &past, serde_json::json!({})).await?;
+            record_reads(state, moderator, &ctx, &read).await?;
 
             let items: Vec<(Id, String)> = rows
                 .iter()
@@ -106,7 +135,9 @@ impl Reportable for ContentReports {
             Ok(rows
                 .into_iter()
                 .map(|r| {
-                    let gone = r.state == ContentState::Deleted;
+                    // A comment kept as a placeholder is as gone as one that
+                    // isn't: no words left, and no author to name.
+                    let gone = r.state == ContentState::Deleted || r.erased;
                     let author = (!r.anonymous || ctx.reveal_anonymous || ctx.owns(r.author_id))
                         .then_some(r.author_id);
                     let shown = if gone {
@@ -157,6 +188,9 @@ impl Reportable for ContentReports {
         id: Id,
     ) -> BoxFuture<'a, Result<Option<Found>>> {
         Box::pin(async move {
+            if crate::comments::is_placeholder(&mut *conn, id).await? {
+                return Ok(None);
+            }
             Ok(una_content::load(conn, id)
                 .await?
                 .filter(|item| item.state != ContentState::Deleted)
@@ -165,6 +199,15 @@ impl Reportable for ContentReports {
                     kind: item.kind,
                 }))
         })
+    }
+
+    fn hold<'a>(
+        &'a self,
+        state: &'a AppState,
+        conn: &'a mut PgConnection,
+        id: Id,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(hold(state, conn, id))
     }
 
     fn act<'a>(
@@ -208,6 +251,31 @@ impl Reportable for ContentReports {
             Ok(())
         })
     }
+}
+
+/// Locks item or comment `id` for a moderator's decision, after what other
+/// changes lock before it. Does nothing when it is gone.
+pub(crate) async fn hold(state: &AppState, conn: &mut PgConnection, id: Id) -> Result<()> {
+    let Some(kind) = sqlx::query_scalar!("SELECT kind FROM content WHERE id = $1", id.get())
+        .fetch_optional(&mut *conn)
+        .await?
+    else {
+        return Ok(());
+    };
+    if kind == "comment" {
+        // Its own row, and the placeholders above it that may go with it.
+        crate::comments::lock_up(&mut *conn, id).await?;
+    }
+    if let Some(hooks) = state.ext::<ModerationRegistry>().hooks(&kind) {
+        hooks.hold(&mut *conn, id).await?;
+    }
+    sqlx::query_scalar!(
+        "SELECT id FROM content WHERE id = $1 FOR NO KEY UPDATE",
+        id.get()
+    )
+    .fetch_optional(conn)
+    .await?;
+    Ok(())
 }
 
 /// An item the viewer may report though it can't see it: one it would see

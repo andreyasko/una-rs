@@ -14,7 +14,7 @@
  *   button link       words in the link colour, no box: inline in text
  *   floating          orthogonal surface for overlay chrome (FABs, floating bars, media overlays)
  *   floating-bar      shared floating glass capsule grouping sibling overlay controls
- *   mini / small / large / xlarge  28 / 36 / 52 / 64 px tall (44 px with none); compact 24 / 32 / 44 / 52 (36)
+ *   mini / small / large / xlarge  28 / 36 / 52 / 60 px tall (44 px with none); compact 24 / 32 / 48 / 56 (40)
  *   icon              round, an icon alone, sized by the button's size; needs a name
  *   pill              fully rounded ends (the top bar's buttons are pills without it)
  *   chip              a static label: a 28 px badge with 8 px corners, as NEO's
@@ -23,7 +23,7 @@
  *   ui-input          a field: <input>, <select>, <textarea>; supports `mini`, `small`, `large`
  *
  * Shapes, as UNA's and NEO's: a control is a rectangle with --radius-control
- * corners (12 px at 44 px), an icon button, a `pill` and a chip are pills.
+ * corners (11 px at 44 px), an icon button, a `pill` and a chip are pills.
  * Pressed is one step darker than hovered (the primary's --accent-pressed,
  * the others' --tint-pressed) and, unless motion is reduced, 0.96 of its size
  * for 150 ms. A control that is on (aria-pressed, aria-selected or
@@ -60,9 +60,7 @@
 /* Held down: one step past hovered. A disabled button keeps its look. */
 .button:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-pressed); }
 /* And a little smaller, felt under a finger that covers the fill; not words in a sentence, and not with motion reduced. */
-@media (prefers-reduced-motion: no-preference) {
-    :root:not([data-motion='reduce']) .button:active:not(:disabled, [aria-disabled='true'], .link) { scale: 0.96; }
-}
+:root[data-motion='full'] .button:active:not(:disabled, [aria-disabled='true'], .link) { scale: 0.96; }
 /* On: UNA's and NEO's selected colours plus an --accent edge (5.1:1 light, 3.1:1 dark), so the state never rests on a tint alone (WCAG 1.4.11). */
 .button:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) {
     background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong);
@@ -443,7 +441,7 @@ input[type='checkbox'].ui-switch:checked::before { translate: 20px 0; }
 input[type='checkbox'].ui-switch:disabled { opacity: 0.5; cursor: default; }
 input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
-    input[type='checkbox'].ui-switch, input[type='checkbox'].ui-switch::before { transition: none; }
+    :where(:root:not([data-motion='full'])) input[type='checkbox'].ui-switch, :where(:root:not([data-motion='full'])) input[type='checkbox'].ui-switch::before { transition: none; }
 }
 :root[data-motion='reduce'] :is(input[type='checkbox'].ui-switch, input[type='checkbox'].ui-switch::before) { transition: none; }
 
@@ -683,8 +681,8 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 }
 /* A press keeps the hover fill (no darker step before the accent) and gives way a little, as a button does, the
    highlight under it too. */
-:root:not([data-motion='reduce']) .u-tabs[data-variant='capsule'][data-glider='on']:active::before { scale: 0.96; }
-:root:not([data-motion='reduce']) .u-tabs[data-variant='capsule'] .u-tab:active:not([aria-current='page'], [aria-selected='true'], [data-selected]) { scale: 0.96; }
+:root[data-motion='full'] .u-tabs[data-variant='capsule'][data-glider='on']:active::before { scale: 0.96; }
+:root[data-motion='full'] .u-tabs[data-variant='capsule'] .u-tab:active:not([aria-current='page'], [aria-selected='true'], [data-selected]) { scale: 0.96; }
 .u-tabs[data-variant='capsule'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]),
 .u-tabs[data-variant='capsule'][data-chrome='text'] .u-tab:is([aria-current='page'], [aria-selected='true'], [data-selected]) {
     background: var(--accent-soft); color: var(--accent-strong);
@@ -705,10 +703,8 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 /* Capsules with no sliding mark (ui/tabs.tsx's and every navigator's default, `data-vt-indicator="none"`): the chosen
  * fill crossfades from tab to tab in place, as /ui/tabs's lab "Crossfade, no slide". `:where` leaves a place's own
  * transitions (a header's sizes) the stronger rule. */
-@media (prefers-reduced-motion: no-preference) {
-    :root:not([data-motion='reduce']) :where(.u-tabs[data-variant='capsule']:not([data-has-indicator])) .u-tab {
-        transition: color 200ms ease, background 200ms ease, border-color 200ms ease, scale var(--dur-fast) ease-out;
-    }
+:root[data-motion='full'] :where(.u-tabs[data-variant='capsule']:not([data-has-indicator])) .u-tab {
+    transition: color 200ms ease, background 200ms ease, border-color 200ms ease, scale var(--dur-fast) ease-out;
 }
 
 /* Vertical tabs: a column, the line beside the tabs rather than under them. */
@@ -815,9 +811,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     .page-head-actions:has(> .page-head-search) { flex: 1 1 auto; }
     .page-head-search { flex: 1 1 auto; }
 }
-@media (prefers-reduced-motion: no-preference) {
-    :root:not([data-motion='reduce']) .page-head-search { transition: inline-size var(--dur) var(--head-ease); @starting-style { inline-size: var(--head-size); } }
-}
+:root[data-motion='full'] .page-head-search { transition: inline-size var(--dur) var(--head-ease); @starting-style { inline-size: var(--head-size); } }
 .page-head-tabs {
     display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-inline-size: 0;
 }
@@ -945,30 +939,28 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 /* Every size and place the two sizes differ in moves between them, both ways, so the parts grow and shrink into each
    other's places rather than jumping. The tabs' chosen fill crossfades in place, no sliding mark, as the sidebar's
    (/ui/tabs's lab, "Crossfade, no slide"). */
-@media (prefers-reduced-motion: no-preference) {
-    :root:not([data-motion='reduce']) .page-head {
-        transition: inset-block-start 0.25s var(--head-ease), gap var(--head-dur) var(--head-ease), padding var(--head-dur) var(--head-ease), margin-block-start var(--head-dur) var(--head-ease);
-    }
-    /* Its place at the top is another with a cover and without: it is there at once, not slid to. */
-    :root:not([data-motion='reduce']) .page-head:has(> .page-cover) {
-        transition: gap var(--head-dur) var(--head-ease), padding var(--head-dur) var(--head-ease), margin-block-start var(--head-dur) var(--head-ease);
-    }
-    :root:not([data-motion='reduce']) .page-head::before { transition: opacity var(--head-dur) ease; }
-    :root:not([data-motion='reduce']) .page-head :is(.page-head-lead, .page-head-icon, .page-head-icon > svg, .page-head-title, .page-head-crumb > a, .page-head-crumb > a > .icon, .u-tabs) {
-        transition: gap var(--head-dur) var(--head-ease), inline-size var(--head-dur) var(--head-ease), block-size var(--head-dur) var(--head-ease), font-size var(--head-dur) var(--head-ease), line-height var(--head-dur) var(--head-ease);
-    }
-    :root:not([data-motion='reduce']) .page-head .button {
-        transition: background 100ms ease, border-color 100ms ease, color 100ms ease, scale var(--dur-fast) ease-out,
-            block-size var(--head-dur) var(--head-ease), inline-size var(--head-dur) var(--head-ease), padding var(--head-dur) var(--head-ease),
-            font-size var(--head-dur) var(--head-ease), line-height var(--head-dur) var(--head-ease), border-radius var(--head-dur) var(--head-ease), gap var(--head-dur) var(--head-ease);
-    }
-    :root:not([data-motion='reduce']) .page-head-tabs .u-tab {
-        transition: color 200ms ease, background 200ms ease, border-color 200ms ease, scale var(--dur-fast) ease-out,
-            block-size var(--head-dur) var(--head-ease), padding var(--head-dur) var(--head-ease), font-size var(--head-dur) var(--head-ease),
-            border-radius var(--head-dur) var(--head-ease), gap var(--head-dur) var(--head-ease), box-shadow 200ms ease;
-    }
-    :root:not([data-motion='reduce']) .page-head :is(.button, .u-tab) svg { transition: inline-size var(--head-dur) var(--head-ease), block-size var(--head-dur) var(--head-ease); }
+:root[data-motion='full'] .page-head {
+    transition: inset-block-start 0.25s var(--head-ease), gap var(--head-dur) var(--head-ease), padding var(--head-dur) var(--head-ease), margin-block-start var(--head-dur) var(--head-ease);
 }
+/* Its place at the top is another with a cover and without: it is there at once, not slid to. */
+:root[data-motion='full'] .page-head:has(> .page-cover) {
+    transition: gap var(--head-dur) var(--head-ease), padding var(--head-dur) var(--head-ease), margin-block-start var(--head-dur) var(--head-ease);
+}
+:root[data-motion='full'] .page-head::before { transition: opacity var(--head-dur) ease; }
+:root[data-motion='full'] .page-head :is(.page-head-lead, .page-head-icon, .page-head-icon > svg, .page-head-title, .page-head-crumb > a, .page-head-crumb > a > .icon, .u-tabs) {
+    transition: gap var(--head-dur) var(--head-ease), inline-size var(--head-dur) var(--head-ease), block-size var(--head-dur) var(--head-ease), font-size var(--head-dur) var(--head-ease), line-height var(--head-dur) var(--head-ease);
+}
+:root[data-motion='full'] .page-head .button {
+    transition: background 100ms ease, border-color 100ms ease, color 100ms ease, scale var(--dur-fast) ease-out,
+        block-size var(--head-dur) var(--head-ease), inline-size var(--head-dur) var(--head-ease), padding var(--head-dur) var(--head-ease),
+        font-size var(--head-dur) var(--head-ease), line-height var(--head-dur) var(--head-ease), border-radius var(--head-dur) var(--head-ease), gap var(--head-dur) var(--head-ease);
+}
+:root[data-motion='full'] .page-head-tabs .u-tab {
+    transition: color 200ms ease, background 200ms ease, border-color 200ms ease, scale var(--dur-fast) ease-out,
+        block-size var(--head-dur) var(--head-ease), padding var(--head-dur) var(--head-ease), font-size var(--head-dur) var(--head-ease),
+        border-radius var(--head-dur) var(--head-ease), gap var(--head-dur) var(--head-ease), box-shadow 200ms ease;
+}
+:root[data-motion='full'] .page-head :is(.button, .u-tab) svg { transition: inline-size var(--head-dur) var(--head-ease), block-size var(--head-dur) var(--head-ease); }
 
 /* An item's way back (member/crumbs.tsx, UpBar, docs/list-navigation.md), in its page's header: Back (not on a desktop, below), then the places
    the item is in, a line as tall as Back in both of the header's sizes; a phone (Screen::Phone) shows the nearest
@@ -1000,7 +992,7 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 }
 
 @media (prefers-reduced-motion: reduce) {
-    [data-glider]::before, .u-menu-row, .u-menu-row-icon, .u-menu-row-chip, .u-count, .u-card, .u-tab, .u-tab::before { transition: none; }
+    :where(:root:not([data-motion='full'])) [data-glider]::before, :where(:root:not([data-motion='full'])) .u-menu-row, :where(:root:not([data-motion='full'])) .u-menu-row-icon, :where(:root:not([data-motion='full'])) .u-menu-row-chip, :where(:root:not([data-motion='full'])) .u-count, :where(:root:not([data-motion='full'])) .u-card, :where(:root:not([data-motion='full'])) .u-tab, :where(:root:not([data-motion='full'])) .u-tab::before { transition: none; }
 }
 :root[data-motion='reduce'] :is(.u-menu-row, .u-menu-row-icon, .u-menu-row-chip, .u-count, .u-card, .u-tab, .u-tab::before) { transition: none; }
 :root[data-motion='reduce'] [data-glider]::before { transition: none; }

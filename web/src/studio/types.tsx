@@ -11,7 +11,7 @@ import { get, type Schemas } from '../app/api';
 import { catalog, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { fieldText, problemText } from '../app/problems';
-import { onFrame } from '../app/realtime';
+import { onFrame, publishes } from '../app/realtime';
 import { send } from '../app/send';
 import { me } from '../app/session';
 import { ChoiceControl } from '../ui/form-controls';
@@ -148,7 +148,7 @@ export function CustomTypes(): JSX.Element {
     queueMicrotask(() => void fetchPage(statusFilter(), false));
 
     const stopRealtime = onFrame((frame) => {
-        if (frame.type === 'config.changed') {
+        if (publishes(frame)) {
             void fetchPage(statusFilter(), false);
         }
     });

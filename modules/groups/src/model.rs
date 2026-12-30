@@ -155,6 +155,30 @@ pub(crate) async fn membership(
     .await?)
 }
 
+/// Lets one transaction at a time change what each of `profiles` is in the
+/// group, or act there on another, until it ends. A row lock can't hold
+/// someone who isn't in it yet, whom two invitations at once would both
+/// add; and two members who act on each other would each hold their own row
+/// and wait for the other's. So this comes first of all such a change
+/// locks, and whoever waits for it holds nothing.
+pub(crate) async fn hold_members(
+    conn: &mut PgConnection,
+    group: Id,
+    profiles: &[Id],
+) -> Result<()> {
+    let profiles: Vec<i64> = profiles.iter().map(|p| p.get()).collect();
+    sqlx::query!(
+        "SELECT pg_advisory_xact_lock(k)
+         FROM (SELECT DISTINCT hashtextextended('groups.member:' || $1::bigint || ':' || id, 0) AS k
+               FROM unnest($2::bigint[]) AS profile (id) ORDER BY k) keys",
+        group.get(),
+        &profiles,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// [`membership`], locked until the transaction ends: `FOR UPDATE` for a
 /// row about to change, `FOR SHARE` for one a change depends on.
 pub(crate) async fn locked_membership(

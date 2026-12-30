@@ -12,7 +12,6 @@ una-acl = { workspace = true }
 una-admin = { workspace = true }
 una-content = { workspace = true }
 una-core = { workspace = true }
-una-db = { workspace = true }
 una-discussions = { workspace = true }
 una-events = { workspace = true }
 una-fields = { workspace = true }
@@ -37,6 +36,7 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 una-albums = { workspace = true }
+una-db = { workspace = true }
 una-files = { workspace = true }
 axum = { workspace = true }
 una-graph = { workspace = true }

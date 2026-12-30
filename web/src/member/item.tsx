@@ -1,7 +1,7 @@
 /**
  * An item's own page for a member (docs/web-member.md, "The item view"):
  * its title, who made it and for whom, an event's time and place, the body,
- * what is attached (pictures open in the viewer), a poll as it stands, link
+ * what is attached (pictures open in the viewer; a video elsewhere is a link), a poll as it stands, link
  * previews, the counts, and the action row's place (seams.tsx), which is
  * told what the API said this viewer may do.
  *
@@ -14,13 +14,14 @@ import type { JSX } from '@solidjs/web';
 import { failed, pressed } from '../app/chunks';
 import { catalog, t } from '../app/i18n';
 import { problemText } from '../app/problems';
+import { activeProfile } from '../app/session';
 import { pause } from '../app/boot';
 import { notify } from '../app/notify';
 import { navigate } from '../app/router';
 import { Lead, type HeadTab, type Subject } from '../blocks/subject';
 import { READY_MS, swap, tag } from '../app/transition';
-import { mediaUrl, type Activity, type Shown } from './model';
-import { Body, Counts, kindName, Links, MediaList, Who } from './parts';
+import { mediaUrl, safeUrl, type Activity, type Shown } from './model';
+import { Body, Counts, Embed, kindName, Links, MediaList, Who } from './parts';
 import { editing, ItemActions, ItemEdit, ItemPoll } from './seams';
 
 const viewer = pressed(() => import('./viewer'));
@@ -70,9 +71,25 @@ function EventFacts(props: { event: NonNullable<Shown['event']> }): JSX.Element 
                 <dt>{t('web.event.where')}</dt>
                 <dd>{props.event.location}</dd>
             </Show>
+            <Show when={safeUrl(props.event.online_url)}>
+                {(url) => (
+                    <>
+                        <dt>{t('form.events.online_url')}</dt>
+                        <dd>
+                            <a href={url()} target="_blank" rel="noopener noreferrer nofollow">
+                                {url()}
+                            </a>
+                        </dd>
+                    </>
+                )}
+            </Show>
             <Show when={props.event.going > 0}>
                 <dt>{t('web.event.going')}</dt>
                 <dd>{t('web.event.going_count', { count: props.event.going })}</dd>
+            </Show>
+            <Show when={props.event.capacity}>
+                <dt>{t('form.events.capacity')}</dt>
+                <dd>{props.event.capacity}</dd>
             </Show>
         </dl>
     );
@@ -81,9 +98,12 @@ function EventFacts(props: { event: NonNullable<Shown['event']> }): JSX.Element 
 /**
  * The way to an event's chat, for its organizer and those who answered going or maybe: its conversation, made the first
  * time someone asks (`PUT /events/{id}/conversation`), then the messenger at it. A talk past the site's size says so.
+ * The organizer is who made it, as una-rs has it, not who may edit it: staff may and aren't in the talk, and someone
+ * suspended may not and still is.
  */
 function EventChat(props: { shown: Shown | null; size: 'mini' | 'small' }): JSX.Element {
     const [busy, setBusy] = createSignal(false);
+    const own = () => !!props.shown?.author && props.shown.author.id === activeProfile()?.id;
     const open = async () => {
         if (busy() || !props.shown) return;
         setBusy(true);
@@ -99,7 +119,7 @@ function EventChat(props: { shown: Shown | null; size: 'mini' | 'small' }): JSX.
         }
     };
     return (
-        <Show when={props.shown?.event?.chat && props.shown.whole}>
+        <Show when={props.shown?.whole && props.shown.event && (props.shown.event.answered || own())}>
             <button type="button" class={`button ${props.size}`} data-ui="event-chat" aria-busy={busy() ? 'true' : undefined} onClick={() => void open()}>
                 {t('web.event.chat')}
             </button>
@@ -208,6 +228,7 @@ export function ItemView(props: { shown: Shown; activity?: Activity; headed?: bo
                 <ItemEdit shown={props.shown} done={edit.stop} />
             </Show>
             <MediaList media={media()} alt={props.shown.title} open={open} large />
+            <Embed url={props.shown.embed} />
             <ItemPoll shown={props.shown} />
             <Links links={props.shown.links} />
             <Counts shown={props.shown} />

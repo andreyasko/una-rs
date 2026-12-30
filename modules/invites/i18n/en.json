@@ -30,6 +30,15 @@
   "form.invites.requests_email": "Tell this address about requests",
   "form.invites.requests_email.help": "Empty for none.",
   "form.invites.invite_days": "Invitations last, days",
+  "form.invites.invite.email": "Friend's email",
+  "form.invites.invite.email.help": "The invitation is sent to this address. Leave it empty to get a link you can share yourself.",
+  "form.invites.invite.submit": "Create invitation",
+  "form.invites.invite.done": "Invitation created",
+  "form.invites.request.name": "Your name",
+  "form.invites.request.email": "Your email",
+  "form.invites.request.note": "Why do you want to join?",
+  "form.invites.request.submit": "Send request",
+  "form.invites.request.done": "Your request was sent. If it's approved, an invitation will come to your email.",
   "form.invites.befriend_inviter": "Make them friends",
   "form.invites.befriend_inviter.help": "The inviter and the new member become friends."
 }

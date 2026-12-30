@@ -64,6 +64,20 @@ async fn connectable(state: &AppState, id: Id, acting: Option<Id>) -> Result<(Pr
         .ok_or(Error::not_found("profile"))
 }
 
+/// [`connectable`], or the viewer's own profile while it waits for
+/// approval or is suspended: its owner still reads whom it is tied to.
+async fn readable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<(Profile, Blocking)> {
+    let acting = viewer.0.as_ref().and_then(|v| v.profile_id);
+    una_identity::load_profile_facing(state.db(), id, acting)
+        .await?
+        .filter(|(p, _)| {
+            let own = viewer.account_id() == Some(p.account_id);
+            p.kind != ProfileKind::Group
+                && (p.status == ProfileStatus::Active || own && p.status != ProfileStatus::Deleted)
+        })
+        .ok_or(Error::not_found("profile"))
+}
+
 /// Whether blocks bind the viewer as to this profile: not its owner, nor
 /// staff with an open elevation of `identity.profiles.view_restricted`,
 /// who see past them, recorded.
@@ -82,7 +96,7 @@ fn bound(looker: &Looker, profile: &Profile) -> bool {
 /// guests and for whom blocks don't bind.
 async fn listable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<Option<Id>> {
     let acting = viewer.0.as_ref().and_then(|v| v.profile_id);
-    let (profile, blocking) = connectable(state, id, acting).await?;
+    let (profile, blocking) = readable(state, viewer, id).await?;
     let looker = Looker::of(state, viewer).await?;
     if blocking.either() && looker.account != Some(profile.account_id) {
         if !looker.staff {
@@ -511,7 +525,7 @@ async fn my_blocks(
     let (since, last) = bounds(&request)?;
     let rows = sqlx::query!(
         r#"SELECT blocked_id AS "id: Id", created_at FROM blocks
-           WHERE blocker_id = $1 AND ($2::timestamptz IS NULL OR (created_at, blocked_id) < ($2, $3))
+           WHERE blocker_id = $1 AND (created_at, blocked_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
            ORDER BY created_at DESC, blocked_id DESC LIMIT $4"#,
         actor.get(),
         since,
@@ -579,7 +593,7 @@ async fn my_mutes(
     let (since, last) = bounds(&request)?;
     let rows = sqlx::query!(
         r#"SELECT muted_id AS "id: Id", created_at FROM mutes
-           WHERE muter_id = $1 AND ($2::timestamptz IS NULL OR (created_at, muted_id) < ($2, $3))
+           WHERE muter_id = $1 AND (created_at, muted_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
            ORDER BY created_at DESC, muted_id DESC LIMIT $4"#,
         actor.get(),
         since,
@@ -667,7 +681,7 @@ async fn connections(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Connections>> {
     let signed_in_as = viewer.0.as_ref().and_then(|v| v.profile_id);
-    let (profile, blocking) = connectable(&state, id, signed_in_as).await?;
+    let (profile, blocking) = readable(&state, &viewer, id).await?;
     let looker = Looker::of(&state, &viewer).await?;
     let acting = signed_in_as.filter(|actor| *actor != profile.id);
     let relation = match acting {
@@ -708,6 +722,7 @@ async fn connections(
         Looker::signed_in(&state, v).relation_from(profile.account_id, ties)
     });
     let can_contact = acting.is_some()
+        && profile.status == ProfileStatus::Active
         && !ties.is_some_and(|t| t.blocked)
         && (profile.contactable_by == FieldAudience::Public
             || contacting.sees(profile.contactable_by));
@@ -826,7 +841,7 @@ async fn followers(
     let rows = sqlx::query!(
         r#"SELECT f.follower_id AS "id: Id", f.created_at FROM follows f JOIN profiles p ON p.id = f.follower_id
            WHERE f.followee_id = $1 AND p.status = 'active'
-             AND ($2::timestamptz IS NULL OR (f.created_at, f.follower_id) < ($2, $3))
+             AND (f.created_at, f.follower_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.follower_id)
                                                     OR (b.blocker_id = f.follower_id AND b.blocked_id = $5))
            ORDER BY f.created_at DESC, f.follower_id DESC LIMIT $4"#,
@@ -872,7 +887,7 @@ async fn following_list(
     let rows = sqlx::query!(
         r#"SELECT f.followee_id AS "id: Id", f.created_at FROM follows f JOIN profiles p ON p.id = f.followee_id
            WHERE f.follower_id = $1 AND p.status = 'active'
-             AND ($2::timestamptz IS NULL OR (f.created_at, f.followee_id) < ($2, $3))
+             AND (f.created_at, f.followee_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.followee_id)
                                                     OR (b.blocker_id = f.followee_id AND b.blocked_id = $5))
            ORDER BY f.created_at DESC, f.followee_id DESC LIMIT $4"#,
@@ -915,16 +930,25 @@ async fn friends(
 ) -> ApiResult<Json<Page<Connected>>> {
     let acting = listable(&state, &viewer, id).await?;
     let (since, last) = bounds(&request)?;
+    // A pair is one row, so a profile's friends are two lists. Each is read
+    // in its index's order and stops at a page: sorted together, every
+    // friend would be read for each.
     let rows = sqlx::query!(
         r#"SELECT f.other AS "id!: Id", f.created_at AS "created_at!" FROM (
-               SELECT b_id AS other, created_at FROM friendships WHERE a_id = $1
+               (SELECT f.b_id AS other, f.created_at FROM friendships f JOIN profiles p ON p.id = f.b_id
+                WHERE f.a_id = $1 AND p.status = 'active'
+                  AND (f.created_at, f.b_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
+                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.b_id)
+                                                         OR (b.blocker_id = f.b_id AND b.blocked_id = $5))
+                ORDER BY f.created_at DESC, f.b_id DESC LIMIT $4)
                UNION ALL
-               SELECT a_id AS other, created_at FROM friendships WHERE b_id = $1
-           ) f JOIN profiles p ON p.id = f.other
-           WHERE p.status = 'active' AND ($2::timestamptz IS NULL OR (f.created_at, f.other) < ($2, $3))
-             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.other)
-                                                    OR (b.blocker_id = f.other AND b.blocked_id = $5))
-           ORDER BY f.created_at DESC, f.other DESC LIMIT $4"#,
+               (SELECT f.a_id AS other, f.created_at FROM friendships f JOIN profiles p ON p.id = f.a_id
+                WHERE f.b_id = $1 AND p.status = 'active'
+                  AND (f.created_at, f.a_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
+                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.a_id)
+                                                         OR (b.blocker_id = f.a_id AND b.blocked_id = $5))
+                ORDER BY f.created_at DESC, f.a_id DESC LIMIT $4)
+           ) f ORDER BY f.created_at DESC, f.other DESC LIMIT $4"#,
         id.get(),
         since,
         last,
@@ -956,7 +980,7 @@ async fn friend_requests(
     let rows = sqlx::query!(
         r#"SELECT r.from_id AS "id: Id", r.created_at FROM friend_requests r JOIN profiles p ON p.id = r.from_id
            WHERE r.to_id = $1 AND p.status = 'active'
-             AND ($2::timestamptz IS NULL OR (r.created_at, r.from_id) < ($2, $3))
+             AND (r.created_at, r.from_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
            ORDER BY r.created_at DESC, r.from_id DESC LIMIT $4"#,
         actor.get(),
         since,

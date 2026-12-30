@@ -4,20 +4,22 @@
  * `identity.new_profile` as `GET /forms/…` draws it, the kind first (an
  * organization unless a person is chosen), the name, a handle, who sees it
  * and who may contact it, then the site's fields shown at sign-up for that
- * kind. Made (`POST /profiles`), the session acts as it and goes to its page.
+ * kind; the other kind's keep what was typed in them, and none is sent while
+ * a field holds what can't be read. Made (`POST /profiles`), the session acts as it and goes to its page.
  * Refused, each problem is said at its field, or above the buttons
  * (`profile_limit`, `permission_denied`). A lazy chunk.
  */
 import { createSignal, For, Match, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { type Me, type Schemas } from '../app/api';
+import { Problem, type Me, type Schemas } from '../app/api';
 import { switchProfile } from '../app/auth';
 import { profilePath } from '../app/embedded';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
-import { fieldText, problemText } from '../app/problems';
 import { useNavigate } from '../app/router';
 import { send } from '../app/send';
+import { unreadable } from '../forms/unfinished';
+import { fieldWords, refusalWords } from '../social/words';
 import { loadNewProfileForm, type Form } from './api';
 import { FIELD_AUDIENCES, newProfileBody, shownFor, type FormHint } from './rules';
 import { ChoiceSelect } from '../ui/form-controls';
@@ -53,37 +55,49 @@ export function NewProfile(props: { me: Me }): JSX.Element {
     };
     queueMicrotask(() => void load());
     const hints = () => ((form()?.fields ?? []) as FormHint[]).filter((h) => !UNSHOWN.has(h.widget));
-    const sites = () => hints().filter((h) => !OWN.includes(h.field) && (!h.when || h.when.equals === kind()));
-    const shownFields = () => [...OWN, ...sites().map(errorField)];
+    /** The kinds chosen so far, whose fields stay in the form: what was typed for one is there when it is chosen again. */
+    const [seen, setSeen] = createSignal(['organization']);
+    const choose = (k: string) => {
+        setKind(k);
+        setSeen((was) => (was.includes(k) ? was : [...was, k]));
+    };
+    /** The site's fields shown for a kind. */
+    const sitesOf = (k: string) => hints().filter((h) => !OWN.includes(h.field) && (!h.when || h.when.equals === k));
+    /** The fields that say their own problems: either kind's, so what is wrong with one isn't said over the other. */
+    const shownFields = () => [...OWN, ...hints().map(errorField)];
 
+    /** Shown at its fields; focus on the first, or on the words above the buttons. */
+    const refuse = (e: unknown) => {
+        setError(e);
+        queueMicrotask(() => (root?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? root?.querySelector<HTMLElement>('[data-ui="new-profile-error"]'))?.focus());
+    };
     const submit = async (e: SubmitEvent) => {
         e.preventDefault();
         if (busy() || !root) return;
         const values = new FormData(root);
+        const given = hints().filter((h) => shownFor(h, values));
+        const held = unreadable(root, values, given);
+        if (held.length) return refuse(new Problem(422, 'invalid_input', held.map(({ hint, code }) => ({ field: errorField(hint), code, message: '' }))));
         setBusy(true);
         setError(null);
         try {
-            const made = await send<Schemas['Profile']>('POST', '/profiles', newProfileBody(hints().filter((h) => shownFor(h, values)), values));
+            const made = await send<Schemas['Profile']>('POST', '/profiles', newProfileBody(given, values));
             await switchProfile(made.id).catch(() => {});
             notify({ title: t('web.settings.profiles.made', { name: made.display_name }), kind: 'success' });
             navigate(profilePath(made));
         } catch (err) {
-            setError(err);
-            queueMicrotask(() => (root?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? root?.querySelector<HTMLElement>('[data-ui="new-profile-error"]'))?.focus());
+            refuse(err);
         } finally {
             setBusy(false);
         }
     };
-    const other = () => {
-        const e = error();
-        if (!e) return '';
-        return shownFields().some((f) => fieldText(e, f)) ? '' : problemText(e);
-    };
+    const other = () => (error() ? refusalWords(error(), ...shownFields()) : '');
 
     const field = (h: FormHint) => {
         const w = wording(h);
         const id = `new-profile-${h.field.replace(/[^a-z0-9_-]/gi, '-')}`;
-        const wrong = () => fieldText(error(), errorField(h));
+        // The kinds may have fields of one name, and una-rs's word on it is about the one sent.
+        const wrong = () => (h.when && h.when.equals !== kind() ? null : fieldWords(error(), errorField(h)));
         const described = () => [w.help ? `${id}-help` : '', wrong() ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
         const invalid = () => (wrong() ? 'true' : undefined);
         // Getters, so a problem coming or going changes the select's attributes without making it again.
@@ -116,13 +130,15 @@ export function NewProfile(props: { me: Me }): JSX.Element {
             </>
         );
         if (h.widget === 'radio' || h.widget === 'multi_select' || h.widget === 'checkboxes') {
+            // A press on a radio doesn't take it off again: an optional one starts at a choice that says none.
+            const optional = h.widget === 'radio' && !required;
             return (
                 <fieldset class="ui-field choices" data-ui="new-profile-field" data-field={h.field} aria-describedby={described()}>
                     <legend class="ui-label">{w.label}</legend>
-                    <For each={choices()}>
+                    <For each={optional ? [{ value: '', words: t('web.form.none') }, ...choices()] : choices()}>
                         {(c) => (
                             <label class="choice">
-                                <input type={h.widget === 'radio' ? 'radio' : 'checkbox'} name={h.field} value={c.value} required={h.widget === 'radio' && required} />
+                                <input type={h.widget === 'radio' ? 'radio' : 'checkbox'} name={h.field} value={c.value} required={h.widget === 'radio' && required} aria-invalid={invalid()} ref={(el: HTMLInputElement) => (el.checked = optional && c.value === '')} />
                                 <span>{c.words}</span>
                             </label>
                         )}
@@ -147,9 +163,9 @@ export function NewProfile(props: { me: Me }): JSX.Element {
                 <fieldset class="ui-field" data-ui="new-profile-field" data-field={h.field} aria-describedby={described()}>
                     <legend class="ui-label">{w.label}</legend>
                     <span class="ui-row">
-                        <input class="ui-input" type="number" step="any" name={`${h.field}.min`} required={required} aria-label={t('web.profile.edit.from')} />
+                        <input class="ui-input" type="number" step="any" name={`${h.field}.min`} required={required} aria-label={t('web.profile.edit.from')} aria-invalid={invalid()} />
                         <span aria-hidden="true">–</span>
-                        <input class="ui-input" type="number" step="any" name={`${h.field}.max`} required={required} aria-label={t('web.profile.edit.to')} />
+                        <input class="ui-input" type="number" step="any" name={`${h.field}.max`} required={required} aria-label={t('web.profile.edit.to')} aria-invalid={invalid()} />
                     </span>
                     {notes}
                 </fieldset>
@@ -210,16 +226,23 @@ export function NewProfile(props: { me: Me }): JSX.Element {
                                 <For each={['organization', 'person']}>
                                     {(k) => (
                                         <label class="choice">
-                                            <input type="radio" name="kind" value={k} data-ui="new-profile-kind" checked={kind() === k} onChange={() => setKind(k)} />
+                                            <input type="radio" name="kind" value={k} data-ui="new-profile-kind" checked={kind() === k} onChange={() => choose(k)} />
                                             <span>{t(`form.identity.new_profile.kind.${k}`)}</span>
                                         </label>
                                     )}
                                 </For>
-                                <Show when={fieldText(error(), 'kind')}>{(m) => <span class="field-error" data-ui="field-error">{m()}</span>}</Show>
+                                <Show when={fieldWords(error(), 'kind')}>{(m) => <span class="field-error" data-ui="field-error">{m()}</span>}</Show>
                             </fieldset>
                             <For each={['display_name', 'handle', 'visible_to', 'contactable_by']}>{(name) => <Show when={own(name)}>{(h) => field(h())}</Show>}</For>
-                            <For each={sites()} keyed={(h) => h.field}>
-                                {(h) => field(h())}
+                            {/* A disabled fieldset's controls are neither sent nor checked. */}
+                            <For each={seen()}>
+                                {(k) => (
+                                    <fieldset class="new-profile-fields" data-ui="new-profile-fields" data-kind={k} hidden={kind() !== k} disabled={kind() !== k}>
+                                        <For each={sitesOf(k)} keyed={(h) => h.field}>
+                                            {(h) => field(h())}
+                                        </For>
+                                    </fieldset>
+                                )}
                             </For>
                             <Show when={other()}>
                                 <p class="form-error" role="alert" tabindex="-1" data-ui="new-profile-error">

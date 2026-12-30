@@ -21,7 +21,7 @@ import { NotFound } from '../pages/not-found';
 import { Failed } from '../settings/parts';
 import { Busy, Wait } from '../ui/wait';
 import { askOffered, confirmOrder, loadOrder, loadStanding, loadSubscription, loadTerm, selling } from './api';
-import { ASK_AGAIN_MS, orderState, type Order, type OrderTerm, type Subscription } from './model';
+import { ASK_AGAIN_MS, buyAgain, orderState, orderText, type Order, type OrderTerm, type Subscription } from './model';
 import { ROLES_PATH } from './routes';
 import { amount, day, price, withWords } from './words';
 
@@ -109,10 +109,9 @@ export function OrderPage(props: { id: string; cancelled: boolean; me: Me }): JS
         if (s === 'waits') return t('web.payments.order.waits.text', { date: day(term?.starts_at) });
         if (s === 'later') return t('web.payments.order.later.text', { date: day(o.starts_at), price: amount(o.amount, o.currency) });
         if (s === 'ended') return t('web.payments.order.ended.text', { date: day(sub?.ended_at ?? term?.ended_at ?? term?.ends_at) });
-        if (s === 'refunded') return t('web.payments.order.refunded.text', { amount: amount(o.refunded_amount, o.currency) });
         // Cancelled since: tried once more or not, it doesn't go on.
         if (s === 'past_due' && sub?.cancel_at_period_end) return t('web.payments.sub.past_due.ends');
-        return t(`web.payments.order.${s}.text`);
+        return t(orderText(o, s), { amount: amount(o.refunded_amount, o.currency) });
     };
     const open = () => order()!.status === 'pending';
     const missing = () => failure() instanceof Problem && (failure() as Problem).status === 404;
@@ -157,7 +156,7 @@ export function OrderPage(props: { id: string; cancelled: boolean; me: Me }): JS
                                         </Show>
                                     </button>
                                 </Show>
-                                <Show when={['left', 'expired', 'failed'].includes(state()) && selling(props.me.account.id)}>
+                                <Show when={buyAgain(o(), state()) && selling(props.me.account.id)}>
                                     <a class="button primary" href={ROLES_PATH} data-ui="payment-again">
                                         {t('web.payments.see_roles')}
                                     </a>

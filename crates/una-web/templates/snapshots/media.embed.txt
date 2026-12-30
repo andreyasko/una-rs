@@ -1,0 +1,13 @@
+<section class="block block-media" data-kind="videos.view">
+  <article class="item media video" data-id="702">
+    <h1>
+      "A <walk>"
+    <p class="byline">
+      <img alt="" class="avatar" height="40" src="/api/v1/images/1019?size=thumb" width="40">
+      <a class="author" href="/people/101">
+        "Ana Lima"
+      <time datetime="2026-11-18T08:00:00Z">
+        "2026-11-18"
+    <p class="file">
+      <a href="https://video.example.test/watch?v=1&t=2" rel="noopener noreferrer nofollow" target="_blank">
+        "https://video.example.test/watch?v=1&t=2"

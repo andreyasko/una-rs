@@ -121,6 +121,14 @@ async fn people_are_reported_by_whoever_is_shown_them(pool: PgPool) {
         (status, body["code"].as_str()),
         (StatusCode::CONFLICT, Some("already_reported"))
     );
+    // Only the one filed counts against the quota.
+    let used: i64 = sqlx::query_scalar(
+        "SELECT sum(used) FROM permission_usage WHERE permission = 'social.report'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(used, 1);
     let (status, body) = report(&app, &ana, "profile", &ana_id, "spam").await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
@@ -360,10 +368,70 @@ async fn a_reported_comment_that_is_deleted_leaves_the_counts(pool: PgPool) {
         .await
         .assert_problem(StatusCode::FORBIDDEN, "permission_denied");
     assert_eq!(counts().await, (json!(3), json!(2)));
-    app.post(&resolve, &mod_.auth, delete)
+    app.post(&resolve, &mod_.auth, delete.clone())
         .await
         .assert_status(StatusCode::NO_CONTENT);
     assert_eq!(counts().await, (json!(2), json!(1)));
+
+    // The one the other reply hangs under keeps its place, and the reply.
+    let (status, body) = report(&app, &ana, "content", &written[0], "spam").await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let open = app.get("/api/v1/moderation/reports", &mod_.auth).await;
+    let id = open.assert_page_len(1)[0]["id"].as_str().unwrap();
+    app.post(
+        &format!("/api/v1/moderation/reports/{id}/resolve"),
+        &mod_.auth,
+        delete,
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(counts().await, (json!(2), json!(1)));
+    let listed = app.get(&comments, &ana.auth).await;
+    assert_eq!(listed.assert_page_len(1)[0]["deleted"], json!(true));
+}
+
+/// A comment reported and then deleted by its author, its replies left: the
+/// queue shows it gone, with nothing of who wrote it, and it can't be
+/// reported any more.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reported_comment_kept_for_its_replies_is_gone(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob, mod_) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("mod").await,
+    );
+    app.grant(&mod_, "moderator").await;
+    let post = item(&app, &ana, Audience::Public).await;
+    let comments = format!("/api/v1/content/{post}/comments");
+    let made = app
+        .post(&comments, &bob.auth, json!({ "body": "Rude words" }))
+        .await;
+    let top = made.body["id"].as_str().unwrap().to_owned();
+    app.post(
+        &comments,
+        &ana.auth,
+        json!({ "body": "Please don't", "parent_id": top }),
+    )
+    .await
+    .assert_status(StatusCode::CREATED);
+    let (status, body) = report(&app, &ana, "content", &top, "spam").await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    app.delete(&format!("/api/v1/comments/{top}"), &bob.auth)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+
+    let queue = app.get("/api/v1/moderation/reports", &mod_.auth).await;
+    let text = queue.body["items"].to_string();
+    assert!(
+        !text.contains("Rude words") && !text.contains(&format!("\"{}\"", bob.profile_id)),
+        "{text}"
+    );
+    for shown in queue.body["items"].as_array().unwrap() {
+        assert_eq!(shown["subject"]["gone"], true, "{shown}");
+    }
+    let (status, body) = report(&app, &mod_, "content", &top, "spam").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
 
 /// A comment whose author's words were erased is there for its replies

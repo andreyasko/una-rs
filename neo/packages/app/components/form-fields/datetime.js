@@ -20,17 +20,10 @@ export default function FormFieldDatetime({ name, value = '', type, ...props }) 
     let minDate = min ? new Date(/^\d+$/.test(String(min)) ? Number(min) * 1000 : String(min).replace(' ', 'T')) : undefined;
     if (minDate && isNaN(minDate)) minDate = undefined;
 
-    const setParamValue = (next) => {
-        const date = new Date(next * 1000);
-        if (props?.db?.pass == 'Date' || props?.db?.pass == 'DateTs') {
-            field.onChange(
-                `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-            );
-            return;
-        }
-        field.onChange(
-            `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}:00Z`
-        );
+    // As shown, not by the device's clock: a form's times may be in another zone.
+    const setParamValue = (_, wall) => {
+        const dayAlone = props?.db?.pass == 'Date' || props?.db?.pass == 'DateTs';
+        field.onChange(dayAlone ? wall.slice(0, 10) : `${wall}:00Z`);
     };
 
     return (

@@ -3,13 +3,11 @@ import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Schemas } from '../app/api';
 import { t } from '../app/i18n';
-import { Byline, day, Frame, Image, type BlockProps } from './parts';
+import { Byline, Frame, Image, type BlockProps } from './parts';
+import { dayIn, moment } from './when';
 
-/** The day and time of a timestamp in UTC, as the server's `moment` writes it (render.rs). */
-const moment = (at: string) => (at.length >= 16 ? `${day(at)} ${at.slice(11, 16)} UTC` : day(at));
-
-function When(props: { at: string; allDay: boolean }): JSX.Element {
-    return <time datetime={props.at}>{props.allDay ? day(props.at) : moment(props.at)}</time>;
+function When(props: { at: string; zone: string; allDay: boolean }): JSX.Element {
+    return <time datetime={props.at}>{(props.allDay ? dayIn : moment)(props.at, props.zone)}</time>;
 }
 
 export function Event(props: BlockProps): JSX.Element {
@@ -24,14 +22,14 @@ export function Event(props: BlockProps): JSX.Element {
                 <dl class="info">
                     <dt>{t('web.event.starts')}</dt>
                     <dd>
-                        <When at={d().starts_at} allDay={d().all_day} />
+                        <When at={d().starts_at} zone={d().timezone} allDay={d().all_day} />
                     </dd>
                     <Show when={d().ends_at}>
                         {(ends) => (
                             <>
                                 <dt>{t('web.event.ends')}</dt>
                                 <dd>
-                                    <When at={ends()} allDay={d().all_day} />
+                                    <When at={ends()} zone={d().timezone} allDay={d().all_day} />
                                 </dd>
                             </>
                         )}

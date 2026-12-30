@@ -11,6 +11,7 @@ pub mod categories;
 mod comments;
 pub mod defaults;
 pub mod erase;
+mod erase_deleted;
 pub mod events;
 mod export;
 mod fetch;
@@ -39,6 +40,7 @@ use una_kernel::{
 };
 use utoipa_axum::router::OpenApiRouter;
 
+pub use comments::delete_comments;
 pub use links::{
     LinkImage, LinkPreview, LinkPreviewSettings, LinkPreviewState, extract_urls, links_for,
     load_links_for,
@@ -235,6 +237,18 @@ fn jobs(r: &mut Registrar<'_>) {
     );
     r.job::<PruneViewMarks>();
     r.cron("social.prune_view_marks", "0 20 2 * * *", PruneViewMarks);
+    r.job::<comments::SweepCommentRows>();
+    r.cron(
+        "social.sweep_comment_rows",
+        "0 25 * * * *",
+        comments::SweepCommentRows,
+    );
+    r.job::<erase_deleted::EraseDeleted>();
+    r.cron(
+        "social.erase_deleted",
+        "0 45 * * * *",
+        erase_deleted::EraseDeleted,
+    );
     r.job::<links::FetchLinkPreview>();
     r.job::<links::PruneLinkPreviews>();
     r.cron(
@@ -328,6 +342,9 @@ pub struct SocialSettings {
     /// Friends and roles one item with the audience `selected` may be
     /// shown to, together.
     pub max_selected: u32,
+    /// How many days a deleted item or comment is kept, out of sight,
+    /// before it is erased with its files.
+    pub deleted_items_days: u32,
 }
 
 impl Default for SocialSettings {
@@ -338,6 +355,7 @@ impl Default for SocialSettings {
                 .to_vec(),
             max_comment_depth: 4,
             max_selected: 200,
+            deleted_items_days: 30,
         }
     }
 }
@@ -372,6 +390,13 @@ impl SettingsGroup for SocialSettings {
                 "max_selected",
                 "out_of_range",
                 "Must be 1 to 5000.",
+            ));
+        }
+        if !(1..=365).contains(&self.deleted_items_days) {
+            errors.push(FieldError::new(
+                "deleted_items_days",
+                "out_of_range",
+                "Must be 1 to 365.",
             ));
         }
         if errors.is_empty() {
@@ -441,12 +466,20 @@ impl CommentRegistry {
 }
 
 /// Lets the module that owns a content kind act when a moderator decides
-/// about one of its items: approves it in the shared moderation queue, or
-/// rejects or deletes it through a report. The queue itself announces an
+/// about one of its items: approves or rejects it in the shared moderation
+/// queue, or rejects or deletes it through a report. The queue itself announces an
 /// approved, published item (`una_content::ItemPublished`) when the kind's
 /// hooks say so; [`Announced`] is the hooks of a kind that wants nothing
 /// more. A kind without hooks isn't announced.
 pub trait ModerationHooks: Send + Sync + 'static {
+    /// Before a moderator's decision about `item` locks its shared row: locks
+    /// what a change to that row writes to and other changes take first, such
+    /// as the album a photo is in, whose own delete goes from the album to its
+    /// photos.
+    fn hold<'a>(&'a self, _conn: &'a mut PgConnection, _item: Id) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// In the transaction that approves `item`, which was pending. Answers
     /// whether the item is announced, if it is published.
     fn approved<'a>(
@@ -471,11 +504,10 @@ pub trait ModerationHooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
-    /// In the transaction in which a moderator resolves a report by
-    /// rejecting `item` (given as it was before), once its own row is
-    /// rejected: what belongs to it and shows on its own is hidden with it.
-    /// The moderation queue's reject doesn't call this: what waited there
-    /// was hidden already.
+    /// In the transaction in which a moderator rejects `item` (given as it
+    /// was before), in the moderation queue or by resolving a report, once
+    /// its own row is rejected: what belongs to it and shows on its own is
+    /// rejected with it, and no longer waits by itself.
     fn rejected<'a>(
         &'a self,
         _state: &'a AppState,
@@ -534,9 +566,12 @@ impl Job for PruneViewMarks {
 
     async fn run(self, state: AppState) -> anyhow::Result<()> {
         una_kernel::jobs::in_batches(PRUNE_BATCH as u64, PRUNE_BUDGET, || async {
+            // In the key's order: without it a plan may read the whole table
+            // from its start, past every mark it keeps.
             let done = sqlx::query!(
                 "DELETE FROM view_marks WHERE ctid IN (
-                     SELECT ctid FROM view_marks WHERE day < current_date - 1 LIMIT $1)",
+                     SELECT ctid FROM view_marks WHERE day < now()::date - 1
+                     ORDER BY day LIMIT $1)",
                 PRUNE_BATCH,
             )
             .execute(state.db().rw())

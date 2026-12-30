@@ -346,6 +346,9 @@ test('an item’s, a profile’s and a group’s page are kept as views, named b
     assert.equal(views.subjectOf(pageOf('/', null, [block('timeline.home', { items: [] })])), null, 'the home is kept as it was, not as a view');
     assert.equal(views.subjectOf(pageOf('/posts/{id}', '41', [block('posts.view', null, { error: { status: 404 } })])), null, 'an item the viewer was refused');
     assert.equal(views.subjectOf({ ...pageOf('/x/{id}/{y}', '7', [block('posts.view', {})]), params: { id: '7', y: 'z' } }), null, 'a page of two params');
+    const beside = (kind, data, from_path) => block(kind, data, { from_path });
+    assert.equal(views.subjectOf(pageOf('/people/{id}', '7', [beside('groups.view', { id: '3' }, false)])), null, 'a group an admin put on a person’s page isn’t what it is about');
+    assert.equal(views.subjectOf(pageOf('/people/{id}', '7', [beside('groups.view', { id: '3' }, false), beside('identity.profile', { id: '7' }, true)])), '7');
     assert.equal(views.storedAt('/feed-posts/41'), '41');
     assert.equal(views.storedAt('/people/7'), '7');
     for (const path of ['/', '/people/7/about', '/people/x', '/messages', '/feed-posts/41/']) assert.equal(views.storedAt(path), null, path);

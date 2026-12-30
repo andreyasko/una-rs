@@ -31,6 +31,7 @@ use utoipa_axum::routes;
 
 mod accounts;
 mod audit_log;
+mod export;
 mod i18n;
 mod jobs;
 mod moved_switches;
@@ -138,6 +139,7 @@ impl Module for AdminModule {
 
     fn register(&self, r: &mut Registrar<'_>) {
         r.requires::<una_acl::Acl>();
+        r.requires::<una_identity::export::ExportSources>();
         r.settings::<StudioSettings>();
         r.extension(|_state: AppState| async { Ok(SettingsChecks::default()) });
         r.extension(|state: AppState| async move {
@@ -178,6 +180,11 @@ impl Module for AdminModule {
             Ok(())
         });
         r.install(|state: AppState| async move { moved_switches::install(&state).await });
+        r.install(|state: AppState| async move {
+            state
+                .ext::<una_identity::export::ExportSources>()
+                .install(std::sync::Arc::new(export::StudioExport))
+        });
         r.background("admin.live_dashboard", studio::live_dashboard);
         r.settings::<RoleSettings>();
         r.translations("en", include_str!("../i18n/en.json"));
@@ -391,18 +398,6 @@ pub async fn require_admin_change(
     Ok(require_admin_change_any(state, viewer, &[permission])
         .await?
         .account)
-}
-
-/// [`require_admin_change`] for admin endpoints whose permission a site may
-/// hand to any role, such as a module's categories: a member permission
-/// (its member roles) or a Studio one (its Studio roles), as the module
-/// names it.
-pub async fn require_change(
-    state: &AppState,
-    viewer: &Viewer,
-    permission: &'static str,
-) -> Result<Id> {
-    require_admin_change(state, viewer, permission).await
 }
 
 async fn require_two_factor(state: &AppState, viewer: &Viewer) -> Result<()> {
@@ -674,6 +669,10 @@ async fn update_settings(
         json!({ "value": written.value() }),
     )
     .await?;
+    // Every open page asks again when told: not for a form saved as it was.
+    if written.changed() || taken.is_some() {
+        revisions::announce_change(&mut tx).await?;
+    }
     tx.commit().await?;
     written.committed();
     if taken.is_some() {
@@ -802,6 +801,7 @@ async fn set_module(
         json!({ "enabled": toggle.enabled }),
     )
     .await?;
+    revisions::announce_change(&mut tx).await?;
     tx.commit().await?;
     modules.reloaded(state.db()).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -965,6 +965,7 @@ async fn set_grant(
     if sensitive && request.allowed {
         una_acl::tell_owners_sensitive_in(&mut tx, state.ids(), &role, &permission).await?;
     }
+    revisions::announce_change(&mut tx).await?;
     tx.commit().await?;
     acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(StatusCode::NO_CONTENT)
@@ -997,6 +998,7 @@ async fn reset_grant(
         json!({ "role": role }),
     )
     .await?;
+    revisions::announce_change(&mut tx).await?;
     tx.commit().await?;
     acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(StatusCode::NO_CONTENT)

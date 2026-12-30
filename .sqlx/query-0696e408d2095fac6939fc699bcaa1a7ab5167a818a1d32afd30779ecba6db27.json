@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', t.id::text, 'type', t.type_key, 'type_version', t.manifest_version,\n                       'title', t.title, 'summary', t.summary, 'fields', t.data\n                   ) ORDER BY t.id), '[]') AS \"rows!\"\n                   FROM type_items t JOIN content i ON i.id = t.id\n                   WHERE i.author_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0696e408d2095fac6939fc699bcaa1a7ab5167a818a1d32afd30779ecba6db27"
+}

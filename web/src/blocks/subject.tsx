@@ -13,7 +13,8 @@ import type { JSX } from '@solidjs/web';
 import { profilePaths } from '../app/embedded';
 import type { ResolvedPage, Schemas } from '../app/api';
 import { t } from '../app/i18n';
-import { day, initial, mediaSrc } from './parts';
+import { initial, mediaSrc } from './parts';
+import { dayIn, moment } from './when';
 
 export type SubjectKind = 'profile' | 'group' | 'event';
 type ResolvedBlock = Schemas['ResolvedBlock'];
@@ -148,8 +149,11 @@ const trimmed = (path: string) => path.replace(/\/+$/, '');
 export const addedTabs = (page: ResolvedPage, pathname: string): HeadTab[] =>
     (page.profile_tabs?.items ?? []).map((tab) => ({ id: tab.id, href: tab.path, label: tab.name, icon: LIST_ICONS[tab.kind], current: trimmed(pathname) === tab.path }));
 
-/** The day tile of an event, in UTC, as the server writes its times. */
-const tile = (at: string) => ({ month: t(`web.month.short.${Number(at.slice(5, 7))}`), day: String(Number(at.slice(8, 10))) });
+/** The day tile of an event, in its own time zone, as its times are written. */
+const tile = (e: Schemas['Event']) => {
+    const [, month, day] = dayIn(e.starts_at, e.timezone).split('-').map(Number);
+    return { month: t(`web.month.short.${month}`), day: String(day) };
+};
 
 /**
  * What a page about something shows in its main column at `at`, of `blocks`, as the server's `public_blocks`: an added
@@ -177,8 +181,8 @@ export function plainSubject(page: () => ResolvedPage, at: { pathname: string; h
             ...base,
             cover: () => mediaSrc(event().cover, 'large'),
             lead: () => (
-                <Lead kind={kind} name={event().title} starts={tile(event().starts_at)}>
-                    <time datetime={event().starts_at}>{event().all_day ? day(event().starts_at) : `${day(event().starts_at)} ${event().starts_at.slice(11, 16)} UTC`}</time>
+                <Lead kind={kind} name={event().title} starts={tile(event())}>
+                    <time datetime={event().starts_at}>{(event().all_day ? dayIn : moment)(event().starts_at, event().timezone)}</time>
                     <Show when={event().location}>
                         <span>{event().location}</span>
                     </Show>

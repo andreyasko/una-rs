@@ -50,6 +50,12 @@ export function NewConversation(props: { to: string[]; me: Me }): JSX.Element {
         setLooking(false);
     })();
 
+    const choose = (people: Profile[]) => {
+        setChosen(people);
+        // What was said of the people chosen before (none, or one una-rs refused) no longer holds.
+        setError(null);
+    };
+
     const send = async (html: string, media: { id: string }[]): Promise<boolean> => {
         if (!chosen().length) {
             setError(t('web.messages.to_required'));
@@ -88,7 +94,7 @@ export function NewConversation(props: { to: string[]; me: Me }): JSX.Element {
                 <h1>{t('web.messages.new')}</h1>
             </header>
             <div class="new-fields">
-                <PeoplePicker id={`${id}-to`} label={t('web.messages.to')} chosen={chosen()} onChange={setChosen} skip={() => new Set([me() ?? ''])} />
+                <PeoplePicker id={`${id}-to`} label={t('web.messages.to')} chosen={chosen()} onChange={choose} skip={() => new Set([me() ?? ''])} />
                 <Show when={chosen().length > 1}>
                     <div class="ui-field">
                         <label class="ui-label" for={`${id}-name`}>

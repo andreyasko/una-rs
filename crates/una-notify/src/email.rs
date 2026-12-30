@@ -95,14 +95,79 @@ pub(crate) async fn hold(
     state: &AppState,
     profile: Id,
 ) -> una_core::Result<()> {
-    let hold = state.settings().get::<NotifySettings>().email_hold_seconds;
-    hold_until(
-        conn,
-        state,
-        profile,
-        Utc::now() + Duration::seconds(i64::from(hold)),
+    hold_until(conn, state, profile, hold_ends(state)).await
+}
+
+/// [`hold`] for each of `profiles`, for what a few statements cost however
+/// many they are: most have none held yet.
+///
+/// Their jobs are come to more than once, so two of these for the same
+/// people, each with some queued, could wait for each other's. An advisory
+/// lock on each person, in one order and before any job, lets the later go
+/// on only when the first is done. [`hold`] needs none: it is after one job.
+pub(crate) async fn hold_all(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    profiles: &[Id],
+) -> una_core::Result<()> {
+    if profiles.is_empty() {
+        return Ok(());
+    }
+    let keys: Vec<String> = profiles.iter().copied().map(held_under).collect();
+    sqlx::query!(
+        "SELECT count(pg_advisory_xact_lock(k)) FROM (
+             SELECT DISTINCT hashtextextended(key, 0) AS k FROM unnest($1::text[]) AS key ORDER BY k
+         ) AS locks",
+        &keys,
     )
-    .await
+    .fetch_one(&mut *conn)
+    .await?;
+    let run_at = hold_ends(state);
+    let mut jobs = Vec::with_capacity(profiles.len());
+    for (&profile, key) in profiles.iter().zip(&keys) {
+        let job = Enqueue::new(&SendEmails { profile })?;
+        jobs.push(job.run_at(run_at).unique_key(key.clone()));
+    }
+    if Enqueue::send_all(jobs, &mut *conn, state.ids()).await? == profiles.len() as u64 {
+        return Ok(());
+    }
+    // As in `queue_after`: one that waits is locked, so it starts after this
+    // commits, and brought forward if it would run later.
+    let waiting: HashSet<String> = sqlx::query_scalar!(
+        r#"SELECT unique_key AS "key!" FROM jobs
+           WHERE unique_key = ANY($1) AND status = 'queued' ORDER BY unique_key FOR UPDATE"#,
+        &keys,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+    sqlx::query!(
+        "UPDATE jobs SET run_at = $2
+         WHERE unique_key = ANY($1) AND status = 'queued' AND run_at > $2",
+        &keys,
+        run_at,
+    )
+    .execute(&mut *conn)
+    .await?;
+    // The others' run already, or are done since.
+    for (&profile, key) in profiles.iter().zip(&keys) {
+        if !waiting.contains(key) {
+            hold_until(&mut *conn, state, profile, run_at).await?;
+        }
+    }
+    Ok(())
+}
+
+/// When what is held from now on goes out.
+fn hold_ends(state: &AppState) -> DateTime<Utc> {
+    let hold = state.settings().get::<NotifySettings>().email_hold_seconds;
+    state.clock().database_now() + Duration::seconds(i64::from(hold))
+}
+
+/// The key a profile's held email waits under.
+fn held_under(profile: Id) -> String {
+    format!("{}:{profile}", SendEmails::KIND)
 }
 
 /// [`hold`], for a job no later than `run_at`.
@@ -112,7 +177,7 @@ async fn hold_until(
     profile: Id,
     run_at: DateTime<Utc>,
 ) -> una_core::Result<()> {
-    let base = format!("{}:{profile}", SendEmails::KIND);
+    let base = held_under(profile);
     queue_after(conn, state, &SendEmails { profile }, &base, run_at).await
 }
 
@@ -255,25 +320,57 @@ struct Emailed {
 
 /// Sends what `profile` has waiting, if anything.
 async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
+    for _ in 0..DECIDE_AT_MOST {
+        if send_as_decided(state, profile).await? {
+            return Ok(());
+        }
+    }
+    anyhow::bail!("what waits for the profile's email kept changing while it was decided")
+}
+
+/// Times [`send`] decides anew what goes out, before its job is retried.
+const DECIDE_AT_MOST: usize = 5;
+
+/// Decides what goes out, then sends it if that is still what waits;
+/// `false` when something came meanwhile, and nothing was done.
+///
+/// Deciding asks other modules, which take connections of their own, so it
+/// holds none: the rows are read, decided on, and only then marked.
+async fn send_as_decided(state: &AppState, profile: Id) -> anyhow::Result<bool> {
     let db = state.db().rw();
     let Some(recipient) = recipient_of(state, profile).await? else {
-        return Ok(());
+        return Ok(true);
     };
     let describers = state.ext::<Describers>();
-    let mut tx = db.begin().await?;
-    let (emailed, rows) = mark_due(&mut tx, profile, &describers.kinds()).await?;
-    if rows.is_empty() {
-        tx.commit().await?;
-        return Ok(());
-    }
-    let wanted = if recipient.reachable {
+    let standing = describers.kinds();
+    let mut decided_on: HashMap<Id, i32> = HashMap::new();
+    let mut wanted = Wanted::default();
+    if recipient.reachable {
+        let rows = due(state, profile).await?;
+        if rows.is_empty() {
+            return Ok(true);
+        }
+        decided_on = rows.iter().map(|r| (r.id, r.actors)).collect();
         // Decided, and later worded, in the language the site serves the
         // recipient's in.
         let locale = state.wording_locale(&recipient.locale);
-        still_wanted(state, profile, rows, Channel::Email, &locale).await?
-    } else {
-        Wanted::default()
-    };
+        wanted = still_wanted(state, profile, rows, Channel::Email, &locale).await?;
+    }
+    let mut tx = db.begin().await?;
+    let (emailed, rows) = mark_due(&mut tx, profile, &standing).await?;
+    if rows.is_empty() {
+        tx.commit().await?;
+        return Ok(true);
+    }
+    // An event that makes a row due again raises its `actors`.
+    let same = |r: &Row| decided_on.get(&r.id) == Some(&r.actors);
+    if recipient.reachable && !rows.iter().all(same) {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    // Gone since: read, forgotten, or taken by a run alongside.
+    wanted.rows.retain(|r| emailed.contains_key(&r.id));
+    wanted.done.retain(|id| emailed.contains_key(id));
     delete_done(&mut tx, &wanted.done).await?;
     let sorted = sort_wanted(state, &describers, &wanted, &emailed);
     write_sorted(&mut tx, &sorted).await?;
@@ -287,11 +384,40 @@ async fn send(state: &AppState, profile: Id) -> anyhow::Result<()> {
         queue_email(&mut tx, state, recipient, profile, &kept, queued).await?;
     }
     if let Some(seconds) = again_in {
-        let at = Utc::now() + Duration::milliseconds((seconds * 1_000.0).ceil() as i64);
+        let at = state.clock().database_now()
+            + Duration::milliseconds((seconds * 1_000.0).ceil() as i64);
         hold_until(&mut tx, state, profile, at).await?;
     }
     tx.commit().await?;
-    Ok(())
+    Ok(true)
+}
+
+/// The rows [`mark_due`] would answer now, unmarked.
+async fn due(state: &AppState, profile: Id) -> anyhow::Result<Vec<Row>> {
+    Ok(sqlx::query!(
+        r#"SELECT id AS "id: Id", kind, actor_id AS "actor_id: Id", actors,
+                  object_id AS "object_id: Id", data, channels & 1 <> 0 AS "in_app!"
+           FROM notifications
+           WHERE recipient_id = $1 AND read_at IS NULL AND channels & 2 <> 0
+             AND (emailed_actors IS NULL OR actors > emailed_actors)
+           ORDER BY last_event DESC, id DESC LIMIT $2"#,
+        profile.get(),
+        READ_AT_MOST,
+    )
+    .fetch_all(state.db().rw())
+    .await?
+    .into_iter()
+    .map(|r| Row {
+        id: r.id,
+        kind: r.kind,
+        actor_id: r.actor_id,
+        actors: r.actors,
+        object_id: r.object_id,
+        data: r.data,
+        in_app: r.in_app,
+        wording: None,
+    })
+    .collect())
 }
 
 /// Marks every due row as gone out and reads the newest, with how far
@@ -647,7 +773,7 @@ pub(crate) async fn still_wanted(
     let visible: HashSet<Id> = if objects.is_empty() {
         HashSet::new()
     } else {
-        let Some(ctx) = crate::recipient_ctx(state, profile).await? else {
+        let Some(ctx) = crate::recipients::recipient_ctx(state, profile).await? else {
             return Ok(Wanted::default());
         };
         una_content::visible_ids(state.db(), &ctx, &objects)

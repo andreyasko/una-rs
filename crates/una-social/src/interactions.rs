@@ -200,17 +200,18 @@ pub struct ReactRequest {
 }
 
 /// Locks the counters of `items`, in the order of their ids. Every change
-/// of a reaction or a vote starts here, before it reads or writes the mark:
-/// one that isn't there yet can't be locked itself, so two first ones by a
-/// profile would both count, and changes that took an item's counters in
-/// different orders would wait for each other.
+/// of a reaction, a vote or a favorite starts here, before it reads or writes
+/// the mark: one that isn't there yet can't be locked itself, so two first
+/// ones by a profile would both count, and changes that took an item's
+/// counters in different orders would wait for each other. Answers how many
+/// of the items are there.
 pub(crate) async fn lock_counters(
     conn: &mut sqlx::PgConnection,
     items: &[i64],
-) -> sqlx::Result<()> {
+) -> sqlx::Result<usize> {
     // Each item's own row first, as deleting the item takes them: a new
     // mark refers to that row, and would ask for it after the counters.
-    sqlx::query_scalar!(
+    let held = sqlx::query_scalar!(
         "SELECT s.content_id FROM content c JOIN content_stats s ON s.content_id = c.id
          WHERE c.id = ANY($1) ORDER BY c.id
          FOR KEY SHARE OF c FOR UPDATE OF s",
@@ -218,7 +219,17 @@ pub(crate) async fn lock_counters(
     )
     .fetch_all(conn)
     .await?;
-    Ok(())
+    Ok(held.len())
+}
+
+/// [`lock_counters`] for a mark about to be made on item `id`; `404` when it
+/// was deleted for good since it was read, as a comment is with the last
+/// answer to the one above it.
+async fn lock_marked(conn: &mut sqlx::PgConnection, id: Id) -> Result<()> {
+    match lock_counters(conn, &[id.get()]).await? {
+        0 => Err(Error::not_found("content")),
+        _ => Ok(()),
+    }
 }
 
 /// Reacts to an item, replacing any earlier reaction by the same profile.
@@ -245,7 +256,7 @@ async fn react(
         );
     }
     let mut tx = state.db().rw().begin().await?;
-    lock_counters(&mut tx, &[id.get()]).await?;
+    lock_marked(&mut tx, id).await?;
     let previous = sqlx::query_scalar!(
         "SELECT kind FROM reactions WHERE target_id = $1 AND profile_id = $2",
         id.get(),
@@ -380,7 +391,7 @@ async fn reacted_people(
     let rows = sqlx::query!(
         r#"SELECT r.profile_id AS "profile_id: Id", r.kind, r.created_at FROM reactions r
            WHERE r.target_id = $1 AND ($2::text IS NULL OR r.kind = $2)
-             AND ($3::timestamptz IS NULL OR (r.created_at, r.profile_id) < ($3, $4))
+             AND (r.created_at, r.profile_id) < (COALESCE($3::timestamptz, 'infinity'), $4)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = r.profile_id AND b.blocked_id = $5)
                                                     OR (b.blocker_id = $5 AND b.blocked_id = r.profile_id))
            ORDER BY r.created_at DESC, r.profile_id DESC LIMIT $6"#,
@@ -453,7 +464,7 @@ async fn vote(
 ) -> ApiResult<StatusCode> {
     let (actor, _) = interacting(&state, &viewer, id).await?;
     let mut tx = state.db().rw().begin().await?;
-    lock_counters(&mut tx, &[id.get()]).await?;
+    lock_marked(&mut tx, id).await?;
     let previous = sqlx::query_scalar!(
         "SELECT value FROM votes WHERE target_id = $1 AND profile_id = $2",
         id.get(),
@@ -528,6 +539,7 @@ async fn favorite(
 ) -> ApiResult<StatusCode> {
     let (actor, _) = marking(&state, &viewer, id).await?;
     let mut tx = state.db().rw().begin().await?;
+    lock_marked(&mut tx, id).await?;
     let added = sqlx::query!(
         "INSERT INTO favorites (profile_id, content_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
         actor.get(),
@@ -555,6 +567,7 @@ async fn unfavorite(
 ) -> ApiResult<StatusCode> {
     let actor = viewer.require_profile()?;
     let mut tx = state.db().rw().begin().await?;
+    lock_counters(&mut tx, &[id.get()]).await?;
     let removed = sqlx::query!(
         "DELETE FROM favorites WHERE profile_id = $1 AND content_id = $2",
         actor.get(),
@@ -642,7 +655,7 @@ async fn record_view(
         .map_or_else(|| format!("ip:{}", ip.key()), |a| format!("account:{a}"));
     let mut tx = state.db().rw().begin().await?;
     let first = sqlx::query!(
-        "INSERT INTO view_marks (content_id, viewer, day) VALUES ($1, $2, current_date) ON CONFLICT DO NOTHING",
+        "INSERT INTO view_marks (content_id, viewer, day) VALUES ($1, $2, now()::date) ON CONFLICT DO NOTHING",
         id.get(),
         who,
     )

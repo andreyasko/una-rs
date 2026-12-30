@@ -1,5 +1,205 @@
 # Load results
 
+## 2026-12-27: timelines and feeds over a million activities
+
+The database of the entry below with a million feed posts, one every five
+seconds: 200,000 by one person, 200,000 in one public group, and 60,000 by
+another person who then went quiet, with 100,000 newer ones by others. The
+same machine, a debug server, one request at a time; each figure is the
+statement of a page of 20 as the server's log of plans has it, once under
+`force_custom_plan` and once under `force_generic_plan`. Everything is
+public here.
+
+| First page | Custom plan, ms | Blocks | Generic plan, ms | Blocks |
+|---|---:|---:|---:|---:|
+| Person, guest | 1.1 → 0.4 | 276 → 495 | 945 → 1.8 | 2,014,722 → 495 |
+| Person, member | 1.4 → 1.5 | 546 → 1,017 | 1,351 → 1.7 | 4,415,280 → 1,017 |
+| Group, guest | 1.2 → 1.0 | 292 → 290 | 916 → 0.8 | 2,013,332 → 290 |
+| Group, member | 1.3 → 1.2 | 574 → 572 | 1,472 → 2.3 | 4,413,128 → 572 |
+| Person gone quiet, guest | 76 → 1.5 | 14,335 → 282 | 245 → 1.0 | 601,608 → 282 |
+| Person gone quiet, member | 94 → 1.6 | 14,587 → 558 | 366 → 1.1 | 1,321,692 → 558 |
+| Public feed, guest | 0.7 → 0.2 | 238 → 238 | 410 → 2.5 | 369 → 369 |
+| Public feed, member | 1.7 → 0.3 | 487 → 487 | 405 → 2.1 | 615 → 615 |
+
+- A timeline was `owner_id = $1 OR (actor_id = $1 AND NOT actor_hidden)`,
+  which no index has in order: a page sorted all the profile's activities, or
+  walked the site's newest until it had enough. It is now two lists, what is
+  on the timeline and what the profile did elsewhere, each read in its
+  index's order (`activities_owner`, and the new `activities_actor_elsewhere`,
+  6 MB here). The next pages cost what the first does. The old and the new
+  build answered the same first six pages of five feeds, for a guest and a
+  member under both plans, with posts by one profile on another's timeline,
+  hidden actors and pins among them.
+- A person who only posts on their own timeline and in a busy group reads
+  both lists for a page, twice the blocks at most.
+- The public feed's 0.4 s under a generic plan was Postgres compiling the
+  query (`jit`), whose plan it thought dear; it ran in milliseconds. Servers'
+  connections now start with `jit = off`. Behind PgBouncer in transaction mode
+  that is for the database user to set (`una.example.toml`).
+- Not solved: a feed whose newest activities the reader may not see still
+  reads past them. With everything for members only, a guest on the person's
+  timeline waits 139 ms (custom plan; 70 before) to 767 ms (generic; 531
+  before) for an empty page. With only the oldest 1% public, a member's public
+  feed took 3.3 s and 10 million blocks. No index of activities knows whom an
+  item is for.
+- `RankHot` scored 28,572 activities, a 48-hour window at this rate, in
+  0.6 s. All million in the window (857,143 scored) took 15.5 s and then
+  17.1 s, past the statement's 15; with `jit` off, and the test suite running
+  beside it, 0.7 s and 20 to 22 s.
+
+## 2026-12-27: deep pages under a generic plan
+
+A database of 100,010 people (`una seed --people 100000 --follows 2 --posts 0
+--groups 10`) in which one person has about 100,000 followers, friends, friend
+requests, mutes, dismissed people and notifications, follows as many, and is in
+50,000 conversations; another blocks 100,000, and 33,000 others block one
+each. One group has 90,000 members, one item 100,000 reactions and one event
+as many replies; there are 50,000 groups, 50,000 featured people and 100,000
+workflows. M1 Max, Postgres 18 in a container, no tuning, other work running.
+Each figure is the handler's statement, prepared, with `force_generic_plan`,
+the second of two runs; the deep page starts nine tenths of the way down
+(the inbox, the groups and featured people nine tenths of their 50,000).
+
+| List | Blocks, first page before | Blocks, deep page | Deep page, ms |
+|---|---:|---:|---:|
+| Followers | 214 | 1,002 → 214 | 4.0 → 0.10 |
+| Following | 214 | 1,010 → 214 | 4.1 → 0.10 |
+| A post to followers | 9,010 | 9,801 → 9,013 | 10.6 → 6.7 |
+| Friends | 759 | 759 → 759 | 6.4 → 5.7 |
+| Friend requests | 262 | 705 → 88 | 4.3 → 0.06 |
+| Blocks | 4 | 447 → 4 | 3.7 → 0.03 |
+| Mutes | 4 | 447 → 4 | 3.7 → 0.05 |
+| Dismissed | 4 | 447 → 4 | 3.8 → 0.03 |
+| Notifications | 4 | 1,999 → 5 | 8.9 → 0.05 |
+| Notifications, export | 4 | 1,999 → 5 | 7.8 → 0.03 |
+| Group members | 13 | 2,794 → 11 | 7.4 → 0.05 |
+| Reacted people | 10 | 1,114 → 10 | 6.7 → 0.05 |
+| Attendees | 10 | 1,467 → 10 | 7.1 → 0.05 |
+| Inbox | 192 | 968 → 192 | 4.3 → 0.54 |
+| Groups to discover | 261 | 434 → 87 | 3.6 → 0.05 |
+| Featured people | 210 | 1,122 → 208 | 4.2 → 0.24 |
+| Workflows | 3 | 1,177 → 4 | 6.8 → 0.03 |
+| Sync, notifications | 11 | 1,655 → 13 | 19.6 → 0.61 |
+| Sync, conversations | 9 | 610 → 10 | 8.4 → 0.45 |
+
+- The cursor was `$2 IS NULL OR (created_at, id) < ($2, $3)`, which a custom
+  plan folds away and a generic one can't use as the index's condition: it
+  walked the index from the start and threw away what came before the cursor.
+  It is now a bound that is always there, `(created_at, id) <
+  (COALESCE($2::timestamptz, 'infinity'), $3)`. Custom plans read what they
+  did, and both forms gave the same rows, first and deep, under both plans.
+- Left to choose, Postgres took the generic plan after the usual five runs for
+  the followers, the following, the blocks and a post's fan-out, 7 of 12 runs
+  each, and kept to custom plans for the rest. Which it takes depends on the
+  data's statistics, so on another site's data it may be other lists.
+- Friends are read whole for each page under either plan, 23 ms of 100,000: no
+  index holds a person's friends in the order they were made.
+- With only one person blocking anyone, the planner expects every viewer to
+  block as many, and under a generic plan a page of a group's members reads
+  400,000 blocks before and after. With the blocks spread as above it reads 13.
+- The same change was made to the lists of manifests, packs, signals, agent
+  approvals and rules, and configuration revisions, which were not measured.
+  `cursors_stay_index_conditions` in the guardrails refuses the old form.
+
+## 2026-12-27: emails held for many
+
+The same machine and method as the next entry: 5,000 recipients who take the
+notification in the app and by email, 500 a call, two runs of each.
+
+| Emails already held | Statements for each recipient, before → after | Time for all, before → after |
+|---|---:|---:|
+| None | 2.24 → 0.30 | 2.0 to 2.1 → 1.0 s |
+| One for each | 2.24 → 0.32 | 1.9 to 2.0 → 1.3 to 1.5 s |
+
+- Fifty are queued together, under a lock for each of their recipients, all
+  taken in one statement first. For those who have one waiting, two more
+  statements hold and bring forward theirs; one that is being sent is still
+  followed by itself.
+- `una-notify`'s `redelivery.rs` holds that three cost what one does.
+
+## 2026-12-26: notifications to many
+
+The same machine and database server as below (load average 9 to 10), a
+release build of a test on a database of its own. 5,000 recipients, one in
+ten with a role of its own, are told of one members' item, 500 a call, one
+call after another as one job would make them; three runs, each about
+another item. The statements are what `pg_stat_statements` counted.
+
+| Channels | Statements for each recipient, before → after | Time for all, before → after |
+|---|---:|---:|
+| In the app | 13.0 → 0.24 | 12.2 to 12.9 → 0.9 to 1.5 s |
+| And by email | 15.0 → 2.24 | 13.6 to 15.2 → 1.9 to 3.5 s |
+| And pushed | 17.0 → 2.28 | 14.7 to 15.1 → 2.1 to 2.3 s |
+
+- Fifty are read for and written together: twelve statements, and one more
+  for their pushes' jobs with its notice to the workers. `una-notify`'s
+  `redelivery.rs` holds that three cost what one does.
+- An email was still held for each by itself, two statements. Since
+  27 December they are held together too ("Emails held for many").
+- With only the reads together, a recipient took 8 statements in the app, 10
+  with an email and 12 with a push.
+- A discussion's subscribers are told by a job for each 500, which run side
+  by side; the times here are of one after another.
+- `bin/una/tests/fan_out.rs` tells 50 recipients of 13 kinds of items: whom,
+  on which channels, and the rows, jobs and realtime messages left were the
+  same before and after.
+
+## 2026-12-26: claiming jobs from a long queue
+
+The same machine and database server as below. 100,000 light jobs of twenty
+kinds are due; each claim is the worker's statement, prepared, run and rolled
+back, 15 times or more for each row; the pages are what all but a session's
+first read.
+
+| Claim | Queue | Pages before → after | Time before → after |
+|---|---|---:|---:|
+| Heavy lane, 2 jobs | Light jobs only | 1,831 → 15 | 7 to 16 → 0.1 to 0.2 ms |
+| | One of the kinds paused | 1,832 → 12 | 7 to 25 → 0.1 to 0.2 ms |
+| | 5,000 heavy jobs due first | 1,918 → 38 | 9 to 20 → 0.1 to 0.3 ms |
+| Light lane, 14 jobs | Light jobs only | 2,000 → 171 | 35 to 75 → 0.2 to 0.5 ms |
+| | One of the kinds paused | 2,003 → 173 | 35 to 43 → 0.1 to 0.3 ms |
+| | 5,000 heavy jobs due first | 2,065 → 258 | 36 to 51 → 0.7 to 1.0 ms |
+
+- The light lane was the slower one: the table of paused kinds, empty and so
+  never analyzed, had the planner expect no job to be left, and it read and
+  sorted the whole queue for each claim. Taking those 100,000 is some
+  7,000 such claims.
+- What a light claim still reads is every job it passes over, heavy or of a
+  paused kind, that is due before those it takes: with 5,000 of them, 87 pages
+  more. A kind paused for long with a large backlog slows the lane by as much
+  as it holds, as it did before.
+- The heavy lane has an index of its own (`jobs_ready_kind`). It costs what is
+  queued: 100,000 jobs inserted in one statement take 335 to 444 ms where they
+  took 154 to 265, about 2 µs a job, and with 400,000 queued the table's
+  indexes hold 54 MB where they held 21.
+- Until a queue that was empty when Postgres last analyzed it is analyzed
+  again (a minute, by its defaults), a heavy claim may still read all that is
+  due: 28 to 32 ms here.
+
+## 2026-12-26: old view marks, found by the day
+
+M1 Max, Postgres 18 in Docker through Kiri, on databases of their own, while
+other builds ran (load average 20 to 30): the pages read are the firm
+numbers, the times are ranges over three runs. The clean-up's statement was
+called from a procedure, 5,000 rows a batch, before and after the key of
+`view_marks` began with the day.
+
+| `view_marks` | | Before | After |
+|---|---|---:|---:|
+| 3M rows, 1M of them old | All 201 batches | 1.4 to 2.0 s | 1.9 to 2.6 s |
+| | Slowest batch | 95 to 124 ms | 36 to 53 ms |
+| 5M rows, 20,000 of them old | All 5 batches | 410 to 482 ms | 17 to 19 ms |
+| | The last, which finds nothing | 200 to 264 ms | 0.5 to 0.6 ms |
+| | Pages that last one reads | 38,186 | 243 |
+| 200,000 more marks inserted | | 228 to 257 ms | 258 to 267 ms |
+| Indexes, after filling the 5M | | 248 MB | 385 MB |
+
+- Before, a batch cost what the table holds, and the last one always read all
+  of it; now it costs what it drops. Where a third of the table is old the
+  whole run is no faster.
+- The table keeps one index, so a counted view writes no more of them. It is
+  larger as filled here, because the rows came in the old key's order.
+
 ## 2026-12-24: statements saved in jobs and sessions
 
 Counted by tests on an M1 Max against the compose Postgres, which hold the
@@ -1073,3 +1273,52 @@ What would move these numbers next, in order:
 
 Changes made from this run: the home feed's three sources became one query,
 and a page's author, card, media and viewer lookups run concurrently.
+
+## 2026-12-27: friends in order, hot scores a batch at a time
+
+M1 Max, Postgres 18 in a container, no tuning, other work running.
+
+**Friends.** 100,001 people, one of them with 100,000 friends, half of whom
+signed up before them, and 900,000 friendships in all. The handler's statement
+for a page of 20, prepared, the second of two runs; the deep page starts nine
+tenths of the way down.
+
+| Plan | Page | Blocks, before → after | Time, before → after |
+|---|---|---:|---:|
+| Generic | First | 301,028 → 74 | 138 → 0.1 ms |
+| Generic | Deep | 31,028 → 74 | 22 → 0.2 ms |
+| Custom | First | 1,164 → 74 | 15 → 0.6 ms |
+| Custom | Deep | 1,164 → 74 | 7.6 → 0.1 ms |
+
+- A pair of friends is one row, so a person's friends are two lists. Each has
+  an index in the order the page is in now, and each stops at a page; the two
+  indexes alone changed nothing, since the lists were joined and then sorted.
+  Both forms gave the same rows. One of the indexes takes the place of
+  `friendships_b`, so a friendship costs one more index, not two.
+- For a viewer who blocks 90,000 of the 100,000, with 33,000 other blocks on
+  the site, the old statement had not finished under a generic plan after
+  6 minutes 42 seconds. It takes 53 ms now. Under a custom plan that viewer
+  waits longer than before: 14 → 36 ms, and 13 → 152 ms when nobody else on
+  the site blocks anyone.
+- "Neither blocks the other" as two `NOT EXISTS` in place of one with an `OR`
+  was tried and left: for that viewer a page of followers went from 0.26 s to
+  over 15 s under a generic plan.
+
+**Hot scores.** `RankHot` scores 5,000 posts a statement, not the whole window
+in one, which gave up at the statement's 15 seconds with about 850,000 posts
+to score. The statements run from a function in the database, on rows scored
+before; two runs each.
+
+| Posts in the window, of 858,572 | A statement | Statements | In all | Longest statement |
+|---:|---:|---:|---:|---:|
+| 28,572 | all | 1 | 0.6, 0.6 s | 0.6 s |
+| 28,572 | **5,000** | 6 | 0.7, 0.6 s | 0.2 s |
+| 28,572 | 50,000 | 1 | 0.6, 0.6 s | 0.6 s |
+| 858,572 | all | 1 | 16, 17 s | 17 s |
+| 858,572 | **5,000** | 172 | 17, 18 s | 0.2 s |
+| 858,572 | 50,000 | 18 | 17, 20 s | 1.3 s |
+
+- A batch is found first and scored by its range of ids. Joining the found rows
+  themselves was tried: Postgres read all of `content_stats` for each batch (44
+  s in all at 5,000), and on tables it had no statistics of, as after an
+  import, it compared each post with every other: 25 to 80 s for 50,000.

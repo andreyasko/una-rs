@@ -27,9 +27,9 @@ const LISTS: PeopleList[] = ['blocks', 'mutes', 'dismissed'];
 
 export function BlockedSection(props: { me: Me }): JSX.Element {
     return (
-        <Show when={activeProfile(props.me)} keyed>
-            {(p) => (
-                <div class="settings-body" data-ui="settings-blocked" data-profile={p.id}>
+        <Show when={activeProfile(props.me)?.id} keyed>
+            {(id) => (
+                <div class="settings-body" data-ui="settings-blocked" data-profile={id}>
                     <For each={LISTS}>{(list) => <People list={list} />}</For>
                 </div>
             )}

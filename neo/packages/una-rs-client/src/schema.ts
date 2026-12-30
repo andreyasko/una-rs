@@ -516,8 +516,9 @@ export interface paths {
         };
         get?: never;
         /**
-         * Puts an upload in a branding slot. The image that was there is let go
-         *     and expires like any unattached upload.
+         * Puts an upload in a branding slot. The image that was there expires like
+         *     any unattached upload, unless something else still shows it: another slot,
+         *     a profile, a page's cover or a message.
          */
         put: operations["setBrandingImage"];
         post?: never;
@@ -1090,7 +1091,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Requeues all dead jobs (optionally limited to one kind), skipping unique-key conflicts. */
+        /**
+         * Requeues all dead jobs (optionally limited to one kind), skipping unique-key conflicts.
+         * @description The workflows that failed when these jobs died go on, as with `retryJob`.
+         *     Of several that failed under one key, only the newest does.
+         */
         post: operations["retryDeadJobs"];
         delete?: never;
         options?: never;
@@ -1109,7 +1114,11 @@ export interface paths {
         get: operations["getJob"];
         put?: never;
         post?: never;
-        /** Deletes a single dead or queued job; refuses a running job. */
+        /**
+         * Deletes a single dead or queued job; refuses a running job.
+         * @description The workflow a queued job would have gone on with is cancelled. One whose
+         *     job is dead has failed already, and can't be resumed without that job.
+         */
         delete: operations["forgetJob"];
         options?: never;
         head?: never;
@@ -1125,7 +1134,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Requeues a single dead or waiting job immediately, resetting attempts and error. */
+        /**
+         * Requeues a single dead or waiting job immediately, resetting attempts and error.
+         * @description A workflow that failed when this job died goes on from the step it had come
+         *     to; that is `409` `job_unique_key_taken` while another workflow is active
+         *     under its key. A job that wakes a waiting workflow keeps its time.
+         */
         post: operations["retryJob"];
         delete?: never;
         options?: never;
@@ -2734,7 +2748,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Deletes a comment: its author, the author of the item it's on, or a moderator. */
+        /**
+         * Deletes a comment: its author, the author of the item it's on, a
+         *     moderator of the group the item is in, or staff. One with replies stays
+         *     as a placeholder (`Comment.deleted`), so that they can still be read.
+         */
         delete: operations["deleteComment"];
         options?: never;
         head?: never;
@@ -2770,6 +2788,27 @@ export interface paths {
         get: operations["getClientConfiguration"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sends the site a message. It is emailed to the address the site set for
+         *     them, or else to its first administrator, and to nobody else. Five an
+         *     hour may be sent from one address, and a hundred to the site.
+         */
+        post: operations["sendContactMessage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3562,7 +3601,10 @@ export interface paths {
          */
         put: operations["rsvpEvent"];
         post?: never;
-        /** Withdraws the acting profile's answer, if it gave one. */
+        /**
+         * Withdraws the acting profile's answer, if it gave one: `204` either way,
+         *     also for an event it can't see or that isn't there.
+         */
         delete: operations["withdrawEventRsvp"];
         options?: never;
         head?: never;
@@ -3906,6 +3948,7 @@ export interface paths {
          * Invites a person or organization. Any member may invite into an open
          *     group; where joining needs approval or an invitation, moderators and
          *     above do. Inviting someone who asked to join, as a moderator, lets them in.
+         *     Only an invitation that wasn't there counts against the hourly limit.
          * @description Not across a block: `403 blocked` when the viewer blocks the profile,
          *     `404` when it blocks the viewer, as for a profile that isn't there.
          */
@@ -4164,7 +4207,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The invitations the viewer sent, newest first. */
+        /**
+         * The invitations the viewer sent, newest first. One is deleted 90 days
+         *     after `expires_at`, used or not.
+         */
         get: operations["listMyInvites"];
         put?: never;
         /** Invites someone: emails them the sign-up link, or returns it to share. */
@@ -4203,8 +4249,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Requests for invitations, newest first. Staff with `invites.manage`, or
-         *     Studio's extensions part.
+         * Requests for invitations, newest first. One is deleted 90 days after it
+         *     was decided. Staff with `invites.manage`, or Studio's extensions part.
          */
         get: operations["listInviteRequests"];
         put?: never;
@@ -5227,7 +5273,11 @@ export interface paths {
         get: operations["getMedia"];
         put?: never;
         post?: never;
-        /** Deletes one of your uploads that isn't attached to anything yet. */
+        /**
+         * Deletes one of your uploads that nothing uses.
+         * @description One attached to an item, or in use as an avatar, a cover, one of the
+         *     site's images or a message's file, is `404`.
+         */
         delete: operations["deleteMedia"];
         options?: never;
         head?: never;
@@ -5349,8 +5399,8 @@ export interface paths {
         put?: never;
         /**
          * Approves or rejects an item of any kind waiting for a moderator, such as
-         *     one the spam check held. Its module learns of an approval through its
-         *     moderation hook. Moderators only.
+         *     one the spam check held. An album's photos and videos are decided with
+         *     it. Moderators only.
          */
         post: operations["decidePendingContent"];
         delete?: never;
@@ -6050,7 +6100,11 @@ export interface paths {
         delete: operations["deleteProfile"];
         options?: never;
         head?: never;
-        /** Edits a profile the account owns, or any profile with `edit_any`. */
+        /**
+         * Edits a profile the account owns, or any profile with `edit_any`. While
+         *     the profile or who acts is suspended, only its texts are cleared and who
+         *     may see or write to it changed.
+         */
         patch: operations["updateProfile"];
         trace?: never;
     };
@@ -6459,7 +6513,9 @@ export interface paths {
          *     them). The answer is always a `sync` frame shaped like `POST /sync`'s,
          *     and more follow as things change. `protocol` is the frames' version the
          *     client speaks, 1 when left out; that first `sync` frame says the version
-         *     the connection uses in its own `protocol`, beside `data`. A version the
+         *     the connection uses in its own `protocol`, beside `data`, and in `rights`
+         *     what the account may do by now; a later one says `rights` again once that
+         *     is another. Where `getMe` answered another, ask it again. A version the
          *     server no longer speaks is answered with an `error` frame,
          *     `unsupported_protocol`, and the socket closes with 4400.
          *
@@ -7290,7 +7346,10 @@ export interface components {
             kind: string;
             status: components["schemas"]["WorkflowStatus"];
             unique_key: string | null;
-            /** @description Why the workflow is currently waiting (`sleep`, `event`, or `approval`). */
+            /**
+             * @description What a waiting workflow waits for (`sleep`, `event`, or `approval`). Also
+             *     set on one that failed as its wait ran out, with what it waited for.
+             */
             wait_kind: string | null;
             wait_step: string | null;
             wait_key: string | null;
@@ -7316,6 +7375,10 @@ export interface components {
             output_json: string | null;
             error: string | null;
             unique_key: string | null;
+            /**
+             * @description What a waiting workflow waits for (`sleep`, `event`, or `approval`). Also
+             *     set on one that failed as its wait ran out, with what it waited for.
+             */
             wait_kind: string | null;
             wait_step: string | null;
             wait_key: string | null;
@@ -7818,7 +7881,10 @@ export interface components {
             accent_color: string;
         };
         BrandingImageRequest: {
-            /** @description An image the admin uploaded and hasn't attached to anything else. */
+            /**
+             * @description An image the admin uploaded and hasn't attached to an item. One may be
+             *     in several slots.
+             */
             media_id: components["schemas"]["Id"];
         };
         BulkForgetResponse: {
@@ -8068,10 +8134,11 @@ export interface components {
             /** Format: date-time */
             edited_at: string | null;
             /**
-             * @description A placeholder: its author deleted their profile or account with
-             *     what they wrote (`delete_content`), and it was kept, with no words
-             *     and no author, because replies hang under it; it goes once none is
-             *     left. It can't be edited.
+             * @description A placeholder: the comment was deleted, or its author's profile or
+             *     account was with what they wrote (`delete_content`), and it was
+             *     kept, with no words and no author, because replies hang under it; it
+             *     goes once none is left. It is counted as the comments shown are, and
+             *     can't be edited or deleted (`404`).
              *     Left out for every other comment.
              */
             deleted?: boolean;
@@ -9095,8 +9162,10 @@ export interface components {
              */
             label_key: string | null;
             /**
-             * @description A value must be given while the field is shown. Fields without a
-             *     condition are also in the schema's `required`.
+             * @description A value must be given while the field is shown. In a new item's form,
+             *     fields without a condition are also in the schema's `required`; an
+             *     edit's body requires nothing, so there it says the field can be
+             *     changed and not emptied.
              */
             required?: boolean;
             /**
@@ -9954,6 +10023,13 @@ export interface components {
             /** @description For web sessions: the token to send as `X-CSRF-Token`. */
             csrf_token: string | null;
             /**
+             * @description Names `roles`, `permissions` and `studio_roles` together: another
+             *     value, others. The realtime socket's first `sync` frame says it as it
+             *     is then, in its own `rights`, and a later one once it is another, so a
+             *     client that got something else here asks again.
+             */
+            rights: string;
+            /**
              * Format: date-time
              * @description Until when this session may make sensitive changes without
              *     confirming again (`confirmIdentity`); `null` when it may not.
@@ -10453,6 +10529,20 @@ export interface components {
         NewComment: {
             body: string;
             parent_id?: components["schemas"]["Id"] | null;
+        };
+        /**
+         * @description What someone writes to the site. Lengths are in characters, without the
+         *     spaces around.
+         */
+        NewContactMessage: {
+            /** @description Who writes, on one line. */
+            name: string;
+            /** @description Where the site may answer. */
+            email: string;
+            /** @description What it's about, on one line. */
+            subject: string;
+            /** @description Plain text. */
+            body: string;
         };
         /**
          * @description A conversation to start.
@@ -11192,7 +11282,13 @@ export interface components {
              * @description When it was refunded in full and what it gave was taken back.
              */
             refunded_at: string | null;
+            failure: components["schemas"]["OrderFailure"] | null;
         };
+        /**
+         * @description Why an order didn't go through, or was paid and gave nothing.
+         * @enum {string}
+         */
+        OrderFailure: "checkout_not_opened" | "payment_failed" | "mismatch" | "paid_mismatch" | "undelivered" | "duplicate_subscription";
         /**
          * @description Where an order stands.
          * @enum {string}
@@ -11974,7 +12070,12 @@ export interface components {
             media_ids?: components["schemas"]["Id"][] | null;
             comments_enabled?: boolean | null;
             status?: components["schemas"]["PostStatus"] | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the post is published, in the future: with the `status`
+             *     `scheduled`, or alone to move a post that is scheduled already.
+             *     Otherwise it changes nothing.
+             */
             publish_at?: string | null;
         };
         /** @enum {string} */
@@ -12029,7 +12130,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "agent_budget_exceeded" | "agent_high_severity_limit" | "agent_stopped" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "approval_digest_mismatch" | "approval_not_pending" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "category_taken" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "feature_off" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_refundable" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payment_unknown" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "profile_tabs_full" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "refunded" | "registration_closed" | "replaced" | "requests_closed" | "required_by" | "revision_conflict" | "saved_views_full" | "revision_digest_mismatch" | "revision_not_draft" | "revision_not_published" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "subscribed" | "subscription_ended" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "type_digest_mismatch" | "type_disabled" | "type_incompatible_change" | "type_not_draft" | "pack_digest_mismatch" | "pack_not_draft" | "signal_key_taken" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken" | "workflow_not_active" | "workflow_not_waiting";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "agent_budget_exceeded" | "agent_high_severity_limit" | "agent_stopped" | "already_member" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "approval_digest_mismatch" | "approval_not_pending" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "category_taken" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_closed" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "feature_off" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "handle_taken" | "has_subcategories" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_refundable" | "not_repostable" | "not_resolvable" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payment_unknown" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "profile_tabs_full" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "refunded" | "registration_closed" | "replaced" | "requests_closed" | "required_by" | "revision_conflict" | "saved_views_full" | "revision_digest_mismatch" | "revision_not_draft" | "revision_not_published" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "subscribed" | "subscription_ended" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "type_digest_mismatch" | "type_disabled" | "type_incompatible_change" | "type_not_draft" | "pack_digest_mismatch" | "pack_not_draft" | "signal_key_taken" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken" | "workflow_not_active" | "workflow_not_waiting";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -13582,12 +13683,14 @@ export interface components {
             /**
              * @description Whether the profile may answer requests to join, list who asked,
              *     was invited or is banned, remove and ban members whose role is
-             *     below its own, and make invite links: moderators and above.
+             *     below its own, and, when it may invite, make invite links:
+             *     moderators and above.
              */
             can_moderate: boolean;
             /**
              * @description Whether the profile may invite people: any member of an open
-             *     group, moderators and above of any other.
+             *     group, moderators and above of any other, whose role on the site
+             *     allows it.
              */
             can_invite: boolean;
             /**
@@ -13649,16 +13752,29 @@ export interface components {
                 [key: string]: string;
             };
         };
-        /** @description A landing's intro: plain text with the site's name in place, its picture, and whether the viewer is signed in (a member is shown the way to their dashboard), with the words in other languages by locale. */
+        /** @description A landing's intro: plain text with the site's name in place, its picture and button, and whether the viewer is signed in (a member is shown the way to their dashboard), with the words in other languages by locale. */
         IntroBlockData: {
             title: string;
             slogan: string;
+            /** @description Whether to draw `picture`. */
             illustration: boolean;
+            /**
+             * @description Basic shapes, or a phone with a sample feed beside the words.
+             * @enum {string}
+             */
+            picture: "shapes" | "phone";
+            /** @description The button under the words, if there is one. `href` is a path on this site or an http or https address. */
+            action: {
+                label: string;
+                href: string;
+            } | null;
             signed_in: boolean;
             translations?: {
                 [key: string]: {
                     title: string;
                     slogan: string;
+                    /** @description The button's label; the default's when it isn't here. */
+                    action?: string;
                 };
             };
         };
@@ -13734,6 +13850,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         AlbumsItemsBlock: {
             id: components["schemas"]["Id"];
@@ -13807,6 +13931,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         AlbumsListBlock: {
             id: components["schemas"]["Id"];
@@ -13880,6 +14012,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         AlbumsViewBlock: {
             id: components["schemas"]["Id"];
@@ -13953,6 +14093,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         DiscussionsCategoriesBlock: {
             id: components["schemas"]["Id"];
@@ -14026,6 +14174,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         DiscussionsListBlock: {
             id: components["schemas"]["Id"];
@@ -14099,6 +14255,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         DiscussionsParticipantsBlock: {
             id: components["schemas"]["Id"];
@@ -14172,6 +14336,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         DiscussionsViewBlock: {
             id: components["schemas"]["Id"];
@@ -14245,6 +14417,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         EventsAttendeesBlock: {
             id: components["schemas"]["Id"];
@@ -14318,6 +14498,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         EventsListBlock: {
             id: components["schemas"]["Id"];
@@ -14391,6 +14579,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         EventsViewBlock: {
             id: components["schemas"]["Id"];
@@ -14464,6 +14660,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         FieldsProfileInfoBlock: {
             id: components["schemas"]["Id"];
@@ -14537,6 +14741,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         FilesListBlock: {
             id: components["schemas"]["Id"];
@@ -14610,6 +14822,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         FilesViewBlock: {
             id: components["schemas"]["Id"];
@@ -14683,6 +14903,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         GroupsListBlock: {
             id: components["schemas"]["Id"];
@@ -14756,6 +14984,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         GroupsViewBlock: {
             id: components["schemas"]["Id"];
@@ -14829,6 +15065,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         IdentityDashboardBlock: {
             id: components["schemas"]["Id"];
@@ -14902,6 +15146,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         IdentityPeopleBlock: {
             id: components["schemas"]["Id"];
@@ -14975,6 +15227,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         IdentityProfileBlock: {
             id: components["schemas"]["Id"];
@@ -15048,6 +15308,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         IdentitySessionsBlock: {
             id: components["schemas"]["Id"];
@@ -15121,6 +15389,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         InvitesMineBlock: {
             id: components["schemas"]["Id"];
@@ -15194,6 +15470,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         LayoutFormBlock: {
             id: components["schemas"]["Id"];
@@ -15267,6 +15551,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         LayoutIntroBlock: {
             id: components["schemas"]["Id"];
@@ -15340,6 +15632,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         LayoutMenuBlock: {
             id: components["schemas"]["Id"];
@@ -15413,6 +15713,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         LayoutTextBlock: {
             id: components["schemas"]["Id"];
@@ -15486,6 +15794,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         NotifyListBlock: {
             id: components["schemas"]["Id"];
@@ -15559,6 +15875,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         NotifySettingsBlock: {
             id: components["schemas"]["Id"];
@@ -15632,6 +15956,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         PhotosListBlock: {
             id: components["schemas"]["Id"];
@@ -15705,6 +16037,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         PhotosViewBlock: {
             id: components["schemas"]["Id"];
@@ -15778,6 +16118,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         PostsCategoriesBlock: {
             id: components["schemas"]["Id"];
@@ -15851,6 +16199,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         PostsListBlock: {
             id: components["schemas"]["Id"];
@@ -15924,6 +16280,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         PostsViewBlock: {
             id: components["schemas"]["Id"];
@@ -15997,6 +16361,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         SearchContentBlock: {
             id: components["schemas"]["Id"];
@@ -16070,6 +16442,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         SearchProfilesBlock: {
             id: components["schemas"]["Id"];
@@ -16143,6 +16523,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         SocialCommentsBlock: {
             id: components["schemas"]["Id"];
@@ -16216,6 +16604,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         TimelineFeedPostBlock: {
             id: components["schemas"]["Id"];
@@ -16289,6 +16685,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         TimelineForYouBlock: {
             id: components["schemas"]["Id"];
@@ -16362,6 +16766,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         TimelineHomeBlock: {
             id: components["schemas"]["Id"];
@@ -16435,6 +16847,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         TimelineHotBlock: {
             id: components["schemas"]["Id"];
@@ -16508,6 +16928,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         TimelinePostBlock: {
             id: components["schemas"]["Id"];
@@ -16581,6 +17009,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         TimelineProfileBlock: {
             id: components["schemas"]["Id"];
@@ -16654,6 +17090,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         TimelinePublicBlock: {
             id: components["schemas"]["Id"];
@@ -16727,6 +17171,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         VideosListBlock: {
             id: components["schemas"]["Id"];
@@ -16800,6 +17252,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         VideosViewBlock: {
             id: components["schemas"]["Id"];
@@ -16873,6 +17333,14 @@ export interface components {
              *     sets. It is no part of a view, so not one of `address`.
              */
             searchable: boolean;
+            /**
+             * @description A segment of the page's path is among the block's parameters: it is
+             *     about what the address names. A person's, a group's or an item's own
+             *     block that says `true` is what the page is about, and its `404` is
+             *     the page's; one an admin set to a certain person or group says
+             *     `false`.
+             */
+            from_path: boolean;
         };
         /** @description What a `discussions.reply` notification carries. */
         DiscussionReplyNote: {
@@ -23539,7 +24007,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `revision_not_published`, `core_module`, `required_by`, or `missing_dependency`. */
+            /** @description `revision_not_published`, `revision_conflict` (another revision was published meanwhile: try again), `core_module`, `required_by`, or `missing_dependency`. */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
@@ -25264,7 +25732,7 @@ export interface operations {
                 status?: components["schemas"]["WorkflowStatus"];
                 /** @description Filter by exact workflow kind (for example `agents.plan_run`). */
                 kind?: string;
-                /** @description Filter waiting workflows by wait kind (`sleep`, `event`, `approval`). */
+                /** @description Only the workflows waiting now, by wait kind (`sleep`, `event`, `approval`). */
                 wait_kind?: string;
             };
             header?: {
@@ -26858,6 +27326,64 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    sendContactMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewContactMessage"];
+            };
+        };
+        responses: {
+            /** @description Received. */
+            202: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `permission_denied`, or `contact_closed`: the site has nobody to send it to. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity. */
+            422: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests. */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listAudienceRoles: {
         parameters: {
             query?: never;
@@ -28341,6 +28867,16 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description `account_suspended`: who may send nothing isn't said to be typing. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found. */
             404: {
                 headers: {
@@ -29451,6 +29987,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description As for `openGroupConversation`. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No such event, or the viewer neither organizes nor answered it. */
             404: {
                 headers: {
@@ -29504,7 +30050,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `profile_required`. */
+            /** @description `profile_required` or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -29563,16 +30109,6 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             /** @description `profile_required`. */
             403: {
-                headers: {
-                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Not Found. */
-            404: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                     [name: string]: unknown;
@@ -30646,6 +31182,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description A limited standing starts no talk, and `account_suspended` doesn't get back in one. */
+            403: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description No such group, or the viewer isn't an active member of it. */
             404: {
                 headers: {
@@ -30697,7 +31243,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `blocked`, `banned` or `permission_denied`. */
+            /** @description `blocked`, `banned`, `permission_denied` or `quota_used_up`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -30711,6 +31257,16 @@ export interface operations {
             404: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `already_member`. */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -31042,7 +31598,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description `banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff. */
+            /** @description `account_suspended`, `banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -36273,7 +36829,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description Forbidden. */
+            /** @description `permission_denied`, or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -36346,7 +36902,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description Forbidden. */
+            /** @description `permission_denied`, or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -36587,7 +37143,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description Forbidden. */
+            /** @description `permission_denied`, or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -37381,7 +37937,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description Forbidden. */
+            /** @description `permission_denied`, or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -37493,7 +38049,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            /** @description Forbidden. */
+            /** @description `permission_denied`, or `account_suspended`. */
             403: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];

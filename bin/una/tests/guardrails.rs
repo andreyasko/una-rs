@@ -1894,6 +1894,14 @@ async fn check_budgets(app: &TestApp, pool: &PgPool, warm: bool) {
     budgets_hold(app, &world, BUDGETS, warm).await;
 }
 
+/// The caches at the longest lives a server may give them. A slow run
+/// outlasts the default ones, and what expired between asking for a page
+/// and counting it would be counted as the page's own query.
+fn keep_caches_warm(config: &mut una_kernel::Config) {
+    config.cache.sessions_seconds = 300;
+    config.cache.items_seconds = 3_600;
+}
+
 /// Closes ana's profile to all but her friends.
 async fn close_ana(app: &TestApp, world: &World) {
     ok(
@@ -1963,7 +1971,7 @@ async fn test_apps_write_no_node_claim(pool: PgPool) {
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn list_routes_cost_a_fixed_number_of_queries_with_caches(pool: PgPool) {
-    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let app = TestApp::with_modules(&pool, modules::all(), keep_caches_warm).await;
     check_budgets(&app, &pool, true).await;
 }
 
@@ -1979,7 +1987,7 @@ async fn list_routes_cost_a_fixed_number_of_queries_without_caches(pool: PgPool)
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_closed_profile_costs_its_viewer_one_query_more_with_caches(pool: PgPool) {
-    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let app = TestApp::with_modules(&pool, modules::all(), keep_caches_warm).await;
     check_closed_budgets(&app, &pool, true).await;
 }
 
@@ -2084,7 +2092,7 @@ async fn item_budgets_hold(app: &TestApp, world: &World, budgets: &[ItemBudget],
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn item_routes_cost_their_budget_with_caches(pool: PgPool) {
-    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let app = TestApp::with_modules(&pool, modules::all(), keep_caches_warm).await;
     check_item_budgets(&app, &pool, true).await;
 }
 
@@ -2136,6 +2144,83 @@ async fn what_refers_to_a_person_says_how_it_is_erased(pool: PgPool) {
         });
         assert!(checked.await.is_err(), "{column}");
     }
+}
+
+/// A restored site behaves as the one it came from: pg_dump writes
+/// `IS DISTINCT FROM` without naming the operator, so on a citext column a
+/// restore compares text, case and all. Such a condition folds the case in
+/// text itself: `lower(NEW.handle::text)`.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn trigger_conditions_survive_a_restore(pool: PgPool) {
+    let changed_by_a_restore = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT t.tgname::text FROM pg_trigger t
+             JOIN pg_attribute a ON a.attrelid = t.tgrelid AND a.atttypid = 'citext'::regtype
+             WHERE NOT t.tgisinternal
+               AND pg_get_triggerdef(t.oid)
+                   ~* ('(old|new)\\.' || a.attname || ' IS (NOT )?DISTINCT FROM|DISTINCT FROM (old|new)\\.' || a.attname || '\\M')
+             ORDER BY 1",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(changed_by_a_restore().await, Vec::<String>::new());
+    sqlx::raw_sql(
+        "CREATE TRIGGER planted AFTER UPDATE ON profiles FOR EACH ROW
+             WHEN (NEW.handle IS DISTINCT FROM OLD.handle)
+             EXECUTE FUNCTION identity_refuse_retired_handle()",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(changed_by_a_restore().await, ["planted"]);
+}
+
+/// A member's export is a copy of what the site holds about them: every
+/// column that refers to a person, and every content kind's table, says
+/// which part of it has the rows, or why none does
+/// (`guardrails::PLATFORM_EXPORT`, which a site's run of the same check has
+/// too).
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_the_site_holds_of_a_person_is_in_their_export(pool: PgPool) {
+    use guardrails::Exported;
+
+    let app = std::sync::Arc::new(TestApp::with_modules(&pool, modules::all(), |_| {}).await);
+    guardrails::export_is_declared(&app, &[]).await;
+
+    // A table nobody spoke for fails, and so does a new kind's, which
+    // names no one: its author is on `content`.
+    let refused = |column: &'static str, declared: Vec<(&'static str, Exported)>| {
+        let (app, pool) = (app.clone(), pool.clone());
+        async move {
+            let sql = format!("DROP TABLE IF EXISTS planted; CREATE TABLE planted ({column})");
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+                .execute(&pool)
+                .await
+                .unwrap();
+            tokio::spawn(async move { guardrails::export_is_declared(&app, &declared).await })
+                .await
+                .is_err()
+        }
+    };
+    let person = "profile_id bigint REFERENCES profiles (id) ON DELETE CASCADE";
+    let kind = "id bigint PRIMARY KEY REFERENCES content (id) ON DELETE CASCADE, body text";
+    assert!(refused(person, vec![]).await);
+    assert!(refused(kind, vec![]).await);
+    assert!(!refused(person, vec![("planted.profile_id", Exported::In("posts"))]).await);
+    assert!(!refused(kind, vec![("planted.id", Exported::Out("a test's"))]).await);
+    // A part that no module makes holds nothing.
+    assert!(refused(kind, vec![("planted.id", Exported::In("planted"))]).await);
+}
+
+/// A site that leaves a module out isn't asked for the module's part.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_left_out_modules_part_of_the_export_is_not_missed(pool: PgPool) {
+    let mut fewer = modules::all();
+    fewer.retain(|m| m.manifest().name != "agents");
+    let app = TestApp::with_modules(&pool, fewer, |_| {}).await;
+    guardrails::export_is_declared(&app, &[]).await;
 }
 
 /// Discovery states the limits the socket enforces, from the same constants,
@@ -2406,8 +2491,8 @@ fn deprecated_operations_have_dates_and_six_months_notice() {
 const NAMES_ROLES: &[(&str, usize, &str)] = &[
     (
         "crates/una-acl/src/lib.rs",
-        22,
-        "makes admin a default holder of every member permission, grants and revokes roles of accounts and profiles (one, or an account and all its profiles), locks the admins (by their accounts' and active profiles' grants) with the owners and keeps the last admin",
+        25,
+        "makes admin a default holder of every member permission, grants and revokes roles of accounts and profiles (one, or an account and all its profiles), locks the admins (by their accounts' and active profiles' grants) with the owners and keeps the last admin, and finds the first admin, whom the site is reached through",
     ),
     (
         "crates/una-admin/src/accounts.rs",
@@ -2534,6 +2619,11 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
         "tells a buyer which of the roles on sale they hold and until when, their own and nobody \
          else's; nothing is allowed by it",
     ),
+    (
+        "modules/contact/src/lib.rs",
+        2,
+        "declares who may write to the site by default, written out since `roles::EVERYONE` leaves suspended people out; not a check",
+    ),
 ];
 
 /// Every power is a declared permission (docs/access-model.md): a check
@@ -2623,6 +2713,28 @@ fn calls_out_have_spans() {
     );
 }
 
+/// Deep pages cost what first ones do under a generic plan too.
+#[test]
+fn cursors_stay_index_conditions() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    guardrails::cursors_stay_index_conditions(
+        &root,
+        &["crates", "modules", "bin"],
+        &[
+            (
+                "crates/una-admin/src/audit_log.rs",
+                2,
+                "`until` is a filter; the page's bound is on the id",
+            ),
+            (
+                "crates/una-search/src/lib.rs",
+                1,
+                "people found are ordered by how well they match, which no index holds",
+            ),
+        ],
+    );
+}
+
 /// Hot-path queries across feeds, search, sync, jobs, auth, social graph and
 /// agents must have supporting indexes and never fall back to an unexpected
 /// `Seq Scan` on seeded data after `ANALYZE`.
@@ -2699,7 +2811,12 @@ async fn hot_queries_use_indexes(pool: PgPool) {
         },
         guardrails::ExplainCheck {
             name: "jobs_claim_ready",
-            sql: "SELECT id FROM jobs WHERE status = 'queued' AND run_at <= now() AND NOT EXISTS (SELECT 1 FROM paused_job_kinds p WHERE p.kind = jobs.kind) ORDER BY run_at, id LIMIT 10".into(),
+            sql: "SELECT id FROM jobs WHERE status = 'queued' AND run_at <= now() AND NOT COALESCE(kind = ANY (ARRAY(SELECT p.kind FROM paused_job_kinds p UNION ALL SELECT unnest('{media.video}'::text[]))), false) ORDER BY run_at, id LIMIT 10".into(),
+            allowed_seq_scans: &["paused_job_kinds"],
+        },
+        guardrails::ExplainCheck {
+            name: "jobs_claim_heavy",
+            sql: "SELECT due.id FROM unnest('{media.video}'::text[]) AS heavy (kind) CROSS JOIN LATERAL (SELECT j.id, j.run_at FROM jobs j WHERE j.status = 'queued' AND (j.kind, j.run_at) >= (heavy.kind, '-infinity'::timestamptz) AND (j.kind, j.run_at) <= (heavy.kind, now()) ORDER BY j.kind, j.run_at, j.id LIMIT 2) due WHERE NOT EXISTS (SELECT 1 FROM paused_job_kinds p WHERE p.kind = heavy.kind) ORDER BY due.run_at, due.id LIMIT 2".into(),
             allowed_seq_scans: &["paused_job_kinds"],
         },
         guardrails::ExplainCheck {

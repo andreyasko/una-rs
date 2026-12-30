@@ -1,4 +1,5 @@
 {% import "macros.html" as m %}
 {% set d = block.data %}
 {% call m.frame(block, "discussion") %}<article class="item discussion" data-id="{{ d.id }}">
-<h1>{{ d.title }}</h1>{{ m.byline(d.author, d.created_at, none) }}{% if d.body_html %}<div class="body prose">{{ d.body_html|safe }}</div>{% endif %}</article>{% endcall %}
+{% if d.pinned or d.locked or d.resolved %}<p class="discussion-badges">{% for mark in ["pinned", "locked", "resolved"] if d[mark] %}<span class="chip accent">{{ t("web.discussions." ~ mark) }}</span>{% endfor %}</p>{% endif %}
+<h1>{{ d.title }}</h1>{{ m.byline(d.author, d.created_at, none) }}{% if d.body_html %}<div class="body prose">{{ d.body_html|safe }}</div>{% endif %}{{ m.poll(d.poll) }}</article>{% endcall %}

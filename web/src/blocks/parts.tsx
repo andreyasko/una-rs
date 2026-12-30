@@ -37,10 +37,13 @@ export type Block = {
     /** The page's header has its name and cover (an event's page). */
     headed?: boolean;
     compact?: boolean;
+    /** Where the page is, on a guest's: what a link to sign in comes back to. */
+    path?: string;
     /** The main column's last block: a list reads its next page as its end is scrolled to, as the feed does. */
     endless?: boolean;
 };
-export type BlockProps = { block: Block; search?: string; basePath?: string };
+/** `member` when a member's page draws it: dates are then in their language and time zone, not as the server wrote them. */
+export type BlockProps = { block: Block; search?: string; basePath?: string; member?: boolean };
 
 type Profile = Schemas['Profile'];
 type Media = Schemas['Media'];
@@ -60,8 +63,11 @@ const BASES: Record<string, string> = {
     event: 'events',
 };
 
-/** Where an item's page is, by its kind. */
-export const itemHref = (kind: string, id: string) => `/${BASES[kind] ?? 'feed-posts'}/${id}`;
+/** Where an item's page is, by its kind; none for a kind a site adds, which has no page here. */
+export const itemPath = (kind: string, id: string) => (BASES[kind] ? `/${BASES[kind]}/${id}` : undefined);
+
+/** The same for a list's own kinds, which all have one. */
+export const itemHref = (kind: string, id: string) => itemPath(kind, id)!;
 
 /** The day of a timestamp, as the server writes it. */
 export const day = (at: string) => at.slice(0, 10);
@@ -256,19 +262,59 @@ export function Image(props: { m: Media | null | undefined; alt: string }): JSX.
     );
 }
 
+/** A poll as it stands, to be read: voting is a member's (social/poll.tsx). */
+export function Poll(props: { poll: Schemas['Poll'] | null | undefined }): JSX.Element {
+    return (
+        <Show when={props.poll}>
+            {(p) => (
+                <section data-ui="poll">
+                    <p>
+                        <strong>{p().question}</strong>
+                    </p>
+                    <Show
+                        when={p().results_visible}
+                        fallback={
+                            <ul>
+                                <For each={p().options}>{(o) => <li>{o.title}</li>}</For>
+                            </ul>
+                        }
+                    >
+                        <dl class="info">
+                            <For each={p().options}>
+                                {(o) => (
+                                    <>
+                                        <dt>{o.title}</dt>
+                                        <dd>{o.votes}</dd>
+                                    </>
+                                )}
+                            </For>
+                        </dl>
+                    </Show>
+                    <p class="muted small">
+                        {t('web.social.votes')}: {p().voters}
+                        <Show when={!p().results_visible}> · {t('web.poll.hidden')}</Show>
+                    </p>
+                </section>
+            )}
+        </Show>
+    );
+}
+
 export function ItemHeading(props: { top: boolean | undefined; class?: string; children: JSX.Element }): JSX.Element {
     return props.top ? <h2 class={props.class}>{props.children}</h2> : <h3 class={props.class}>{props.children}</h3>;
 }
 
 export function ActivityCard(props: { a: Activity; top?: boolean }): JSX.Element {
     const o = () => props.a.object;
-    const href = () => itemHref(o().kind, o().id);
+    const href = () => itemPath(o().kind, o().id);
     return (
         <article class="item activity" data-id={props.a.id}>
             <Byline p={o().author ?? props.a.actor} at={o().published_at ?? props.a.created_at} href={href()} />
             <Show when={o().card.title}>
                 <ItemHeading top={props.top}>
-                    <a href={href()}>{o().card.title}</a>
+                    <Show when={href()} fallback={o().card.title}>
+                        <a href={href()}>{o().card.title}</a>
+                    </Show>
                 </ItemHeading>
             </Show>
             <Show
@@ -286,6 +332,7 @@ export function ActivityCard(props: { a: Activity; top?: boolean }): JSX.Element
                     <For each={o().media}>{(m) => <Image m={m} alt="" />}</For>
                 </div>
             </Show>
+            <Poll poll={o().poll} />
         </article>
     );
 }

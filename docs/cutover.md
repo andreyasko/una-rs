@@ -2,7 +2,7 @@
 
 How a site moves from UNA to una-rs in one go, how to go back, and how a una-rs site is backed up and restored.
 
-**What has been tried.** `scripts/rehearse-cutover.sh` ran everything marked *rehearsed* below, end to end, on 24 December 2026: on the importer's made-up site (seven accounts, ten posts, a few dozen files) in MariaDB 12, with Postgres 18 and files on a local disk. No real site has moved by this page yet. Only what is marked *rehearsed* was run. Everything else, marked *not rehearsed* or not marked at all, is what the code and the other documents say.
+**What has been tried.** `scripts/rehearse-cutover.sh` ran everything marked *rehearsed* below, end to end, on 24 December 2026: on the importer's made-up site (seven accounts, ten posts, a few dozen files) in MariaDB 12, with Postgres 18 and files on a local disk. On 26 December it also ran on a copy of a real site with little content, after two fixes: the import no longer needs Groups, Organizations, Discussions and Posts to be installed, and two triggers now say the same after a restore. A site with a lot of content has not been rehearsed. No real site has moved by this page yet. Only what is marked *rehearsed* was run. Everything else, marked *not rehearsed* or not marked at all, is what the code and the other documents say.
 
 ## Before anything else: rehearse it on the site's own data
 
@@ -63,13 +63,13 @@ What it prints at the end is what each step took: that, on the site's own data a
    una import --full --source mysql://user:password@host:3306/una --files /path/to/una/storage
    ```
 
-3. **Read the report** (*rehearsed*). For each kind of row with a number for UNA, those here and those left out add up to it. If they come to fewer, stop: open UNA again, and nothing is lost. They can come to more: a mark such as a like, brought by an earlier import, is still counted after its item was deleted in UNA, when UNA keeps the mark. The rehearsal script prints those and goes on. A few kinds have no number for UNA (0), so the report can't show a loss: groups' members, members' and Studio's roles, votes in polls, links, pictures inside texts, the values and labels of profile fields, and pages' blocks. Compare those with UNA's pages in the days before.
+3. **Read the report** (*rehearsed*). For each kind of row with a number for UNA, those here and those left out add up to it. If they come to fewer, stop: open UNA again, and nothing is lost. They can come to more: a mark such as a like, brought by an earlier import, is still counted after its item was deleted in UNA, when UNA keeps the mark. The rehearsal script prints those and goes on. Pictures inside texts have no number for UNA (0), so the report can't show a loss of them. Members' roles, those they hold in Studio, and the values, choices and labels of profile fields aren't rows of UNA's by themselves: their number is what the import read, so it shows one that was read and isn't here, and not one that was never read. Compare these with UNA's pages in the days before.
 
 4. **Back up** ([below](#backing-up)) (*rehearsed*), before anyone writes.
 
 5. **Verify** (*rehearsed on the restored copy*), before opening: `una migrate --status` says nothing is pending, `/readyz` answers, guests see posts, discussions, groups, people and photos, a photo's file downloads, and a member signs in with their UNA password.
 
-6. **Switch** (*not rehearsed*): start `una serve` and `una worker` with the site's real mail and push settings, and point the site's address at una-rs. Lower the DNS record's lifetime days before, if the address moves by DNS. UNA's old addresses redirect to the pages that took their place ([operations.md](operations.md#what-answers-what)).
+6. **Switch** (*not rehearsed*): start `una serve` and `una worker` with the site's real mail and push settings, and point the site's address at una-rs. Lower the DNS record's lifetime days before, if the address moves by DNS. UNA may answer on more than one name (`www.` beside the bare one): list the others in `http.redirect_hosts` and point them at una-rs too, or UNA's web server has to keep running for them. UNA's old addresses redirect to the pages that took their place ([operations.md](operations.md#what-answers-what)).
 
 7. Keep UNA's database and files, closed and read-only, for as long as you might go back. They are personal data as well: decide the day they are deleted.
 

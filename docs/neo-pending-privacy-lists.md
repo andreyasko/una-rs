@@ -20,7 +20,7 @@ Build it, then delete this file.
 
 - In the audience select of the forms for posts, discussions, events,
   photos, videos, files, albums and feed posts, add **Specific friends and
-  levels** (`form.audience.selected`, UNA's "Specific friends..." and
+  roles** (`form.audience.selected`, UNA's "Specific friends..." and
   "Specific membership levels..."). Choosing it opens a sheet with two
   parts:
   - **Specific friends** (`form.selected_profiles`, help
@@ -53,7 +53,7 @@ Build it, then delete this file.
 ## Feeds and sync
 
 - An item whose audience is `selected` shows its audience icon on cards
-  and in the composer's summary ("Specific friends and levels").
+  and in the composer's summary ("Specific friends and roles").
 - A held item that arrives `gone` after the author takes the viewer off
   is dropped like any other tombstone.
 

@@ -308,9 +308,9 @@ export function mentionable(people: Profile[], q: string, me: string | null | un
     return out;
 }
 
-/** What may be done with a conversation's members in its details: rename and add and remove (a group's owner), leave or hide (anyone). */
-export function detailsMay(c: Pick<Conversation, 'kind' | 'context' | 'viewer'>): { rename: boolean; add: boolean; remove: boolean; leave: 'leave' | 'leave_chat' | 'hide' } {
-    const owner = c.kind === 'group' && !c.context && c.viewer.role === 'owner';
+/** What may be done with a conversation's members in its details: rename and add and remove (a group's owner, unless `limited`: suspended or waiting for approval), leave or hide (anyone). */
+export function detailsMay(c: Pick<Conversation, 'kind' | 'context' | 'viewer'>, limited = false): { rename: boolean; add: boolean; remove: boolean; leave: 'leave' | 'leave_chat' | 'hide' } {
+    const owner = !limited && c.kind === 'group' && !c.context && c.viewer.role === 'owner';
     return { rename: owner, add: owner, remove: owner, leave: c.context ? 'leave_chat' : c.kind === 'group' ? 'leave' : 'hide' };
 }
 

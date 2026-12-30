@@ -19,10 +19,10 @@ export type Member = Schemas['Member'];
 export type Role = Schemas['Role'];
 export type MemberStatus = Schemas['MemberStatus'];
 
-/** The sections the viewer is shown, in order: settings for those who may edit the group. */
+/** The sections the viewer is shown, in order: settings for those who may edit the group or delete it. */
 export function sections(group: Pick<Group, 'viewer'>): Section[] {
     const all: Section[] = ['timeline', 'about', 'members', 'content'];
-    return group.viewer?.can_edit ? [...all, 'settings'] : all;
+    return group.viewer?.can_edit || group.viewer?.can_delete ? [...all, 'settings'] : all;
 }
 
 /** How the viewer stands with the group: what the join button says and does. */
@@ -43,7 +43,7 @@ export function standing(group: Pick<Group, 'viewer' | 'join_policy'>): Standing
     return { kind: 'banned' };
 }
 
-/** What the viewer may do with the group, by the API's answer (`viewer`), and the join button's rule. */
+/** What the viewer may do with the group, by the API's answer (`viewer`), and the join button's rule: nobody suspended joins. */
 export type GroupMay = {
     join: 'join' | 'ask' | 'accept' | null;
     /** Withdraw a request, decline an invitation, or leave: the owner leaves only by giving the group away first. */
@@ -55,12 +55,12 @@ export type GroupMay = {
     chat: boolean;
 };
 
-export function groupMay(group: Pick<Group, 'viewer' | 'join_policy'>): GroupMay {
+export function groupMay(group: Pick<Group, 'viewer' | 'join_policy'>, suspended = false): GroupMay {
     const s = standing(group);
     const v = group.viewer;
     const member = s.kind === 'member';
     return {
-        join: s.kind === 'outside' ? s.join : s.kind === 'invited' ? 'accept' : null,
+        join: suspended ? null : s.kind === 'outside' ? s.join : s.kind === 'invited' ? 'accept' : null,
         leave: s.kind === 'pending' ? 'cancel' : s.kind === 'invited' ? 'decline' : member && s.role !== 'owner' ? 'leave' : null,
         invite: !!v?.can_invite,
         moderate: !!v?.can_moderate,
@@ -138,7 +138,7 @@ export function contentPath(kind: ContentKind, group: string, cursor: string | n
 }
 
 /** One row of a kind's list as the section shows it, whatever the kind's own shape. */
-export type ContentRow = { id: string; kind: string; title: string; author: Schemas['Profile'] | null; at: string | null; href: string };
+export type ContentRow = { id: string; kind: string; title: string; author: Schemas['Profile'] | null; at: string | null; zone?: string; href: string };
 
 const ITEM_BASE: Record<string, string> = { post: 'posts', discussion: 'discussions', event: 'events', photo: 'photos', video: 'videos', file: 'files', album: 'albums' };
 const SINGULAR: Record<ContentKind, string> = { posts: 'post', discussions: 'discussion', events: 'event', photos: 'photo', videos: 'video', files: 'file', albums: 'album' };
@@ -148,7 +148,9 @@ export function contentRow(kind: ContentKind, item: Record<string, unknown>): Co
     const title = [item.title, item.summary, item.excerpt].find((x): x is string => typeof x === 'string' && x.trim() !== '') ?? '';
     const at = [item.starts_at, item.published_at, item.created_at].find((x): x is string => typeof x === 'string') ?? null;
     const id = String(item.id);
-    return { id, kind: one, title: title.trim(), author: (item.author as Schemas['Profile'] | null | undefined) ?? null, at, href: `/${ITEM_BASE[one]}/${id}` };
+    // An event is on its day where it is, which an all-day one's instant isn't everywhere.
+    const zone = kind === 'events' && typeof item.timezone === 'string' ? item.timezone : undefined;
+    return { id, kind: one, zone, title: title.trim(), author: (item.author as Schemas['Profile'] | null | undefined) ?? null, at, href: `/${ITEM_BASE[one]}/${id}` };
 }
 
 /** A list read page by page: what is shown, and the cursor of the next page. Ids already shown aren't shown twice. */

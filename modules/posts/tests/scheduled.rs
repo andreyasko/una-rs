@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use futures::future::BoxFuture;
@@ -137,7 +138,7 @@ async fn app(pool: &PgPool) -> (TestApp, Arc<Groups>) {
 /// Schedules a post by `author`, in `group` when there is one.
 async fn schedule(app: &TestApp, author: &Member, group: Option<&Member>) -> Id {
     use una_core::Clock;
-    let at = (app.clock.now() + chrono::Duration::hours(1)).to_rfc3339();
+    let at = (app.clock.database_now() + chrono::Duration::hours(1)).to_rfc3339();
     let body = json!({
         "title": "Later", "body_html": "<p>Kept text</p>", "status": "scheduled", "publish_at": at,
         "audience": "public", "context_id": group.map(|g| g.profile_id),
@@ -148,20 +149,8 @@ async fn schedule(app: &TestApp, author: &Member, group: Option<&Member>) -> Id 
 }
 
 /// Lets every scheduled post's time come, and the minute's job run.
-async fn time_comes(app: &TestApp, pool: &PgPool) {
-    sqlx::query(
-        "UPDATE content SET publish_at = now() - interval '1 minute' WHERE state = 'scheduled'",
-    )
-    .execute(pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO jobs (id, kind, payload)
-         SELECT coalesce(max(id), 0) + 1, 'posts.publish_due', 'null' FROM jobs",
-    )
-    .execute(pool)
-    .await
-    .unwrap();
+async fn time_comes(app: &TestApp) {
+    app.travel(Duration::from_hours(1)).await;
     app.kernel.run_pending().await.unwrap();
 }
 
@@ -210,7 +199,7 @@ async fn a_group_that_no_longer_takes_the_author_gets_no_scheduled_post(pool: Pg
     groups.say(&bob, Says::NotAMember);
     groups.say(&cyd, Says::AdminsOnly);
     groups.say(&dan, Says::NoSuchGroup);
-    time_comes(&app, &pool).await;
+    time_comes(&app).await;
 
     assert_eq!(state_of(&pool, posts[0]).await, published());
     assert_eq!(state_of(&pool, own).await, published());
@@ -279,7 +268,7 @@ async fn an_author_no_longer_active_publishes_nothing(pool: PgPool) {
     )
     .await
     .assert_status(StatusCode::NO_CONTENT);
-    time_comes(&app, &pool).await;
+    time_comes(&app).await;
 
     assert_eq!(state_of(&pool, posts[0]).await, published());
     for refused in &posts[1..] {
@@ -303,7 +292,7 @@ async fn a_check_that_fails_changes_nothing_and_is_tried_again(pool: PgPool) {
     ];
     groups.say(&ana, Says::NotAMember);
     groups.say(&bob, Says::Nothing);
-    time_comes(&app, &pool).await;
+    time_comes(&app).await;
     for id in [own, posts[0], posts[1]] {
         assert_eq!(state_of(&pool, id).await, ("scheduled".to_owned(), true));
     }
@@ -342,7 +331,7 @@ async fn a_post_changed_during_the_checks_stays_as_its_author_left_it(pool: PgPo
             let id = schedule(&app, author, Some(&club)).await;
             groups.say(&bob, Says::NotAMember);
             *groups.meanwhile.lock().unwrap() = Some(change);
-            time_comes(&app, &pool).await;
+            time_comes(&app).await;
             assert_eq!(state_of(&pool, id).await, (state.to_owned(), true));
             sqlx::query("DELETE FROM content")
                 .execute(&pool)
@@ -370,7 +359,7 @@ async fn more_posts_due_cost_no_more_statements(pool: PgPool) {
             }
         }
         groups.asked();
-        let (_, statements) = app.statements(|| time_comes(&app, &pool)).await;
+        let (_, statements) = app.statements(|| time_comes(&app)).await;
         let about_posts: i64 = statements
             .iter()
             .filter(|(sql, _)| sql.contains("publish_at") && !sql.contains("interval"))

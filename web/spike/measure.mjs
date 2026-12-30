@@ -5,7 +5,7 @@
 // the JS heap of the page and of each worker, and the wasm linear memory the worker reports. Prints medians and
 // writes every run to web/spike/results.json. Not part of the app.
 //
-//   node web/spike/fixture.mjs && RUNS=7 node web/spike/measure.mjs [lean sqlite core tanstack tanstack-sync]
+//   node web/spike/fixture.mjs && RUNS=7 node web/spike/measure.mjs [lean sqlite core]
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { launch } from './chrome.mjs';
@@ -13,9 +13,8 @@ import { serve } from './serve.mjs';
 
 const PORT = Number(process.env.PORT ?? 8309);
 const RUNS = Number(process.env.RUNS ?? 7);
-const STORES = process.argv.slice(2).length ? process.argv.slice(2) : ['lean', 'sqlite', 'core', 'tanstack', 'tanstack-sync'];
-const url = (store, phase) =>
-    store.startsWith('tanstack') ? `http://localhost:${PORT}/tanstack/?phase=${phase}&mode=${store === 'tanstack' ? 'mutations' : 'sync'}` : `http://localhost:${PORT}/sync/?variant=${store}&phase=${phase}`;
+const STORES = process.argv.slice(2).length ? process.argv.slice(2) : ['lean', 'sqlite', 'core'];
+const url = (store, phase) => `http://localhost:${PORT}/sync/?variant=${store}&phase=${phase}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function visit(page, address) {
@@ -75,8 +74,8 @@ try {
 
 const rows = [
     ['boot (page: worker or module to ready)', 'cold.boot_ms'],
-    ['  of which: load the JS glue / bundle', 'cold.boot.import_ms'],
-    ['  of which: wasm instantiated / IndexedDB opened', 'cold.boot.init_ms'],
+    ['  of which: load the JS glue', 'cold.boot.import_ms'],
+    ['  of which: wasm instantiated', 'cold.boot.init_ms'],
     ['  of which: open the store', 'cold.boot.open_ms'],
     ['keep 1,000 activities (a first page load)', 'cold.scenario.keep_ms'],
     ['make the sync request (1,000 holds)', 'cold.scenario.request_ms'],

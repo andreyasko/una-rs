@@ -5,18 +5,16 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use axum::extract::{Form, Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::http::{Method, StatusCode};
 use chrono::{DateTime, Months, Utc};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::sync::Notify;
-use una_core::Id;
+use una_core::{Clock, Id};
 use una_kernel::Enqueue;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Answer, Asked, Auth, FakeHttp, Member, TestApp, fake_http};
 
 #[path = "payments/gone.rs"]
 mod gone;
@@ -56,37 +54,60 @@ struct Fake {
     refunds_unlisted: bool,
     /// Keep the next reading of a subscription on its way.
     held_reading: Option<Arc<Gate>>,
+    /// Keep the next checkout's page on its way.
+    held_checkout: Option<Arc<Gate>>,
 }
 
-/// A reading taken from Stripe that arrives when it is let go.
+/// An answer of Stripe's that arrives when it is let go.
 #[derive(Default)]
 struct Gate {
     taken: Notify,
-    let_go: Notify,
+    let_go: Arc<Notify>,
 }
 
 type Shared = Arc<Mutex<Fake>>;
 
-async fn create(
-    State(fake): State<Shared>,
-    headers: HeaderMap,
-    Form(form): Form<HashMap<String, String>>,
-) -> (StatusCode, Json<Value>) {
+fn error(status: StatusCode, error: Value) -> Answer {
+    Answer::json(json!({ "error": error })).status(status)
+}
+
+fn unavailable() -> Answer {
+    error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        json!({ "type": "api_error" }),
+    )
+}
+
+fn missing() -> Answer {
+    error(
+        StatusCode::NOT_FOUND,
+        json!({ "type": "invalid_request_error", "code": "resource_missing" }),
+    )
+}
+
+fn open_checkout(fake: &Shared, asked: &Asked) -> Answer {
+    let gate = fake.lock().unwrap().held_checkout.take();
+    let answer = create(fake, asked);
+    match gate {
+        Some(gate) => {
+            gate.taken.notify_one();
+            answer.held(gate.let_go.clone())
+        }
+        None => answer,
+    }
+}
+
+fn create(fake: &Shared, asked: &Asked) -> Answer {
+    let form = asked.form();
     let mut fake = fake.lock().unwrap();
     if fake.down {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "error": { "type": "api_error" } })),
-        );
+        return unavailable();
     }
-    assert_eq!(
-        headers["authorization"].to_str().unwrap(),
-        "Bearer sk_test_key"
-    );
-    assert!(headers.contains_key("stripe-version"));
-    let key = headers["idempotency-key"].to_str().unwrap().to_owned();
+    assert_eq!(asked.header("authorization"), Some("Bearer sk_test_key"));
+    assert!(asked.header("stripe-version").is_some());
+    let key = asked.header("idempotency-key").unwrap().to_owned();
     if let Some(id) = fake.keys.get(&key) {
-        return (StatusCode::OK, Json(fake.sessions[id].clone()));
+        return Answer::json(fake.sessions[id].clone());
     }
     fake.created += 1;
     let id = format!("cs_test_{}", fake.created);
@@ -109,113 +130,103 @@ async fn create(
     });
     fake.sessions.insert(id.clone(), session.clone());
     fake.keys.insert(key, id);
-    (StatusCode::OK, Json(session))
+    Answer::json(session)
 }
 
-async fn read(State(fake): State<Shared>, Path(id): Path<String>) -> (StatusCode, Json<Value>) {
+fn read(fake: &Shared, asked: &Asked) -> Answer {
     let fake = fake.lock().unwrap();
     if fake.down {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "error": { "type": "api_error" } })),
-        );
+        return unavailable();
     }
-    match fake.sessions.get(&id) {
-        Some(session) => (StatusCode::OK, Json(session.clone())),
-        None => (
-            StatusCode::NOT_FOUND,
-            Json(
-                json!({ "error": { "type": "invalid_request_error", "code": "resource_missing" } }),
-            ),
-        ),
-    }
+    found(&fake.sessions, asked)
 }
 
-fn missing() -> (StatusCode, Json<Value>) {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({ "error": { "type": "invalid_request_error", "code": "resource_missing" } })),
-    )
+/// The object the path names.
+fn found(objects: &HashMap<String, Value>, asked: &Asked) -> Answer {
+    objects
+        .get(asked.param("id"))
+        .map_or_else(missing, Answer::json)
 }
 
-async fn read_subscription(
-    State(fake): State<Shared>,
-    Path(id): Path<String>,
-) -> (StatusCode, Json<Value>) {
-    let (sub, held) = {
-        let mut fake = fake.lock().unwrap();
-        (
-            fake.subscriptions.get(&id).cloned(),
-            fake.held_reading.take(),
-        )
-    };
-    if let Some(gate) = held {
-        gate.taken.notify_one();
-        gate.let_go.notified().await;
-    }
-    sub.map_or_else(missing, |sub| (StatusCode::OK, Json(sub)))
-}
-
-async fn update_subscription(
-    State(fake): State<Shared>,
-    Path(id): Path<String>,
-    Form(form): Form<HashMap<String, String>>,
-) -> (StatusCode, Json<Value>) {
+fn read_subscription(fake: &Shared, asked: &Asked) -> Answer {
     let mut fake = fake.lock().unwrap();
-    let Some(sub) = fake.subscriptions.get_mut(&id) else {
+    let answer = found(&fake.subscriptions, asked);
+    match fake.held_reading.take() {
+        Some(gate) => {
+            gate.taken.notify_one();
+            answer.held(gate.let_go.clone())
+        }
+        None => answer,
+    }
+}
+
+fn update_subscription(fake: &Shared, asked: &Asked) -> Answer {
+    let mut fake = fake.lock().unwrap();
+    let Some(sub) = fake.subscriptions.get_mut(asked.param("id")) else {
         return missing();
     };
-    if let Some(cancel) = form.get("cancel_at_period_end") {
+    if let Some(cancel) = asked.form().get("cancel_at_period_end") {
         sub["cancel_at_period_end"] = json!(cancel == "true");
     }
-    (StatusCode::OK, Json(sub.clone()))
+    Answer::json(sub.clone())
 }
 
-async fn delete_subscription(
-    State(fake): State<Shared>,
-    Path(id): Path<String>,
-) -> (StatusCode, Json<Value>) {
+fn delete_subscription(fake: &Shared, asked: &Asked) -> Answer {
     let mut fake = fake.lock().unwrap();
-    let Some(sub) = fake.subscriptions.get_mut(&id) else {
+    let Some(sub) = fake.subscriptions.get_mut(asked.param("id")) else {
         return missing();
     };
     sub["status"] = json!("canceled");
     sub["ended_at"] = json!(Utc::now().timestamp());
     sub["cancellation_details"] = json!({ "reason": "cancellation_requested" });
-    (StatusCode::OK, Json(sub.clone()))
+    Answer::json(sub.clone())
 }
 
-async fn read_invoice(
-    State(fake): State<Shared>,
-    Path(id): Path<String>,
-) -> (StatusCode, Json<Value>) {
-    match fake.lock().unwrap().invoices.get(&id) {
-        Some(invoice) => (StatusCode::OK, Json(invoice.clone())),
-        None => missing(),
+fn read_invoice(fake: &Shared, asked: &Asked) -> Answer {
+    found(&fake.lock().unwrap().invoices, asked)
+}
+
+/// The stand-in: what it keeps, and the server that answers from it.
+struct Stripe {
+    kept: Shared,
+    http: FakeHttp,
+}
+
+impl Stripe {
+    fn on(&self, method: Method, path: &str, answer: fn(&Shared, &Asked) -> Answer) {
+        let kept = self.kept.clone();
+        self.http
+            .stub_with(method, path, move |asked| answer(&kept, asked));
+    }
+}
+
+impl std::ops::Deref for Stripe {
+    type Target = Shared;
+
+    fn deref(&self) -> &Shared {
+        &self.kept
     }
 }
 
 /// Serves the fake; answers it and its base URL.
-async fn stripe() -> (Shared, String) {
-    let fake = Shared::default();
-    let router = Router::new()
-        .route("/v1/checkout/sessions", post(create))
-        .route("/v1/checkout/sessions/{id}", get(read))
-        .route(
-            "/v1/subscriptions/{id}",
-            get(read_subscription)
-                .post(update_subscription)
-                .delete(delete_subscription),
-        )
-        .route("/v1/invoices/{id}", get(read_invoice))
-        .route("/v1/refunds", post(create_refund).get(list_refunds))
-        .route("/v1/payment_intents/{id}", get(read_payment))
-        .route("/v1/refunds/{id}", get(read_refund))
-        .route("/v1/invoice_payments", get(invoice_payments))
-        .with_state(fake.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+async fn stripe() -> (Stripe, String) {
+    let fake = Stripe {
+        kept: Shared::default(),
+        http: fake_http().await,
+    };
+    let subscription = "/v1/subscriptions/{id}";
+    fake.on(Method::POST, "/v1/checkout/sessions", open_checkout);
+    fake.on(Method::GET, "/v1/checkout/sessions/{id}", read);
+    fake.on(Method::GET, subscription, read_subscription);
+    fake.on(Method::POST, subscription, update_subscription);
+    fake.on(Method::DELETE, subscription, delete_subscription);
+    fake.on(Method::GET, "/v1/invoices/{id}", read_invoice);
+    fake.on(Method::POST, "/v1/refunds", create_refund);
+    fake.on(Method::GET, "/v1/refunds", list_refunds);
+    fake.on(Method::GET, "/v1/refunds/{id}", read_refund);
+    fake.on(Method::GET, "/v1/payment_intents/{id}", read_payment);
+    fake.on(Method::GET, "/v1/invoice_payments", invoice_payments);
+    let base = fake.http.base().to_owned();
     (fake, base)
 }
 
@@ -277,29 +288,21 @@ fn paid_in(fake: &Fake, payment_intent: &str) -> Value {
     paid.map_or(json!("eur"), |p| p["currency"].clone())
 }
 
-async fn create_refund(
-    State(fake): State<Shared>,
-    headers: HeaderMap,
-    Form(form): Form<HashMap<String, String>>,
-) -> (StatusCode, Json<Value>) {
+fn create_refund(fake: &Shared, asked: &Asked) -> Answer {
+    let form = asked.form();
     let mut fake = fake.lock().unwrap();
     if fake.refunds_down {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "error": { "type": "api_error" } })),
-        );
+        return unavailable();
     }
     if fake.refunds_in_use {
-        return (
+        return error(
             StatusCode::CONFLICT,
-            Json(json!({ "error": {
-                "type": "idempotency_error", "code": "idempotency_key_in_use",
-            } })),
+            json!({ "type": "idempotency_error", "code": "idempotency_key_in_use" }),
         );
     }
-    let key = headers["idempotency-key"].to_str().unwrap().to_owned();
+    let key = asked.header("idempotency-key").unwrap().to_owned();
     if let Some(id) = fake.refund_keys.get(&key) {
-        return (StatusCode::OK, Json(fake.refunds[id].clone()));
+        return Answer::json(fake.refunds[id].clone());
     }
     let id = format!("re_test_{}", fake.refunds.len() + 1);
     let metadata: HashMap<String, String> = form
@@ -319,27 +322,22 @@ async fn create_refund(
     fake.refunds.insert(id.clone(), refund.clone());
     fake.refund_keys.insert(key, id);
     if fake.refunds_lost {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "error": { "type": "api_error" } })),
-        );
+        return unavailable();
     }
     if fake.refunds_garbled {
-        return (StatusCode::OK, Json(json!("<html>")));
+        return Answer::json(json!("<html>"));
     }
-    (StatusCode::OK, Json(refund))
+    Answer::json(refund)
 }
 
 /// The refunds of a PaymentIntent.
-async fn list_refunds(
-    State(fake): State<Shared>,
-    axum::extract::Query(query): axum::extract::Query<HashMap<String, String>>,
-) -> (StatusCode, Json<Value>) {
+fn list_refunds(fake: &Shared, asked: &Asked) -> Answer {
+    let query = asked.query();
     let fake = fake.lock().unwrap();
     if fake.refunds_unlisted {
-        return (
+        return error(
             StatusCode::FORBIDDEN,
-            Json(json!({ "error": { "type": "invalid_request_error" } })),
+            json!({ "type": "invalid_request_error" }),
         );
     }
     let data: Vec<&Value> = fake
@@ -347,17 +345,12 @@ async fn list_refunds(
         .values()
         .filter(|r| r["payment_intent"] == json!(query["payment_intent"]))
         .collect();
-    (
-        StatusCode::OK,
-        Json(json!({ "object": "list", "data": data })),
-    )
+    Answer::json(json!({ "object": "list", "data": data }))
 }
 
 /// A checkout's PaymentIntent, with the metadata its checkout gave it.
-async fn read_payment(
-    State(fake): State<Shared>,
-    Path(id): Path<String>,
-) -> (StatusCode, Json<Value>) {
+fn read_payment(fake: &Shared, asked: &Asked) -> Answer {
+    let id = asked.param("id");
     let fake = fake.lock().unwrap();
     let paid = fake
         .sessions
@@ -369,27 +362,19 @@ async fn read_payment(
             let payment = json!({
                 "id": id, "object": "payment_intent", "metadata": { "una_order": order },
             });
-            (StatusCode::OK, Json(payment))
+            Answer::json(payment)
         }
         None => missing(),
     }
 }
 
-async fn read_refund(
-    State(fake): State<Shared>,
-    Path(id): Path<String>,
-) -> (StatusCode, Json<Value>) {
-    match fake.lock().unwrap().refunds.get(&id) {
-        Some(refund) => (StatusCode::OK, Json(refund.clone())),
-        None => missing(),
-    }
+fn read_refund(fake: &Shared, asked: &Asked) -> Answer {
+    found(&fake.lock().unwrap().refunds, asked)
 }
 
 /// The payments of invoices, found by invoice or by PaymentIntent.
-async fn invoice_payments(
-    State(fake): State<Shared>,
-    axum::extract::Query(query): axum::extract::Query<HashMap<String, String>>,
-) -> Json<Value> {
+fn invoice_payments(fake: &Shared, asked: &Asked) -> Answer {
+    let query = asked.query();
     let fake = fake.lock().unwrap();
     let data: Vec<Value> = fake
         .invoices
@@ -408,7 +393,7 @@ async fn invoice_payments(
             })
         })
         .collect();
-    Json(json!({ "object": "list", "data": data }))
+    Answer::json(json!({ "object": "list", "data": data }))
 }
 
 /// A refund made in Stripe's dashboard, not by una-rs; answers its id.
@@ -712,6 +697,20 @@ async fn held(app: &TestApp, profile: Id, role: &str) -> Option<Option<DateTime<
     .unwrap()
 }
 
+/// Whether the profile holds `role` now, by the database's clock, which set
+/// when it ends: this machine's may be behind it.
+async fn holds(app: &TestApp, profile: Id, role: &str) -> bool {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM profile_roles WHERE profile_id = $1 AND role = $2
+                          AND (expires_at IS NULL OR expires_at > now()))",
+    )
+    .bind(profile.get())
+    .bind(role)
+    .fetch_one(app.state().db().rw())
+    .await
+    .unwrap()
+}
+
 async fn terms(app: &TestApp, profile: Id) -> i64 {
     sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!" FROM role_terms WHERE profile_id = $1"#,
@@ -950,6 +949,14 @@ async fn a_paid_order_whose_price_is_gone_stays_paid_and_undelivered(pool: PgPoo
         .await
         .unwrap();
     assert_eq!(failure.as_deref(), Some("undelivered"));
+    assert_eq!(order(&app, &ana, id).await["failure"], "undelivered");
+    // A code this version doesn't know isn't passed on.
+    sqlx::query("UPDATE payment_orders SET failure = 'later_code' WHERE id = $1")
+        .bind(id.get())
+        .execute(app.state().db().rw())
+        .await
+        .unwrap();
+    assert_eq!(order(&app, &ana, id).await["failure"], Value::Null);
     assert_eq!(held(&app, ana.profile_id, "premium").await, None);
     assert_eq!(terms(&app, ana.profile_id).await, 0);
 }
@@ -1185,6 +1192,31 @@ async fn a_checkout_stripe_wont_open_fails_the_order(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(failed.as_deref(), Some("checkout_not_opened"));
+    // The buyer is told why too: nothing was asked of them, let alone charged.
+    let mine = app.get("/api/v1/payments/orders", &ana.auth).await;
+    assert_eq!(mine.body["items"][0]["status"], "failed", "{}", mine.body);
+    assert_eq!(mine.body["items"][0]["failure"], "checkout_not_opened");
+}
+
+/// Stripe may take seconds to answer: the app's only connection serves
+/// others meanwhile.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_checkout_on_its_way_holds_no_connection(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let ana = app.member("ana").await;
+    let gate = Arc::new(Gate::default());
+    fake.lock().unwrap().held_checkout = Some(gate.clone());
+    let meanwhile = async {
+        gate.taken.notified().await;
+        let me = app.get("/api/v1/me", &ana.auth).await;
+        gate.let_go.notify_one();
+        me
+    };
+    let (_, me) = tokio::join!(checkout(&app, &ana, premium), meanwhile);
+    me.assert_ok();
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1698,8 +1730,15 @@ async fn two_checkouts_paid_at_once_make_one_subscription(pool: PgPool) {
     event(&app, "evt_2", "checkout.session.completed", &two, None).await;
     app.kernel.run_pending().await.unwrap();
 
-    assert_eq!(order(&app, &ana, first).await["status"], "paid");
-    assert_eq!(order(&app, &ana, second).await["status"], "paid");
+    let (kept_order, doubled_order) = (
+        order(&app, &ana, first).await,
+        order(&app, &ana, second).await,
+    );
+    assert_eq!(kept_order["status"], "paid");
+    assert!(kept_order.as_object().unwrap().contains_key("failure"));
+    assert_eq!(kept_order["failure"], Value::Null);
+    assert_eq!(doubled_order["status"], "paid");
+    assert_eq!(doubled_order["failure"], "duplicate_subscription");
     let failure = sqlx::query_scalar!(
         "SELECT failure FROM payment_orders WHERE id = $1",
         second.get()
@@ -1776,10 +1815,6 @@ async fn term_of(app: &TestApp, order: Id) -> (bool, Option<String>) {
     (row.queued, row.ended_why)
 }
 
-fn held_now(hold: Option<Option<DateTime<Utc>>>) -> bool {
-    matches!(hold, Some(None)) || matches!(hold, Some(Some(end)) if end > Utc::now())
-}
-
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_second_paid_role_waits_for_the_first(pool: PgPool) {
     let (fake, base) = stripe().await;
@@ -1832,8 +1867,8 @@ async fn a_second_paid_role_waits_for_the_first(pool: PgPool) {
         .unwrap();
     run_lapse(&app).await;
     app.sync().await;
-    assert!(held_now(held(&app, ana.profile_id, "gold").await));
-    assert!(!held_now(held(&app, ana.profile_id, "premium").await));
+    assert!(holds(&app, ana.profile_id, "gold").await);
+    assert!(!holds(&app, ana.profile_id, "premium").await);
     assert_eq!(term_of(&app, second).await, (false, None));
     let started = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!" FROM admin_audit WHERE action = 'payments.role_started'"#
@@ -1868,9 +1903,9 @@ async fn an_immediate_price_replaces_the_paid_role_now(pool: PgPool) {
     let first = buy(&app, &fake, &ana, premium, "evt_1").await;
     buy(&app, &fake, &ana, gold, "evt_2").await;
     app.sync().await;
-    assert!(held_now(held(&app, ana.profile_id, "gold").await));
+    assert!(holds(&app, ana.profile_id, "gold").await);
     assert!(
-        !held_now(held(&app, ana.profile_id, "premium").await),
+        !holds(&app, ana.profile_id, "premium").await,
         "replaced now"
     );
     assert_eq!(term_of(&app, first).await, (false, Some("replaced".into())));
@@ -1943,7 +1978,7 @@ async fn a_subscription_bought_while_paid_time_runs_starts_when_it_ends(pool: Pg
     invoice_paid(&app, &fake, "evt_3", &invoice).await;
     app.kernel.run_pending().await.unwrap();
     app.sync().await;
-    assert!(held_now(held(&app, ana.profile_id, "gold").await));
+    assert!(holds(&app, ana.profile_id, "gold").await);
 
     // Cancelled before it started, it would have ended now and taken nothing.
     let id = listed["items"][0]["id"].as_str().unwrap().to_owned();
@@ -1956,7 +1991,7 @@ async fn a_subscription_bought_while_paid_time_runs_starts_when_it_ends(pool: Pg
         .await;
     assert_eq!(cancelled.status, StatusCode::OK, "{}", cancelled.body);
     assert!(
-        held_now(held(&app, ana.profile_id, "premium").await),
+        holds(&app, ana.profile_id, "premium").await,
         "premium stays"
     );
 }
@@ -2102,6 +2137,35 @@ async fn a_full_refund_takes_back_whats_left_of_the_term(pool: PgPool) {
     assert_eq!(audited, 1);
 }
 
+/// Days already had aren't taken back.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_refund_within_a_term_takes_only_what_is_left_of_it(pool: PgPool) {
+    let (fake, base) = stripe().await;
+    let app = app(&pool, Some(&base)).await;
+    let boss = admin(&app).await;
+    let premium = price(&app, &boss, "premium", month()).await;
+    let ana = app.member("ana").await;
+    let until = async || {
+        app.sync().await;
+        let held = held(&app, ana.profile_id, "premium").await;
+        held.unwrap().unwrap()
+    };
+    let first = buy(&app, &fake, &ana, premium, "evt_1").await;
+    let first_ends = until().await;
+    buy(&app, &fake, &ana, premium, "evt_2").await;
+    let both_end = until().await;
+
+    app.travel(Duration::from_hours(24 * 10)).await;
+    app.confirm(&boss).await;
+    let left = first_ends - app.clock.database_now();
+    refund(&app, &boss, first, json!({})).await.assert_ok();
+    let taken = both_end - until().await;
+    assert!(
+        (taken - left).abs() < chrono::Duration::minutes(1),
+        "{taken} of the {left} left"
+    );
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_partial_refund_is_money_only(pool: PgPool) {
     let (fake, base) = stripe().await;
@@ -2127,7 +2191,7 @@ async fn a_partial_refund_is_money_only(pool: PgPool) {
     assert_eq!(fake.lock().unwrap().refunds["re_test_2"]["amount"], 499);
     app.sync().await;
     assert!(
-        !held_now(held(&app, ana.profile_id, "premium").await),
+        !holds(&app, ana.profile_id, "premium").await,
         "then it goes"
     );
 }
@@ -2156,6 +2220,18 @@ async fn a_refund_stripe_didnt_answer_is_sent_again_with_its_key(pool: PgPool) {
     assert_eq!(sent.body["order"]["refunded_amount"], 300);
     assert_eq!(sent.body["refunds"].as_array().unwrap().len(), 1);
     assert_eq!(fake.lock().unwrap().refunds.len(), 1);
+    // By its key Stripe knows the second for the first, should it have made
+    // that one and not list it yet.
+    let key = format!(
+        "una-refund-{}",
+        sent.body["refunds"][0]["id"].as_str().unwrap()
+    );
+    for asked in fake
+        .http
+        .assert_called_times(Method::POST, "/v1/refunds", 2)
+    {
+        assert_eq!(asked.header("idempotency-key"), Some(key.as_str()));
+    }
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -2350,7 +2426,7 @@ async fn studio_refunds_a_subscriptions_charge_through_its_invoice(pool: PgPool)
     assert_eq!(sent["payment_intent"], json!(format!("pi_{first_invoice}")));
     app.sync().await;
     assert!(
-        !held_now(held(&app, ana.profile_id, "premium").await),
+        !holds(&app, ana.profile_id, "premium").await,
         "nothing paid is left"
     );
 }
@@ -2686,7 +2762,7 @@ async fn a_refund_told_before_its_checkout_settles_leaves_nothing_given(pool: Pg
     let order = order(&app, &ana, id).await;
     assert_eq!(order["status"], "paid", "{order}");
     assert_eq!(order["refunded_amount"], 999, "{order}");
-    assert!(!held_now(held(&app, ana.profile_id, "premium").await));
+    assert!(!holds(&app, ana.profile_id, "premium").await);
 
     // The same for a subscription, whose payment leads to its invoice.
     let monthly = price_of(&app, &boss, monthly()).await;
@@ -2704,7 +2780,7 @@ async fn a_refund_told_before_its_checkout_settles_leaves_nothing_given(pool: Pg
     app.sync().await;
     let order = self::order(&app, &ben, id).await;
     assert_eq!(order["refunded_amount"], 999, "{order}");
-    assert!(!held_now(held(&app, ben.profile_id, "premium").await));
+    assert!(!holds(&app, ben.profile_id, "premium").await);
     assert_eq!(
         fake.lock().unwrap().subscriptions[&sub]["status"],
         "canceled"
@@ -2735,6 +2811,7 @@ async fn a_mismatched_payment_refunded_at_stripe_shows_as_refunded(pool: PgPool)
         .get(&format!("/api/v1/admin/payment-orders/{id}"), &boss.auth)
         .await;
     assert_eq!(view.body["failure"], "paid_mismatch", "{}", view.body);
+    assert_eq!(order(&app, &ana, id).await["failure"], "paid_mismatch");
     assert_eq!(view.body["order"]["refunded_amount"], 500, "{}", view.body);
     assert_eq!(view.body["refunds"].as_array().unwrap().len(), 1);
 }
@@ -2769,7 +2846,7 @@ async fn refunding_one_of_two_purchases_for_good_leaves_the_other(pool: PgPool) 
     }
     refund(&app, &boss, orders[1].0, json!({})).await;
     app.sync().await;
-    assert!(!held_now(held(&app, ana.profile_id, "premium").await));
+    assert!(!holds(&app, ana.profile_id, "premium").await);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -2962,7 +3039,7 @@ async fn a_role_doesnt_wait_for_a_grant_a_payment_added_nothing_to(pool: PgPool)
     let bought = buy(&app, &fake, &ana, gold, "evt_2").await;
     app.sync().await;
     assert_eq!(term_of(&app, bought).await, (false, None));
-    assert!(held_now(held(&app, ana.profile_id, "gold").await));
+    assert!(holds(&app, ana.profile_id, "gold").await);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -3005,7 +3082,7 @@ async fn cancelling_a_trial_waits_for_what_else_changes_the_profiles_terms(pool:
     let cancelled = cancel.await;
     assert_eq!(cancelled.status, StatusCode::OK, "{}", cancelled.body);
     app.sync().await;
-    assert!(!held_now(held(&app, ana.profile_id, "premium").await));
+    assert!(!holds(&app, ana.profile_id, "premium").await);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -3041,7 +3118,7 @@ async fn a_month_recorded_as_for_good_before_refunds_takes_no_grant(pool: PgPool
     // A purchase for good stays one, and is taken back.
     refund(&app, &boss, kept, json!({})).await;
     app.sync().await;
-    assert!(!held_now(held(&app, ben.profile_id, "premium").await));
+    assert!(!holds(&app, ben.profile_id, "premium").await);
 }
 
 /// The mails about payments sent to `name` so far, oldest first.
@@ -3606,6 +3683,7 @@ async fn a_members_export_has_their_payments_and_nobody_elses(pool: PgPool) {
     assert_eq!(data["orders"][0]["id"], order.to_string());
     assert_eq!(data["orders"][0]["amount"], 999);
     assert_eq!(data["orders"][0]["role"], "premium");
+    assert_eq!(data["orders"][0].get("failure"), Some(&Value::Null));
     assert_eq!(data["refunds"][0]["order"], order.to_string());
     assert_eq!(data["refunds"][0]["amount"], 100);
     let text = data.to_string();

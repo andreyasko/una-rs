@@ -5,7 +5,7 @@
  * - Light by default, dark with the system (`prefers-color-scheme`) unless
  *   the person chose light, and dark when they chose it: `data-theme` on
  *   <html>, set before the first paint by index.html's inline script.
- * - Motion: durations are 0 under `prefers-reduced-motion: reduce`, so every
+ * - Motion: durations are 0 while motion is reduced (the viewer's Reduce motion, else the device's), so every
  *   transition written with them stops.
  * - Direction: layout uses logical properties (inline/block, start/end)
  *   everywhere, so `dir="rtl"` mirrors it with no other rules.
@@ -35,6 +35,10 @@
     --chip-press: rgb(10 10 12 / 18%);
     --well-bg: rgb(10 10 12 / 3.5%);
     --well-border: rgb(10 10 12 / 7%);
+    /* An inner scrollbar's track and thumb (ui/scrollbar.tsx, app.css), UNA's Studio's; the thumb stronger with more contrast. */
+    --scroll-track: rgb(0 0 0 / 5%);
+    --scroll-thumb: rgb(0 0 0 / 25%);
+    --scroll-thumb-more: rgb(0 0 0 / 55%);
     --row-hover-more: rgb(10 10 12 / 11%);
     --row-press-more: rgb(10 10 12 / 18%);
     --chip-rest-more: rgb(10 10 12 / 10%);
@@ -276,6 +280,8 @@
     --rail-icons: 64px;
     --tabbar-height: 56px;
     --content-width: 768px;
+    /* A website's header, a wide page and the footer, one column with the same edges. */
+    --site-width: 1280px;
 
     /* UNA's and NEO's: colours 150 ms, controls 200, popups opening 250, on one curve. */
     --dur-fast: 150ms;
@@ -455,6 +461,9 @@
         --chip-press: rgb(250 250 252 / 15%);
         --well-bg: rgb(250 250 252 / 5%);
         --well-border: rgb(250 250 252 / 10%);
+        --scroll-track: rgb(255 255 255 / 5%);
+        --scroll-thumb: rgb(255 255 255 / 25%);
+        --scroll-thumb-more: rgb(255 255 255 / 60%);
         --row-hover-more: rgb(250 250 252 / 14%);
         --row-press-more: rgb(250 250 252 / 22%);
         --chip-rest-more: rgb(250 250 252 / 14%);
@@ -543,6 +552,9 @@
     --chip-press: rgb(250 250 252 / 15%);
     --well-bg: rgb(250 250 252 / 5%);
     --well-border: rgb(250 250 252 / 10%);
+    --scroll-track: rgb(255 255 255 / 5%);
+    --scroll-thumb: rgb(255 255 255 / 25%);
+    --scroll-thumb-more: rgb(255 255 255 / 60%);
     --row-hover-more: rgb(250 250 252 / 14%);
     --row-press-more: rgb(250 250 252 / 22%);
     --chip-rest-more: rgb(250 250 252 / 14%);
@@ -622,6 +634,7 @@
     --control-border-soft: var(--control-border-more); --field-edge: inset 0 0 0 1px var(--control-border-more);
     --text: var(--text-more); --muted: var(--muted-more); --label: var(--label-more); --placeholder: var(--placeholder-more);
     --line: var(--line-more); --line-strong: var(--line-strong-more);
+    --scroll-thumb: var(--scroll-thumb-more);
     --row-hover: var(--row-hover-more); --row-press: var(--row-press-more);
     --chip-rest: var(--chip-rest-more); --chip-hover: var(--chip-hover-more);
     --well-bg: var(--well-bg-more); --well-border: var(--well-border-more);
@@ -636,6 +649,7 @@
         --control-border-soft: var(--control-border-more); --field-edge: inset 0 0 0 1px var(--control-border-more);
         --text: var(--text-more); --muted: var(--muted-more); --label: var(--label-more); --placeholder: var(--placeholder-more);
         --line: var(--line-more); --line-strong: var(--line-strong-more);
+        --scroll-thumb: var(--scroll-thumb-more);
         --row-hover: var(--row-hover-more); --row-press: var(--row-press-more);
         --chip-rest: var(--chip-rest-more); --chip-hover: var(--chip-hover-more);
         --well-bg: var(--well-bg-more); --well-border: var(--well-border-more);
@@ -654,7 +668,12 @@
     }
 }
 
-/* Reduce motion chosen on this device (data-motion="reduce", app/access.ts): as prefers-reduced-motion. */
+/*
+ * Reduce motion: `data-motion` is "reduce" or "full", the viewer's choice (app/access.ts) or, until they make one, the
+ * device's setting, kept by index.html's inline script. Motion that is an extra asks for "full"; what must stop is
+ * stopped under "reduce", and by `prefers-reduced-motion` too for a page whose script never ran. A rule that reads that
+ * query leaves "full" out, or Off would not win over the device.
+ */
 :root[data-motion='reduce'] { --dur-fast: 0ms; --dur: 0ms; --dur-slow: 0ms; }
 :root[data-motion='reduce']::view-transition-group(*),
 :root[data-motion='reduce']::view-transition-old(*),
@@ -669,7 +688,7 @@
 :root[data-switching] *, :root[data-switching] *::before, :root[data-switching] *::after { transition: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
-    :root {
+    :root:not([data-motion='full']) {
         --dur-fast: 0ms;
         --dur: 0ms;
         --dur-slow: 0ms;

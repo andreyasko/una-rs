@@ -1,0 +1,17 @@
+<section class="block block-feed" data-kind="timeline.public">
+  <h2 class="block-title">
+    "Public feed"
+  <ol class="feed">
+    <li>
+      <article class="activity item" data-id="402">
+        <p class="byline">
+          <span aria-hidden="true" class="avatar-monogram">
+            "B"
+          <a class="author" href="/people/102">
+            "Bo <Chen>"
+          <time datetime="2026-11-20T18:19:47.433Z">
+            "2026-11-20"
+        <h3>
+          "A post in the feed"
+        <p class="text">
+          "Its summary."

@@ -42,6 +42,7 @@ hello = { path = "modules/hello" }
 anyhow = "1.0.104"
 axum = { version = "0.8.9", features = ["macros"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }
+futures = "0.3.34"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sqlx = { version = "0.9.1", default-features = false, features = [

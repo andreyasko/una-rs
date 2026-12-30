@@ -1,0 +1,18 @@
+{
+  "words": {
+    "block.invites.request": "Request an invitation",
+    "form.invites.request.name": "Your name",
+    "form.invites.request.email": "Your email",
+    "form.invites.request.note": "Why do you want to join?",
+    "form.invites.request.submit": "Send request"
+  },
+  "block": {
+    "kind": "layout.form",
+    "title": "",
+    "data": {
+      "name": "invites.request",
+      "switch": null,
+      "notice": null
+    }
+  }
+}

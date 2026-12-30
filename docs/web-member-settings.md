@@ -1,8 +1,7 @@
 # The member app: settings (stage 4k and 4l)
 
 A plan, 24 November 2026, for settings in the Solid app's member app, the
-last group of screens in stage 4 ([review.md](private/review.md), "Web client
-track", "Stage 4: the member app" and "A design pass in every stage").
+last group of screens in stage 4 of the web client track.
 The user approved its recommendations on 24 November 2026. The server's
 slices S1 ("S1 as built") and S2 (gaps 8, 9, 10 and 12, "The build") are
 built, and so is 4k, the frame with Account and Sign-in and security and
@@ -56,7 +55,7 @@ below says what changed):
 | The account's profiles | `getMe.profiles`, `setActiveProfile`, `createProfile` (form `identity.new_profile`: kind person or organization, name, handle, `visible_to`, `contactable_by`, sign-up fields), `deleteProfile` (S2) | account | `max_profiles_per_account` (5), `identity.profiles.create`. Deleting asks for a recent confirmation; `last_profile`, `owns_groups`, `last_admin`; `delete_content`. |
 | Delete the account | `deleteAccount` (`current_password`, `delete_content`) | account | At once: sessions end, profiles suspended, the address freed, links dropped, fields forgotten; `last_admin`, `last_owner`. In the background the profiles' names, handles and about texts, the agent chats and the rest that was only the account's (docs/access-model.md). With `delete_content` (S2) what the profiles wrote is erased too. |
 | Export my data | none | | Nothing in una-rs or UNA's core. |
-| Apps let in | `authorizeOAuth` | account | A client's token is a `native` session; there is no list of clients let in other than the sessions. No personal access tokens (UNA's Connectors; review.md puts them in Phase 5). |
+| Apps let in | `authorizeOAuth` | account | A client's token is a `native` session; there is no list of clients let in other than the sessions. No personal access tokens (UNA's Connectors). |
 | Staff's elevations | `listElevations`, `openElevation`, `closeElevation` | session | Studio's, not a member's (Not in this plan). |
 
 The layout seeds NEO's settings as UNA has them
@@ -650,7 +649,9 @@ so), 8 and 10 before 4l, 11 is its own slice.
     follows both ways, friendships, friend requests, the mutes and blocks
     it made; `groups.forget_member`: its memberships, as leaving goes, an
     owner's kept), for account deletion too, which kept them before;
-    conversations stay. It is recorded
+    conversations stay. Its avatar and cover go too
+    (`media.forget_profile`, docs/access-model.md, "Pictures of who is
+    gone"). It is recorded
     in the audit log every time (`profile.delete`, about the profile, with
     its roles and `delete_content`), the owner's own deletion too: a
     profile going is what a data access request asks about. Every profile
@@ -692,7 +693,8 @@ so), 8 and 10 before 4l, 11 is its own slice.
     under the conversation's lock, its members told), each a minute at a
     time, queueing the rest. As the user answered on 24 November:
     erasing an item takes others' comments on it and an event's chat with
-    it; the uploads of an item deleted for good expire at once (a trigger
+    it; the uploads of an item deleted for good expire at once, unless
+    something else shows them, as a profile's picture (a trigger
     on `media`, which covers a deleted group's content too) and
     `media.prune_uploads` deletes them with their files; a placeholder
     goes once its last reply does (deleted by its author, a moderator or
@@ -991,8 +993,13 @@ it but where this says otherwise:
   (Organization unless Person is chosen), the name focused, a handle, the
   two audiences, then the site's sign-up fields for that kind
   (`hint.when`). The fields' audiences aren't asked here: each starts at
-  its default, and Privacy changes it. Made, the session acts as it and
-  goes to its page.
+  its default, and Privacy changes it. The other kind's fields stay in the
+  form, unseen and disabled, so a change of kind and back loses nothing. An
+  optional choice drawn as radios starts at Not set. Formatted text is typed
+  as plain text and sent as its paragraphs. Nothing is sent while a field
+  holds what can't be read or a range has one end (`forms/unfinished.ts`,
+  the profile editor's check too). Made, the session acts as it and goes to
+  its page.
 - **Your data** (`data.tsx`): Download your data says it isn't here yet,
   and that the staff can send a copy meanwhile (S3 replaces it). Delete
   your account, in a box of its own: at once, no time to change one's mind,
@@ -1132,7 +1139,15 @@ download goes through a signed link as well as the session.
     card leaves out, which for these is an excerpt or a summary (a post's
     body, an event's time, place and body, a discussion's body and
     category, an album's or an item's text, an item's upload, link and
-    album), an event's answers, the discussions followed.
+    album), an event's answers, the discussions followed and how far
+    each opened one was read, and a post's earlier versions
+    (`earlier_versions`, as `listPostRevisions` shows its author; the one
+    that stands is the post).
+  - `type_items` (types): the same for items of custom types: the type,
+    the version of it each was saved under, and what was filled in, by
+    the fields' names. A type since switched off is in it. The profiles
+    its fields name go to `people.json`.
+  - `studio` (admin): the Studio apps an account keeps at hand.
   - `views` (layout): the tabs the profiles added to their pages, and the
     views of the sections' lists they saved for themselves.
   - `graph`: whom the profiles follow and who follows them, friends,
@@ -1173,6 +1188,8 @@ download goes through a signed link as well as the session.
     `getMyAgentThread` stopped showing an OpenAI-shaped tool answer
     (`role: tool`) as the agent's words; both read one function
     (`turn_text`).
+  - `contact`: what the account wrote to the site through the contact form
+    while signed in, for the 30 days it is kept.
   - `groups`: their memberships, requests, invitations and bans, with role
     and dates; not the groups' other members.
   - `media`: every upload of the account (kind, type, size, the name it was
@@ -1180,7 +1197,12 @@ download goes through a signed link as well as the session.
     `files/`, named by its id.
 - **Not in it** (open question 18, answered 25 November): invitations
   sent by address (the address is the invitee's), the spam check's log,
-  quota counters, what is derived (feeds, counts, search).
+  quota counters, what is derived (feeds, counts, search). Every column
+  that refers to an account or a profile, and every content kind's table,
+  is listed with the part that has it or why none does in
+  `una_testkit::guardrails::PLATFORM_EXPORT`; `export_is_declared` fails
+  for one that isn't, so a new table is in the export or left out on
+  purpose.
 - **Deleting it early** (25 November). `DELETE /me/export`
   (`deleteMyExport`) deletes every copy of the account's that is ready or
   failed (up to seven may be kept, one a day for `keep_days`, and only

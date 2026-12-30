@@ -259,6 +259,14 @@ pub(crate) async fn get_form(
     }
     let mut schema = spec.schema();
     let mut fields = spec.fields.to_vec();
+    if let Some(item) = &edited {
+        leave_out(
+            &mut schema,
+            &mut fields,
+            values.as_mut(),
+            spec.left_out(item),
+        );
+    }
     // Fields other modules add (a site's profile fields), with the edited
     // item's values of them when the viewer may edit it.
     let roles: Vec<String> = viewer.roles().iter().map(str::to_owned).collect();
@@ -297,6 +305,22 @@ pub(crate) async fn get_form(
         notice: spec.notice.filter(|_| query.notice != Some(false)),
         switch: spec.switch_for(&state),
     }))
+}
+
+/// Takes fields the item has no say in out of the form.
+fn leave_out(
+    schema: &mut Value,
+    fields: &mut Vec<FieldHint>,
+    values: Option<&mut Map<String, Value>>,
+    names: &[&str],
+) {
+    fields.retain(|hint| !names.contains(&hint.field.as_ref()));
+    if let Some(properties) = schema["properties"].as_object_mut() {
+        properties.retain(|name, _| !names.contains(&name.as_str()));
+    }
+    if let Some(values) = values {
+        values.retain(|name, _| !names.contains(&name.as_str()));
+    }
 }
 
 /// Puts what a module adds into the form: its properties (keywords merged
@@ -339,15 +363,17 @@ fn add(
     }
 }
 
-/// The form's fields as the item has them: by name, or by the hint's
-/// `from`; `x_id` falls back to `x.id` and `x_ids` to the ids in `x`.
+/// The form's fields as the item has them, and the group it is in
+/// (`context_id`), which no edit changes but its choices depend on.
 fn prefill(spec: &FormSpec, item: &Value) -> Map<String, Value> {
     let schema = spec.schema();
     let Some(properties) = schema["properties"].as_object() else {
         return Map::new();
     };
+    let context = "context_id".to_owned();
     properties
         .keys()
+        .chain((!properties.contains_key(&context)).then_some(&context))
         .filter_map(|field| {
             let from = spec
                 .fields
@@ -356,20 +382,47 @@ fn prefill(spec: &FormSpec, item: &Value) -> Map<String, Value> {
                 .and_then(|hint| hint.from);
             let value = match from {
                 Some(key) => item.get(key).cloned(),
-                None => item.get(field).cloned().or_else(|| {
-                    if let Some(stem) = field.strip_suffix("_id") {
-                        item.get(stem)
-                            .map(|v| v.get("id").cloned().unwrap_or(Value::Null))
-                    } else if let Some(stem) = field.strip_suffix("_ids") {
-                        item.get(stem)?
-                            .as_array()
-                            .map(|list| list.iter().filter_map(|v| v.get("id").cloned()).collect())
-                    } else {
-                        None
-                    }
-                }),
+                None => held(item, field),
             };
             value.map(|v| (field.clone(), v))
         })
         .collect()
+}
+
+/// A field's value in the item: under its name; `x_id` from `x.id` and
+/// `x_media_id` from `x.id` too (a cover); `x_ids` from the ids in `x`; and
+/// who an item is for (`selected_roles`, `selected_profiles`) from its
+/// `selected`, which only its author and staff are told.
+fn held(item: &Value, field: &str) -> Option<Value> {
+    if let Some(value) = item.get(field) {
+        return Some(value.clone());
+    }
+    if let Some(picked) = field.strip_prefix("selected_") {
+        return item.get("selected")?.get(picked).map(ids_of);
+    }
+    if let Some(stem) = field.strip_suffix("_id") {
+        return item
+            .get(stem)
+            .or_else(|| item.get(stem.strip_suffix("_media")?))
+            .map(|v| v.get("id").cloned().unwrap_or(Value::Null));
+    }
+    item.get(field.strip_suffix("_ids")?).map(ids_of)
+}
+
+/// The ids of a list's items, or the items themselves where they are plain
+/// values (roles).
+fn ids_of(list: &Value) -> Value {
+    list.as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|v| {
+                    if v.is_object() {
+                        v.get("id").cloned()
+                    } else {
+                        Some(v.clone())
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or(Value::Null)
 }

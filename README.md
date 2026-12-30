@@ -103,7 +103,7 @@ bin/una/      the binary: the standard modules, with seed and import
 crates/       the platform: kernel, identity, content, social, media, realtime, layout, the API, the
               commands, the importer, the test app, and the clients' offline store (una-sync-*)
 modules/      feature modules: posts, groups, discussions, timeline, events, files (photos, videos, files),
-              albums, invites, messages, agents, payments
+              albums, invites, contact, messages, agents, payments
 migrations/   one ordered directory of SQL migrations for every module in this repository
 .sqlx/        offline query data for compile-time checked SQL
 openapi.json  the API's document, generated from the code
@@ -119,7 +119,6 @@ load/         load tests and what they measured
 fixtures/     databases of earlier releases, for the upgrade check
 deploy/       Railway's image
 scripts/      checks CI runs, and their local gate (verify.sh)
-spike/        throwaway experiments, not built by CI
 ```
 
 [docs/architecture.md](docs/architecture.md#crates-from-the-bottom-up) says what each crate holds.

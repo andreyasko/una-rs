@@ -137,6 +137,23 @@ impl Reportable for GroupReports {
         })
     }
 
+    fn hold<'a>(
+        &'a self,
+        _state: &'a AppState,
+        conn: &'a mut PgConnection,
+        id: Id,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT id FROM profiles WHERE id = $1 FOR NO KEY UPDATE",
+                id.get()
+            )
+            .fetch_optional(conn)
+            .await?;
+            Ok(())
+        })
+    }
+
     fn act<'a>(
         &'a self,
         state: &'a AppState,

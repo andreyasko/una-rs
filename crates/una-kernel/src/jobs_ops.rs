@@ -7,11 +7,17 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::PgConnection;
+use sqlx::{Connection, PgConnection};
 use una_core::Id;
 use una_db::Db;
 
-use crate::jobs::JobStatus;
+use crate::jobs::{Job, JobStatus};
+use crate::workflow::WorkflowRunJob;
+use crate::workflow_ops::{Turns, job_forgotten, job_retried};
+
+/// How often [`retry_dead_in`] tries. Each try after the first means that a
+/// key was taken while the one before it ran.
+const BULK_TRIES: usize = 5;
 
 /// Filter for [`list`].
 #[derive(Debug, Clone, Default)]
@@ -65,6 +71,8 @@ pub enum RetryOne {
     Retried,
     NotFound,
     Running,
+    /// A live job has its unique key, or an active workflow the key of the
+    /// failed one it ran.
     UniqueKeyTaken,
 }
 
@@ -78,7 +86,10 @@ pub struct BulkRetry {
 /// Outcome of forgetting one job by id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForgetOne {
-    Deleted,
+    Deleted {
+        /// The workflow it would have gone on with, which is cancelled.
+        cancelled_workflow: Option<Id>,
+    },
     NotFound,
     Running,
 }
@@ -131,7 +142,33 @@ pub async fn paused_kinds(db: &Db) -> sqlx::Result<Vec<PausedKind>> {
 /// Retries a single `dead` or `queued` job immediately, resetting its attempt
 /// count and clearing its error. Refuses a `running` job or a `dead` job whose
 /// `unique_key` is already held by a live job.
+///
+/// A failed workflow goes on when its dead job is retried, from the step it
+/// had come to; that is refused while another workflow is active under its
+/// key. A job that wakes a waiting workflow keeps its time. Unless the answer
+/// is `Retried`, nothing has changed, and `conn`'s transaction can go on.
 pub async fn retry_one_in(conn: &mut PgConnection, id: Id) -> sqlx::Result<RetryOne> {
+    // A savepoint in the caller's transaction, which a key taken at this
+    // very moment would otherwise end.
+    let mut tx = conn.begin().await?;
+    match retry_one(&mut tx, id).await {
+        Ok(RetryOne::Retried) => {
+            tx.commit().await?;
+            Ok(RetryOne::Retried)
+        }
+        Err(e) if key_taken(&e) => {
+            tx.rollback().await?;
+            Ok(RetryOne::UniqueKeyTaken)
+        }
+        refused => refused,
+    }
+}
+
+fn key_taken(e: &sqlx::Error) -> bool {
+    matches!(e, sqlx::Error::Database(e) if e.is_unique_violation())
+}
+
+async fn retry_one(conn: &mut PgConnection, id: Id) -> sqlx::Result<RetryOne> {
     let row = sqlx::query!(
         r#"SELECT status AS "status: JobStatus", unique_key
            FROM jobs WHERE id = $1 FOR UPDATE"#,
@@ -170,6 +207,7 @@ pub async fn retry_one_in(conn: &mut PgConnection, id: Id) -> sqlx::Result<Retry
     )
     .execute(&mut *conn)
     .await?;
+    job_retried(conn, id, row.status == JobStatus::Dead).await?;
     sqlx::query("SELECT pg_notify('una_jobs', '')")
         .execute(&mut *conn)
         .await?;
@@ -180,7 +218,29 @@ pub async fn retry_one_in(conn: &mut PgConnection, id: Id) -> sqlx::Result<Retry
 /// jobs share a `unique_key`, only the newest one is retried; dead jobs whose
 /// `unique_key` is already held by a live job are skipped and counted in
 /// `skipped_conflict`.
+///
+/// The failed workflows of the retried jobs go on, as in [`retry_one_in`].
+/// One whose key an active workflow has is skipped the same way, and of
+/// several failed under one key only the newest goes on. A key taken while
+/// this runs is one more to skip.
 pub async fn retry_dead_in(conn: &mut PgConnection, kind: Option<&str>) -> sqlx::Result<BulkRetry> {
+    for _ in 1..BULK_TRIES {
+        // A savepoint: what took a key wasn't there to be seen before it was
+        // committed, and is once the try has been undone.
+        let mut tx = conn.begin().await?;
+        match retry_dead(&mut tx, kind).await {
+            Ok(bulk) => {
+                tx.commit().await?;
+                return Ok(bulk);
+            }
+            Err(e) if key_taken(&e) => tx.rollback().await?,
+            Err(e) => return Err(e),
+        }
+    }
+    retry_dead(conn, kind).await
+}
+
+async fn retry_dead(conn: &mut PgConnection, kind: Option<&str>) -> sqlx::Result<BulkRetry> {
     let total_dead = sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM jobs
            WHERE status = 'dead' AND ($1::text IS NULL OR kind = $1)"#,
@@ -194,6 +254,10 @@ pub async fn retry_dead_in(conn: &mut PgConnection, kind: Option<&str>) -> sqlx:
             skipped_conflict: 0,
         });
     }
+    let mut turns = Turns::default();
+    if kind.is_none_or(|kind| kind == WorkflowRunJob::KIND) {
+        turns = Turns::retryable(conn).await?;
+    }
     let retried = sqlx::query!(
         "WITH candidates AS (
              SELECT id, unique_key,
@@ -204,6 +268,7 @@ pub async fn retry_dead_in(conn: &mut PgConnection, kind: Option<&str>) -> sqlx:
              FROM jobs
              WHERE status = 'dead'
                AND ($1::text IS NULL OR kind = $1)
+               AND (kind <> $2 OR id = ANY ($3))
                AND (unique_key IS NULL OR NOT EXISTS (
                    SELECT 1 FROM jobs live
                    WHERE live.unique_key = jobs.unique_key
@@ -217,10 +282,13 @@ pub async fn retry_dead_in(conn: &mut PgConnection, kind: Option<&str>) -> sqlx:
              SELECT id FROM candidates WHERE unique_key IS NULL OR rn = 1
          )",
         kind,
+        WorkflowRunJob::KIND,
+        turns.jobs(),
     )
     .execute(&mut *conn)
     .await?
     .rows_affected();
+    turns.reopen(conn).await?;
     if retried > 0 {
         sqlx::query("SELECT pg_notify('una_jobs', '')")
             .execute(&mut *conn)
@@ -232,7 +300,9 @@ pub async fn retry_dead_in(conn: &mut PgConnection, kind: Option<&str>) -> sqlx:
     })
 }
 
-/// Deletes a single `dead` or `queued` job. Refuses a `running` job.
+/// Deletes a single `dead` or `queued` job. Refuses a `running` job. The
+/// workflow a queued one would have gone on with is cancelled; a dead one's
+/// has already failed.
 pub async fn forget_one_in(conn: &mut PgConnection, id: Id) -> sqlx::Result<ForgetOne> {
     let status = sqlx::query_scalar!(
         r#"SELECT status AS "status: JobStatus" FROM jobs WHERE id = $1 FOR UPDATE"#,
@@ -246,10 +316,14 @@ pub async fn forget_one_in(conn: &mut PgConnection, id: Id) -> sqlx::Result<Forg
     if status == JobStatus::Running {
         return Ok(ForgetOne::Running);
     }
+    let cancelled_workflow = match status {
+        JobStatus::Queued => job_forgotten(conn, id).await?,
+        _ => None,
+    };
     sqlx::query!("DELETE FROM jobs WHERE id = $1", id.get())
         .execute(&mut *conn)
         .await?;
-    Ok(ForgetOne::Deleted)
+    Ok(ForgetOne::Deleted { cancelled_workflow })
 }
 
 /// Deletes every `dead` job (optionally limited to `kind`). Returns the count

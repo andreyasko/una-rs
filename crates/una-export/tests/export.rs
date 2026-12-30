@@ -6,6 +6,7 @@
 use std::io::{Cursor, Read};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -189,6 +190,69 @@ fn walk(dir: &std::path::Path) -> Vec<String> {
     all
 }
 
+/// The mail goes to the address the account has when it's sent, and to no one
+/// once the account is deleted; one not confirmed yet gets it as well.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_mail_goes_to_the_address_the_account_has_then(pool: PgPool) {
+    let app = app(&pool).await;
+    for (name, confirmed, change, told) in [
+        (
+            "ana",
+            true,
+            "UPDATE accounts SET email = 'ana@new.example' WHERE id = $1",
+            Some("ana@new.example"),
+        ),
+        (
+            "bob",
+            true,
+            "UPDATE accounts SET status = 'deleted' WHERE id = $1",
+            None,
+        ),
+        (
+            "cyd",
+            false,
+            "UPDATE accounts SET locale = locale WHERE id = $1",
+            Some("cyd@example.com"),
+        ),
+    ] {
+        let member = app.member(name).await;
+        app.confirm(&member).await;
+        app.post("/api/v1/me/export", &member.auth, json!({}))
+            .await
+            .assert_status(StatusCode::ACCEPTED);
+        let sent = app.state().ext::<una_mail::Mailer>().captured().len();
+        sqlx::query("INSERT INTO paused_job_kinds (kind) VALUES ('mail.send')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE accounts SET email_verified_at = CASE WHEN $2 THEN now() END WHERE id = $1",
+        )
+        .bind(member.account_id.get())
+        .bind(confirmed)
+        .execute(&pool)
+        .await
+        .unwrap();
+        app.kernel.run_pending().await.unwrap();
+        sqlx::query(change)
+            .bind(member.account_id.get())
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM paused_job_kinds")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mails = app.emails().await;
+        let ready: Vec<&str> = mails[sent..]
+            .iter()
+            .filter(|m| m.subject.contains("ready to download"))
+            .map(|m| m.to.as_str())
+            .collect();
+        assert_eq!(ready, Vec::from_iter(told), "{name}");
+    }
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn asking_takes_a_session_and_a_recent_confirmation(pool: PgPool) {
     let app = app(&pool).await;
@@ -343,27 +407,28 @@ async fn expired_exports_are_pruned_with_their_files(pool: PgPool) {
     .join("exports")
     .join(export["id"].as_str().unwrap());
     assert!(dir.join("data.zip").exists());
-    // A build that never finished is marked failed after a day.
-    sqlx::query("INSERT INTO exports (id, account_id, requested_at) VALUES (5, $1, now() - interval '2 days')")
+    // A build that never finishes is marked failed after a day.
+    sqlx::query("INSERT INTO exports (id, account_id) VALUES (5, $1)")
         .bind(ana.account_id.get())
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("UPDATE exports SET expires_at = now() - interval '1 minute' WHERE id <> 5")
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO jobs (id, kind, payload) VALUES (1, 'export.prune', 'null')")
-        .execute(&pool)
-        .await
-        .unwrap();
-    app.kernel.run_pending().await.unwrap();
-    let left: Vec<(i64, String)> =
+    let left = async || -> Vec<(i64, String)> {
+        app.kernel.run_pending().await.unwrap();
         sqlx::query_as("SELECT id, state::text FROM exports ORDER BY id")
             .fetch_all(&pool)
             .await
-            .unwrap();
-    assert_eq!(left, vec![(5, "failed".to_owned())]);
+            .unwrap()
+    };
+    let stuck = (5, "failed".to_owned());
+    let ready = export["id"].as_str().unwrap().parse().unwrap();
+    // The prune runs hourly.
+    app.travel(Duration::from_hours(25)).await;
+    assert_eq!(left().await, [stuck.clone(), (ready, "ready".to_owned())]);
+    assert!(dir.join("data.zip").exists());
+
+    app.travel(Duration::from_hours(24 * 6)).await;
+    assert_eq!(left().await, [stuck]);
     assert!(!dir.join("data.zip").exists(), "the archive went with it");
 }
 

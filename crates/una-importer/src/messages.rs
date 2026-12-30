@@ -331,12 +331,27 @@ async fn context_talks(
     }
     let modules = page_modules(import, &pages).await?;
     let found = context_items(import, &pages, &modules).await?;
+    let mut events = Vec::new();
     for (lot, page) in pages {
         let talk = match page {
             None => Err("context_talk"),
             Some((page, item)) => talk_of(import, &found, &modules, &page, item),
         };
+        if let Ok(ContextTalk {
+            context: Context::Event(event),
+            ..
+        }) = &talk
+        {
+            events.push(event.get());
+        }
         out.insert(lot, talk);
+    }
+    // An event deleted here takes its talk with it, and gets none.
+    let gone = crate::content::gone(import, &events).await?;
+    for talk in out.values_mut() {
+        if matches!(talk, Ok(t) if matches!(t.context, Context::Event(e) if gone.contains(&e))) {
+            *talk = Err("deleted_in_una_rs");
+        }
     }
     Ok(out)
 }
@@ -456,6 +471,10 @@ fn talk_of(
 ) -> Result<ContextTalk, &'static str> {
     match module_of(modules, page).as_deref() {
         Some("bx_groups") => match found.get(&("bx_groups", item)) {
+            // One deleted here, whether its row is gone yet or not.
+            Some((profile, ..)) if import.deleted_groups.contains(profile) => {
+                Err("deleted_in_una_rs")
+            }
             Some((profile, author, fans)) => import
                 .id(Entity::Profile, *profile)
                 .map(|group| ContextTalk {
@@ -2431,6 +2450,8 @@ async fn messages(import: &mut Import<'_>, module: Module, msgs: Vec<Msg>) -> an
         .collect();
     let mut tx = import.state.db().rw().begin().await?;
     let mut conversations: Vec<i64> = msgs.iter().map(|m| m.conversation.get()).collect();
+    let replaced: Vec<i64> = stale.iter().map(|s| s.1.get()).collect();
+    hold_conversations(&mut tx, &conversations, &replaced).await?;
     if !stale.is_empty() {
         conversations.extend(drop_stale(import, &mut tx, name, &stale).await?);
     }
@@ -2532,7 +2553,7 @@ async fn held_messages(
 
 /// What to do with each message. Conversations written in here take no new
 /// message from someone who isn't a member of them here: UNA's additions
-/// don't apply to them.
+/// don't apply to them. Nor is a new one brought of someone deleted here.
 async fn steps_of(
     import: &Import<'_>,
     module: Module,
@@ -2575,6 +2596,8 @@ async fn steps_of(
         .map(|r| (r.c, r.p))
         .collect()
     };
+    let authors: Vec<i64> = msgs.iter().map(|m| m.author.get()).collect();
+    let gone = crate::people::gone(pool, &authors).await?;
     Ok(msgs
         .iter()
         .map(|m| {
@@ -2583,7 +2606,9 @@ async fn steps_of(
                 held.get(&m.id).copied(),
                 (m.edited, m.deleted),
             );
-            if step == Step::Insert && diverged.contains(&m.conversation) {
+            if step == Step::Insert && gone.contains(&m.author) {
+                Step::Skip("deleted_in_una_rs")
+            } else if step == Step::Insert && diverged.contains(&m.conversation) {
                 Step::Skip("diverged_in_una_rs")
             } else if step == Step::Insert
                 && frozen.contains(&m.conversation.get())
@@ -2952,9 +2977,32 @@ pub(crate) fn unlink_mentions(html: &str) -> String {
     out
 }
 
+/// Locks these conversations, and those of these messages, until `conn`'s
+/// transaction ends, in one order: what a message sent, edited or deleted
+/// here locks before anything of the conversation. So what is read of them
+/// next stays so while it is changed, and neither waits for the other. It
+/// comes first of all such a transaction locks.
+async fn hold_conversations(
+    conn: &mut PgConnection,
+    conversations: &[i64],
+    of: &[i64],
+) -> anyhow::Result<()> {
+    sqlx::query!(
+        "SELECT 1 AS one FROM conversations
+         WHERE id IN (SELECT unnest($1::bigint[]) UNION SELECT conversation_id FROM messages WHERE id = ANY($2))
+         ORDER BY id FOR UPDATE",
+        conversations,
+        of,
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(())
+}
+
 /// Removes the importer's messages among `gone` (each with the edit and
 /// deletion it was written with) that are still as it wrote them, with
-/// their files let go. Returns how many went, and their conversations.
+/// their files let go. Returns how many went, and their conversations,
+/// which the caller holds ([`hold_conversations`]).
 async fn take_back(
     import: &mut Import<'_>,
     conn: &mut PgConnection,
@@ -3006,7 +3054,7 @@ async fn release(
     )
     .fetch_all(&mut *conn)
     .await?;
-    una_media::release(&mut *conn, &media).await?;
+    una_media::release_pictures(&mut *conn, &media).await?;
     // And its reactions, saves and mentions, as a deletion here takes them.
     sqlx::query!(
         "DELETE FROM message_reactions WHERE message_id = ANY($1)",
@@ -3373,6 +3421,7 @@ async fn sweep_messages(import: &mut Import<'_>, module: Module) -> anyhow::Resu
         let mut tx = pool.begin().await?;
         let ids: Vec<i64> = gone.iter().map(|g| g.1.get()).collect();
         let taking: Vec<(Id, (i64, i64))> = gone.iter().map(|g| (g.1, g.2)).collect();
+        hold_conversations(&mut tx, &[], &ids).await?;
         let (removed, conversations) = take_back(import, &mut tx, &taking).await?;
         // Forgotten, those removed and those gone here before.
         let present: HashSet<i64> =
@@ -3502,6 +3551,8 @@ async fn drop_conversations(
     for chunk in gone.chunks(BATCH as usize) {
         let ids: Vec<i64> = chunk.iter().map(|g| g.1.get()).collect();
         let mut tx = import.state.db().rw().begin().await?;
+        // Nobody writes in one between the look and its removal.
+        hold_conversations(&mut tx, &ids, &[]).await?;
         let kept: Vec<i64> = sqlx::query_scalar!(
             r#"SELECT DISTINCT m.conversation_id AS "id!" FROM messages m
                WHERE m.conversation_id = ANY($1)

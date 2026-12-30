@@ -21,6 +21,8 @@
   "problem.event_ended": "This event is over.",
   "problem.event_full": "This event is full.",
   "problem.event_not_published": "This event isn't published yet.",
+  "problem.https_required": "Enter a whole address that starts with https://.",
+  "problem.invalid_timezone": "Choose a time zone that exists, such as Europe/Berlin.",
   "settings.events": "Events",
   "settings.events.about": "Events people organise.",
   "form.events.moderate_new_events": "Approve new events first",

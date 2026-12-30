@@ -16,7 +16,8 @@ description: Write una-rs migrations that are safe on a live database, and SQL c
 | Hour `00` | never: it is the platform's | always |
 | May alter | only that module's tables | any table |
 
-- Never edit or rename a file that has been applied anywhere. Nothing creates or alters tables at runtime.
+- `una make migration <module> <what>` makes the file with the right directory and version, and `--index "<table> (<columns>)"` a complete concurrent index build. The file refuses to run until its change is written.
+- Never edit or rename a file that has been applied anywhere. `una dev` applies a new file as soon as it's saved, so write it whole, or leave the generated refusal in until it is. Nothing creates or alters tables at runtime.
 - A module outside una-rs embeds its directory with `sqlx::migrate!()`, returns it from `Module::migrations`, and has a `build.rs` printing `cargo:rerun-if-changed=migrations`; without that a new file is left out of the binary.
 - All sources are applied in one version order and recorded in one `_sqlx_migrations` table. A version two sources share, or a module's in hour `00`, stops every command at startup, naming the module.
 - una-rs's own files stay one set, since many of them change other modules' tables.

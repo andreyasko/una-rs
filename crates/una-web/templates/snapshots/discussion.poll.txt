@@ -1,0 +1,39 @@
+<section class="block block-discussion" data-kind="discussions.view">
+  <article class="discussion item" data-id="202">
+    <p class="discussion-badges">
+      <span class="accent chip">
+        "Pinned"
+      <span class="accent chip">
+        "Locked"
+      <span class="accent chip">
+        "Resolved"
+    <h1>
+      "What next?"
+    <p class="byline">
+      <span aria-hidden="true" class="avatar-monogram">
+        "B"
+      <a class="author" href="/people/102">
+        "Bo <Chen>"
+      <time datetime="2026-11-19T09:00:00Z">
+        "2026-11-19"
+    <div class="body prose">
+      <p>
+        "What do"
+        <em>
+          "you"
+        "think?"
+    <section data-ui="poll">
+      <p>
+        <strong>
+          "Tea or <b>coffee</b>?"
+      <dl class="info">
+        <dt>
+          "Tea"
+        <dd>
+          "3"
+        <dt>
+          "Coffee"
+        <dd>
+          "0"
+      <p class="muted small">
+        "Votes: 3"

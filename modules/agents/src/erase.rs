@@ -7,7 +7,7 @@
 //! staff's record, as the audit log's (docs/access-model.md). Its run stays
 //! with it, emptied of what the person said and what they were answered.
 
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use serde::{Deserialize, Serialize};
 use una_core::{Id, Result};
 use una_kernel::{AppState, Enqueue, Job};
@@ -46,7 +46,7 @@ impl EraseAccount {
             self.waited
         ));
         if let Some(wait) = wait {
-            job = job.run_at(Utc::now() + wait);
+            job = job.run_at(state.clock().database_now() + wait);
         }
         let mut tx = state.db().rw().begin().await?;
         job.send(&mut tx, state.ids()).await?;

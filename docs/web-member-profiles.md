@@ -1,7 +1,7 @@
 # A profile's page and People (web client stage 4d)
 
-Built 23 November 2026 ([review.md](private/review.md), "Web client track", stage 4:
-"profiles"). What a signed-in member does on a profile in the Solid app:
+Built 23 November 2026 for stage 4 of the web client track. What a
+signed-in member does on a profile in the Solid app:
 follow it, ask to be its friend and answer a request, end a friendship,
 mute and block it, write to it, share it; read its sections (about, its
 content by kind, its followers, who it follows, its friends); edit their own
@@ -123,7 +123,18 @@ values), with the picture and the cover above it. Saved, the header is
 back with what changed and focus on Edit profile; una-rs's refusals are at
 their fields (focus on the first), the rest above the buttons. The picture
 and the cover apply at once, as NEO does (an upload is made the profile's
-as soon as it is in, or taken off with Remove), so Cancel then reads Done.
+as soon as it is in, or taken off with Remove), so Cancel then reads Done,
+and Cancel again while something typed isn't saved, which that press drops.
+Formatted text (`rich_text`) is written in the composer's editor
+(`compose/editor.tsx`), so its links, marks and lists stay. An optional choice
+drawn as radios has Not chosen before the others, as a select does.
+Save sends nothing while a field holds what can't be read
+(`forms/unfinished.ts`: half a date, a mistyped number, a range with one
+end): `FormData` has those as empty, which would erase the value. Each says
+so at its field, focus on the first, and the form stays open.
+Info (`fields.profile_info`) shows every type of field, a date and a time in
+the reader's language and time zone; guests' pages write them as every
+date there ([web-public.md](web-public.md), "The block kinds").
 A cover that is there has Change cover on it as well, for the profile's own
 account (`profiles/cover-button.tsx`).
 A tab followed meanwhile closes the form.
@@ -401,9 +412,7 @@ decide.
   has none; `GET /profiles/by-handle/{handle}` is there for when it does.
 - Creating another profile and deleting one (UNA's "More"), and the
   account's settings: stage 4's "settings".
-- The edit form's `rich_text` fields are edited as plain text (paragraphs),
-  so marks a value had are dropped when that field is changed; `media`
-  widgets aren't drawn.
+- The edit form's `media` widgets aren't drawn.
 - An avatar is not cropped or moved within its circle; a cover is placed in
   its frame since 24 December ([web-controls.md](web-controls.md), "Placing a
   cover"). Nothing turns a picture, as UNA's cropper can: a photo that says

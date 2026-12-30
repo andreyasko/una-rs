@@ -634,9 +634,11 @@ pub(crate) async fn verify_two_factor(
     let link = check_challenge(&mut tx, &state, &challenge).await?;
     let kind: SessionKind =
         serde_json::from_value(challenge.data["client"].clone()).unwrap_or(SessionKind::Web);
-    // Each sign-in gets a fresh challenge, so codes are also counted per account.
-    rate::hit(
-        state.db(),
+    // Each sign-in gets a fresh challenge, so codes are also counted per
+    // account. A wrong code commits the count with the attempt; anything
+    // answered without a commit must not tell whether the code was right.
+    rate::hit_in(
+        &mut *tx,
         &format!("2fa:account:{}", challenge.account_id),
         10,
         HOUR,
@@ -722,7 +724,7 @@ async fn check_challenge(
         }
     }
     // Nor for an account suspended since the challenge was issued.
-    match service::find_account(state.db(), challenge.account_id)
+    match service::find_account(&mut *conn, challenge.account_id)
         .await?
         .status
     {
@@ -876,7 +878,7 @@ pub(crate) async fn resend_verification(
     State(state): State<AppState>,
     viewer: Viewer,
 ) -> ApiResult<StatusCode> {
-    let account = service::find_account(state.db(), viewer.account_id).await?;
+    let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     let (to, change) = match account.pending_email {
         Some(pending) => (pending, true),
         None if account.email_verified => return Ok(StatusCode::NO_CONTENT),
@@ -889,7 +891,7 @@ pub(crate) async fn resend_verification(
         HOUR,
     )
     .await?;
-    let name = display_name_for(&state, viewer.account_id).await?;
+    let name = service::mail_name(state.db().rw(), viewer.account_id).await?;
     let mut tx = state.db().rw().begin().await?;
     if change {
         // The link is new, and so is how long it works.
@@ -914,18 +916,6 @@ pub(crate) async fn resend_verification(
     .await?;
     tx.commit().await?;
     Ok(StatusCode::ACCEPTED)
-}
-
-pub(super) async fn display_name_for(state: &AppState, account_id: Id) -> ApiResult<String> {
-    let mut conn = state.db().rw().acquire().await?;
-    let profile = service::default_profile(&mut conn, account_id).await?;
-    Ok(match profile {
-        Some(id) => service::load_profile(state.db(), id)
-            .await?
-            .map(|p| p.display_name)
-            .unwrap_or_default(),
-        None => String::new(),
-    })
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -971,7 +961,7 @@ pub(crate) async fn forgot_password(
     if account.status != AccountStatus::Active {
         return Ok(StatusCode::ACCEPTED);
     }
-    let name = display_name_for(&state, account.id).await?;
+    let name = service::mail_name(state.db().rw(), account.id).await?;
     let mut tx = state.db().rw().begin().await?;
     if !passwords {
         // A mail alone never stands for a provider that still vouches for
@@ -1096,7 +1086,7 @@ pub(crate) async fn reset_password(
     else {
         return Err(Error::unauthenticated_because("invalid_token").into());
     };
-    let account = service::find_account(state.db(), token.account_id).await?;
+    let account = service::find_account(&mut *tx, token.account_id).await?;
     let hash = reset_hash(&mut tx, &state, &account, request.password, passwords).await?;
 
     service::use_token(&mut tx, token.id).await?;
@@ -1258,7 +1248,7 @@ async fn tell_two_factor_off(
     link: Id,
 ) -> ApiResult<()> {
     // The holder hears of it, once (keyed by the link, spent here).
-    let name = display_name_for(state, account.id).await?;
+    let name = service::mail_name(&mut *conn, account.id).await?;
     SendEmail {
         to: account.email.clone(),
         locale: account.locale.clone(),

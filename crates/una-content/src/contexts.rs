@@ -1,7 +1,7 @@
 //! Groups as content sees them: who belongs, who moderates and what a
 //! member may post, answered by whichever module provides contexts.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::{Arc, RwLock};
 
@@ -40,6 +40,23 @@ pub trait ContextProvider: Send + Sync + 'static {
         state: &'a AppState,
         profile: Id,
     ) -> BoxFuture<'a, Result<Vec<Membership>>>;
+
+    /// [`ContextProvider::memberships`] of each of `profiles`, for a
+    /// fan-out; one with none may be left out. Asks for one after another
+    /// unless a provider reads them together.
+    fn memberships_of<'a>(
+        &'a self,
+        state: &'a AppState,
+        profiles: &'a [Id],
+    ) -> BoxFuture<'a, Result<HashMap<Id, Vec<Membership>>>> {
+        Box::pin(async move {
+            let mut all = HashMap::with_capacity(profiles.len());
+            for profile in profiles {
+                all.insert(*profile, self.memberships(state, *profile).await?);
+            }
+            Ok(all)
+        })
+    }
 
     /// The audience content posted by `profile` into `context` gets, given
     /// the one requested, or `Forbidden` when `profile` may not post there.
@@ -105,6 +122,17 @@ impl Contexts {
         }
     }
 
+    pub async fn memberships_of(
+        &self,
+        state: &AppState,
+        profiles: &[Id],
+    ) -> Result<HashMap<Id, Vec<Membership>>> {
+        match self.provider() {
+            Some(provider) => provider.memberships_of(state, profiles).await,
+            None => Ok(HashMap::new()),
+        }
+    }
+
     pub async fn posting_audience(
         &self,
         state: &AppState,
@@ -122,10 +150,15 @@ impl Contexts {
         }
     }
 
-    pub async fn moderates(&self, state: &AppState, profile: Id, context: Id) -> Result<bool> {
-        match self.provider() {
-            Some(provider) => provider.moderates(state, profile, context).await,
-            None => Ok(false),
+    /// Whether the viewer moderates content in `context`, acting as a member
+    /// of it. Someone suspended, unconfirmed or waiting for approval
+    /// moderates nothing while that lasts, whatever their role there.
+    pub async fn moderates(&self, state: &AppState, viewer: &Viewer, context: Id) -> Result<bool> {
+        match (self.provider(), viewer.profile_id) {
+            (Some(provider), Some(profile)) if viewer.roles.limited().is_none() => {
+                provider.moderates(state, profile, context).await
+            }
+            _ => Ok(false),
         }
     }
 

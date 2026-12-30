@@ -1,5 +1,6 @@
 //! Storage and validation shared by the identity endpoints.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -266,6 +267,14 @@ pub struct AccountRow {
 }
 
 pub async fn find_account_by_email(db: &Db, email: &str) -> Result<Option<AccountRow>> {
+    find_account_by_email_in(db.rw(), email).await
+}
+
+/// [`find_account_by_email`] in the caller's transaction.
+pub(crate) async fn find_account_by_email_in(
+    db: impl PgExecutor<'_>,
+    email: &str,
+) -> Result<Option<AccountRow>> {
     Ok(sqlx::query_as!(
         AccountRow,
         r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
@@ -281,7 +290,7 @@ pub async fn find_account_by_email(db: &Db, email: &str) -> Result<Option<Accoun
            FROM accounts a WHERE a.email = ($1::text)::citext"#,
         email.trim(),
     )
-    .fetch_optional(db.rw())
+    .fetch_optional(db)
     .await?)
 }
 
@@ -304,7 +313,7 @@ pub async fn find_own_profile(db: &Db, account: Id, name: &str) -> Result<Option
     .await?)
 }
 
-pub(crate) async fn find_account(db: &Db, id: Id) -> Result<AccountRow> {
+pub(crate) async fn find_account(db: impl PgExecutor<'_>, id: Id) -> Result<AccountRow> {
     sqlx::query_as!(
         AccountRow,
         r#"SELECT a.id AS "id: Id", a.email::text AS "email!", a.email_verified_at IS NOT NULL AS "email_verified!",
@@ -320,7 +329,7 @@ pub(crate) async fn find_account(db: &Db, id: Id) -> Result<AccountRow> {
            FROM accounts a WHERE a.id = $1"#,
         id.get(),
     )
-    .fetch_optional(db.rw())
+    .fetch_optional(db)
     .await?
     .ok_or(Error::not_found("account"))
 }
@@ -400,7 +409,7 @@ pub(crate) async fn mark_active(
             .dormant_days,
     );
     if let Some(away_since) = previous
-        && away_since < chrono::Utc::now() - chrono::Duration::days(dormant)
+        && away_since < state.clock().database_now() - chrono::Duration::days(dormant)
     {
         publish(
             &mut *conn,
@@ -426,6 +435,20 @@ pub(crate) async fn default_profile(conn: &mut PgConnection, account_id: Id) -> 
     )
     .fetch_optional(&mut *conn)
     .await?)
+}
+
+/// The name mail to an account greets it by: its [`default_profile`]'s,
+/// empty without one.
+pub(crate) async fn mail_name(db: impl PgExecutor<'_>, account_id: Id) -> Result<String> {
+    Ok(sqlx::query_scalar!(
+        "SELECT display_name FROM profiles
+         WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'
+         ORDER BY kind = 'person' DESC, id LIMIT 1",
+        account_id.get(),
+    )
+    .fetch_optional(db)
+    .await?
+    .unwrap_or_default())
 }
 
 pub(crate) async fn revoke_sessions(
@@ -517,13 +540,7 @@ pub async fn clear_second_factor_in(
         return Ok(false);
     }
     retire_tokens(conn, account.id, TokenPurpose::MfaChallenge).await?;
-    let name = match default_profile(conn, account.id).await? {
-        Some(id) => load_profile(state.db(), id)
-            .await?
-            .map(|p| p.display_name)
-            .unwrap_or_default(),
-        None => String::new(),
-    };
+    let name = mail_name(&mut *conn, account.id).await?;
     una_mail::SendEmail {
         to: account.email.clone(),
         locale: account.locale.clone(),
@@ -672,7 +689,8 @@ pub(crate) fn validate_password(
     Ok(())
 }
 
-pub(crate) fn validate_display_name(name: &str) -> std::result::Result<String, FieldError> {
+/// A profile's name, a person's or a group's, trimmed, or why not.
+pub fn validate_display_name(name: &str) -> std::result::Result<String, FieldError> {
     let name = name.trim();
     let chars = name.chars().count();
     if (1..=100).contains(&chars) && !name.chars().any(char::is_control) {
@@ -686,7 +704,9 @@ pub(crate) fn validate_display_name(name: &str) -> std::result::Result<String, F
     }
 }
 
-pub(crate) fn validate_handle(handle: &str) -> std::result::Result<String, FieldError> {
+/// A handle, lowercased, or why not. People, organizations and groups take
+/// theirs from one set, so none takes one the site reserves.
+pub fn validate_handle(handle: &str) -> std::result::Result<String, FieldError> {
     let handle = handle.trim().to_ascii_lowercase();
     if !(3..=30).contains(&handle.len())
         || !handle
@@ -800,14 +820,34 @@ pub(crate) const PROFILES_CHANGED: &str = "identity.profiles";
 /// that created one keeps it in `account_id`, but owning a group is a role
 /// in its membership, which can pass to someone else. So are profiles it
 /// deleted, which are no longer its to act as or to see as their owner.
-pub async fn owned_profile_ids(db: &Db, account_id: Id) -> Result<Vec<Id>> {
+pub async fn owned_profile_ids(db: impl PgExecutor<'_>, account_id: Id) -> Result<Vec<Id>> {
     Ok(sqlx::query_scalar!(
         r#"SELECT id AS "id: Id" FROM profiles
            WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'"#,
         account_id.get()
     )
-    .fetch_all(db.rw())
+    .fetch_all(db)
     .await?)
+}
+
+/// [`owned_profile_ids`] of the account of each of `profiles`, by profile,
+/// in one query; a profile that isn't there is left out.
+pub async fn owned_beside(db: &Db, profiles: &[Id]) -> Result<HashMap<Id, Vec<Id>>> {
+    let ids: Vec<i64> = profiles.iter().map(|id| id.get()).collect();
+    let rows = sqlx::query!(
+        r#"SELECT p.id AS "id: Id",
+                  ARRAY(SELECT o.id FROM profiles o
+                        WHERE o.account_id = p.account_id AND o.kind <> 'group' AND o.status <> 'deleted')
+                      AS "owned!"
+           FROM profiles p WHERE p.id = ANY($1)"#,
+        &ids,
+    )
+    .fetch_all(db.rw())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.id, r.owned.into_iter().map(Id::from_raw).collect()))
+        .collect())
 }
 
 #[cfg(test)]

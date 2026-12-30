@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id AS \"id!: Id\" FROM UNNEST($1::bigint[]) AS u (id)\n           LEFT JOIN content c ON c.id = u.id\n           LEFT JOIN comments m ON m.id = u.id\n           WHERE c.id IS NULL OR c.state = 'deleted' OR m.erased_at IS NOT NULL\n              OR (c.kind = 'comment' AND m.id IS NULL)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "1a235162630d4a4830ffb5446a5276c3de73a8c27083d40b88212208f43b39e9"
+}

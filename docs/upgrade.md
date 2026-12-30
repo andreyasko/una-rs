@@ -582,3 +582,109 @@ code `moved`; a draft revision that turns one on has to be made again, and
 rolling back an older revision leaves them out. `GET /configuration/client`
 still has both, and they now say what holds: whether an account needs an
 invitation, and whether the agents module is on and agents aren't stopped.
+
+## From 0.6: connections that ask nothing are closed
+
+A connection could stay open for as long as its client liked without sending
+a request. Now it has 30 seconds for the headers of its first
+(`http.header_timeout_ms`), 130 seconds after an answer for those of the next
+(`http.idle_timeout_ms`), and a process holds 8,192 at most
+(`http.max_connections`), open WebSockets aside. The defaults suit nginx, Caddy,
+Traefik and AWS's load balancers as they come. Before upgrading:
+
+- **A proxy or load balancer that keeps idle connections to una-rs for two
+  minutes or more** (Google's do for ten) needs `http.idle_timeout_ms` above
+  its own time, or it now and then sends a request into a connection that is
+  just being closed.
+- **A process that holds more than 8,192 connections** needs a higher
+  `http.max_connections`, and file descriptors (`ulimit -n`) for those and
+  `realtime.max_connections` together.
+  `una_http_shed_total{reason="connection"}` counts those it refused.
+
+## From 0.6: a job's run stops with its lease
+
+A worker holds each job it runs by a lease (`worker.lease_secs`, 300 seconds by default), which it renews. A run that lost its lease went on beside the one that took the job; now it is stopped, and counted in `una_jobs_total` as `lost`, where it was `ok` or `retry`. Nothing needs doing, except:
+
+- **A site that sets `worker.lease_secs` to 1 or 2** raises it to at least 3: a server refuses to start with less.
+- **A module outside this repository** may have a job stopped at any `await`, as when a process ends there. A handler that is idempotent, as every one must be, needs no change.
+
+## From 0.6: a workflow ends with its job
+
+No module in this repository has a workflow, so this is for sites with modules of their own. `20261226000149` adds a column to `workflows`, which says whether a failed one can be brought back.
+
+- **A workflow whose job is dead is `failed`**, where it stayed `running` and kept its unique key. Another can start under that key, and retrying the dead job sets the failed one going again. One that was left `running` by a job that died before the upgrade stays so: retry that job, or cancel the workflow in Studio. The same for one still `waiting` after its `wake_at`: its job is gone, so it no longer times out. Answer what it waits for, or cancel it.
+- **Forgetting the queued job of a workflow cancels it.** Code that matches on `una_kernel::jobs::ForgetOne::Deleted` has a field to name, `cancelled_workflow`, and doesn't build until it does.
+
+## From 0.6: the contact form
+
+- `20261226000143` creates `contact_messages`, empty, and adds the page `/contact` with its form, a link to it in the footer after Privacy, and one in the visitors' menu after About. A site that has a page at `/contact` keeps it and gets none of these; a menu that was arranged in Studio, or that links to `/contact` already, is left as it is.
+- **Anyone may write to the site from then on**, and until an address is set (Studio's `contact` settings, `email`) it is the first administrator who is mailed. Set the address, or, for a site that wants no form, switch the module `contact` off and take the page and the two links out in Studio: they stay when the module is off, as other modules' do, and the page then shows no form.
+- **A site that sets `[web] member_routes`** in its `una.toml` adds `/contact` (`una.example.toml` has the list). Left as it was, a member opening it is sent to `neo_url`, or told the page isn't here yet; guests have it either way.
+- **Behind a proxy** set `http.trusted_proxy_hops`: the form takes five messages an hour from an address ([operations.md](operations.md#the-contact-form)).
+
+## From 0.6: a deleted profile's place at events
+
+A profile that is deleted, alone or with its account, no longer keeps its answers to events (`events.forget_attendee`), so an event's count goes down and a full one has a place again. `20261227000153` takes those that profiles deleted before kept, and takes them out of the events' talks, in one transaction, which holds those events' and talks' rows while it runs. Nothing needs doing.
+
+## From 0.6: what comments left behind
+
+- `20261226000147` adds a trigger on `comments`, holding back writes to it for that moment, and a table with one row. A comment that went along with a deleted comment above it, or with an item deleted for good, left its shared row in `content`: its author, its times and the reports of it, which no page showed and erasing its author didn't find. From this release that row goes with the comment.
+- **The rows left before are deleted afterwards, and it can't be undone.** `social.sweep_comment_rows` starts within the hour and goes over `content` up to the newest row there was at the upgrade, a thousand at a time and a minute a run, hourly, until it has seen them all; then `comment_rows_sweep` is empty. Reports of such comments leave the moderation queue with them.
+- `20261226000148` replaces the function that takes a deleted subject's reports along (`reports_forget`), in the order moderators resolve them. It locks no table.
+
+## From 0.6: what an import counts, and when it stops
+
+- **A run stops on a table it can't read.** 0.6 took some failed reads for an empty table: a run with `--full` could then delete polls, and any run could open a category to everyone or make a group's admins members. Now the run stops, and what it had not come to stays as it was. A table the site doesn't have is still an empty one.
+- **Invitations of a UNA before 15 arrive.** 0.6 brought none of them and didn't say so; the next run does.
+- **The report has a number for UNA for every kind but pictures inside texts**, so what is lost shows ([cutover.md](cutover.md)). `group_member`, `poll_vote`, `link`, `page_block` and `studio_role` are counted in UNA's tables; roles, Studio grants and profile fields' values, choices and labels are held against what was read. `role_removed_in_una_rs`, `studio_role_not_ours_not_granted` and a field value that is `unreadable` are now under `skipped` in the JSON report, no longer under `notes`.
+- **A member who deleted their account here gets no notification choices or Studio roles back.** One they made, or were given, in UNA afterwards was written for the deleted account. The next run brings none (`deleted_in_una_rs`), and removes the choices an earlier one wrote.
+
+## From 0.6: Rust functions that are gone
+
+This is for sites with modules of their own; nothing changes in the database or the API. Two public functions that nothing in una-rs called are removed, and a module that calls one doesn't build until it is changed:
+
+- `una_admin::require_change(state, viewer, PERMISSION)`: call `una_admin::require_admin_change`, which takes the same arguments. For something a site may hand to another role, such as a module's categories, call `una_admin::require_admin_change_any(state, viewer, &[una_admin::permissions::CONTENT, PERMISSION])`, which lets Studio's content staff make the change too and answers the account in `account`; the route's `x-una-permission` then names both.
+- `Kernel::cron_entries`: nothing takes its place. A module's test queues the job itself and runs it with `run_pending`.
+
+`una_importer::php::Value::to_map` is gone as well (the importer's Rust API was never promised), and so are four that came after 0.6.0 and were in no release: `una_acl::assign_role_in` (`grant_role_in` with `Grantee::Account`), `una_acl::keep_a_permanent_admin` (`keep_a_permanent_admin_of`), `una_acl::revoke_profile_role` (`take_role_in` with `Grantee::Profile`) and `I18n::is_builtin_key`.
+
+## From 0.6: About, Terms and Privacy for members
+
+- **A site that sets `[web] member_routes`** in its `una.toml` adds `/about`, `/terms` and `/privacy` (`una.example.toml` has the list). Left as it was, a member opening one is sent to `neo_url`, or told the page isn't here yet; guests have them either way. A site that doesn't set the list has nothing to do: signed-in members now read the three pages in the web app, also where `neo_url` is set.
+
+## From 0.6: pictures of deleted profiles
+
+Deleting a profile or an account left its avatar and cover in storage. From this release they expire with it (`media.forget_profile`, docs/access-model.md, "Pictures of who is gone"). `20261228000157_media_deleted_profiles_pictures.sql` does the same for the people and organizations deleted before: it takes the pictures off their rows and gives the uploads nothing else shows an expiry an hour away. The migration deletes no file; `media.prune_uploads` does, on its next runs, so the media store gets as many deletions as there are such pictures. Profiles that are only suspended, and groups, keep theirs.
+
+**In a rolling upgrade** a worker of the last release that is still running hands `identity.profile_deleted` only to the subscribers it knows, so the pictures of a profile deleted between the migration and that worker's stop stay. If someone deleted a profile in that time, run the migration's two statements again once no old worker is left: they find what is left by what the rows say, and change nothing when run once more.
+
+## From 0.6: uploads used in two places
+
+An upload that was both a message's file and a profile's picture, or a picture and a post's attachment, was deleted when the message or the post went, and the profile lost its picture. From `20261228000158_media_held_uploads_stay.sql` on, it stays while anything still shows it (docs/access-model.md, "One upload, several uses"). The migration replaces two trigger functions and the trigger `media_orphaned`, which locks `media` for a moment, and keeps uploads let go this way that `media.prune_uploads` hasn't deleted yet. Pictures lost before can't be brought back.
+
+**In a rolling upgrade** a server or worker of the last release that is still running can still expire a picture when a message with the same upload is deleted. If that may have happened, run the migration's last statement (the `UPDATE`) again once no old one is left, within an hour: it keeps what something still shows, and changes nothing else.
+
+**A module outside this repository** that let go of uploads with `una_media::release` calls `una_media::release_pictures`, after the change that stops naming them. `media_held` doesn't know such a module's own tables: an upload it keeps by id can still go when something else that shows it lets it go.
+
+## From 0.6: deleted items are erased after 30 days
+
+Deleting an item hid it and kept it, with its files, for good. From this release it is erased 30 days after it was deleted (docs/operations.md, "Erasing deleted items"). A site that wants another time, up to 365 days, sets "Keep deleted items for, days" in Studio, Settings, "Reactions and comments".
+
+**Items deleted before the upgrade** have no date: the first run of `social.erase_deleted` gives them its own, so they are kept 30 days from the upgrade, not erased with it. Expect the media store to get many deletions at the end of that time on a site with years of them.
+
+`20261228000159_content_deleted_at.sql` adds a column without a default and a trigger to `content`, which locks the table for a moment; `20261228000160_content_deleted_index.sql` builds its index without locking writes.
+
+**A module outside this repository** whose items hold other items that would be deleted with them, as an album does its photos, says which stay in `ErasureHold::stays_for_parts`. One that keeps something by an item's id has to let the item's row be deleted: a foreign key `ON DELETE CASCADE` or `SET NULL`, as for accounts deleted with their content.
+
+## From 0.6: a site's other names
+
+- **`http.redirect_hosts`** lists names such as `www.example.com` that point at una-rs beside the site's own address; requests to them are redirected there ([operations.md](operations.md#what-answers-what)). It is empty by default, so nothing changes until it is set.
+
+## From 0.6: mail passwords are not sent unencrypted
+
+`una.example.toml` said that `smtp://user:pass@host:587` uses STARTTLS. It didn't: such an address is never encrypted, so the mail server's password and every email crossed the network readable. A server or worker with `mail.transport = "smtp"` now refuses to start on an `smtp://` address that has a user name or password and no `tls=required`, unless its host is `localhost` or a loopback address. `tls=opportunistic` is refused the same way, since it goes on without encryption when it is offered none.
+
+- **Before upgrading, look at `mail.smtp_url`** (or `UNA_MAIL__SMTP_URL`). Write `smtps://user:pass@host:465`, or `smtp://user:pass@host:587?tls=required` for STARTTLS, whichever the mail server takes. Both work with 0.6 too, so the change can be made first.
+- **A site that used the old form changes its mail password**: the one it had was sent in the clear.
+- **A mail server inside a private network that has a password but no TLS** needs one of the two: TLS on it, or an address without credentials, for a relay that lets una-rs in by its network address.
+- An address without credentials, such as a local catcher's (`smtp://localhost:51025`, `smtp://mailpit:1025`), works as before.

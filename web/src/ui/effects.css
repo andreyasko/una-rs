@@ -128,8 +128,8 @@
 :root[data-motion='reduce'] .ui-beam { animation: none; --ui-beam-stroke: 0.8; --ui-beam-glow: 0.18; --ui-beam-bloom: 0.25; }
 :root[data-motion='reduce'] .ui-beam-edge { background: var(--ui-beam-c2); }
 @media (prefers-reduced-motion: reduce) {
-    .ui-beam { animation: none; --ui-beam-stroke: 0.8; --ui-beam-glow: 0.18; --ui-beam-bloom: 0.25; }
-    .ui-beam-edge { background: var(--ui-beam-c2); }
+    :where(:root:not([data-motion='full'])) .ui-beam { animation: none; --ui-beam-stroke: 0.8; --ui-beam-glow: 0.18; --ui-beam-bloom: 0.25; }
+    :where(:root:not([data-motion='full'])) .ui-beam-edge { background: var(--ui-beam-c2); }
 }
 /* Forced colours paint no gradients: the block's own status line carries it. */
 @media (forced-colors: active) {

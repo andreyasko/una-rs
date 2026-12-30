@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 use una_core::Id;
+use una_kernel::digest::hex;
 
 /// Prefix of password hashes imported from UNA (`sha1(md5(password) . salt)`).
 pub(crate) const LEGACY_PREFIX: &str = "una-legacy$";
@@ -150,10 +151,6 @@ fn verify_legacy(password: &str, stored: &str) -> bool {
     sha1.as_bytes()
         .ct_eq(expected.to_ascii_lowercase().as_bytes())
         .into()
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Keys derived from the server secret, one per purpose.

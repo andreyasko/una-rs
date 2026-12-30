@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use anyhow::Context as _;
 use sqlx::PgConnection;
 use sqlx::mysql::MySqlRow;
 use una_content::html::sanitize;
@@ -12,7 +13,7 @@ use una_core::Id;
 use crate::map::{self, Entity, Privacy};
 use crate::marks;
 use crate::picks;
-use crate::source::{clip, int, text, time};
+use crate::source::{clip, int, rows_if_installed, text, time};
 use crate::{BATCH, Import};
 
 /// Category names in the site's first language, by language key.
@@ -56,10 +57,12 @@ pub(crate) async fn categories(import: &mut Import<'_>) -> anyhow::Result<()> {
         let keys: Vec<String> = rows.iter().map(|r| text(r, "LKey")).collect();
         let names = translations(import, &keys).await?;
         let visible: HashMap<i64, i64> = if entity == Entity::ForumCategory {
-            sqlx::query("SELECT category, visible_for_levels FROM bx_forum_categories")
+            let rows = sqlx::query("SELECT category, visible_for_levels FROM bx_forum_categories")
                 .fetch_all(&import.source)
-                .await
-                .unwrap_or_default()
+                .await;
+            // Not taken as empty when it can't be read: a category without a
+            // row here is everyone's.
+            rows_if_installed(rows)?
                 .iter()
                 .map(|r| (int(r, "category"), int(r, "visible_for_levels")))
                 .collect()
@@ -157,6 +160,11 @@ pub(crate) fn placement(
     };
     let (context, audience) = match map::privacy(privacy) {
         Privacy::Known(audience) => (None, audience),
+        // What was posted in a group goes with it when it is deleted here.
+        Privacy::InGroup(group) if import.deleted_groups.contains(&group) => {
+            import.report.skip(entity, "deleted_in_una_rs");
+            return None;
+        }
         Privacy::InGroup(group) => {
             match (import.id(Entity::Profile, group), import.groups.get(&group)) {
                 (Some(id), Some(visibility)) => (Some(id), map::audience_in_group(visibility)),
@@ -182,32 +190,74 @@ pub(crate) fn placement(
     Some((author_id, author < 0, context, audience))
 }
 
-/// The items among `ids` that someone deleted in una-rs: imported, still
-/// remembered, and in state `deleted`. No status of UNA's becomes that
-/// state, and what a full run removes because UNA no longer has it is
-/// forgotten as it is removed, so such a row was deleted here, by its
-/// member or a moderator. It stays deleted: an import that wrote UNA's
-/// state over it would bring back what someone took down.
-pub(crate) async fn deleted_here(
-    import: &Import<'_>,
-    entity: Entity,
-    rows: impl Iterator<Item = (i64, Id)>,
-) -> anyhow::Result<HashSet<Id>> {
-    let ids: Vec<i64> = rows
-        .filter(|(legacy, id)| import.id(entity, *legacy) == Some(*id))
-        .map(|(_, id)| id.get())
-        .collect();
+/// Of the items `ids`, all remembered, those deleted in una-rs: in state
+/// `deleted`, erased with their author's words (`una_social::erase` leaves
+/// no row), a comment erased and kept as a placeholder for its replies, or
+/// one that went with the item it was on, whose own `content` row stays.
+/// No status of UNA's becomes that state, an item is remembered only once
+/// its row is written, and what a full run removes because UNA no longer
+/// has it is forgotten as it is removed: whichever it is, it was someone's
+/// doing here. Nothing UNA has on such an item is brought, as it has no
+/// row to be on.
+pub(crate) async fn gone(import: &Import<'_>, ids: &[i64]) -> anyhow::Result<HashSet<Id>> {
     if ids.is_empty() {
         return Ok(HashSet::new());
     }
     Ok(sqlx::query_scalar!(
-        r#"SELECT id AS "id: Id" FROM content WHERE id = ANY($1) AND state = 'deleted'"#,
-        &ids,
+        r#"SELECT u.id AS "id!: Id" FROM UNNEST($1::bigint[]) AS u (id)
+           LEFT JOIN content c ON c.id = u.id
+           LEFT JOIN comments m ON m.id = u.id
+           WHERE c.id IS NULL OR c.state = 'deleted' OR m.erased_at IS NOT NULL
+              OR (c.kind = 'comment' AND m.id IS NULL)"#,
+        ids,
     )
     .fetch_all(import.state.db().rw())
     .await?
     .into_iter()
     .collect())
+}
+
+/// A row of UNA's to bring: its id there, the one it has here, and its
+/// author's profile in UNA (negative when they wrote it anonymously).
+pub(crate) type Read = (i64, Id, i64);
+
+/// The items among `rows` that stay out because of a deletion in una-rs:
+/// those brought before and deleted here ([`gone`]), which an import would
+/// otherwise bring back, and the new ones of a profile deleted here
+/// ([`crate::people::gone`]). What such a profile wrote before and left
+/// here (it was deleted without its content) follows UNA as before.
+pub(crate) async fn deleted_here(
+    import: &Import<'_>,
+    entity: Entity,
+    rows: impl Iterator<Item = Read>,
+) -> anyhow::Result<HashSet<Id>> {
+    let mut brought = Vec::new();
+    let mut new = Vec::new();
+    for (legacy, id, author) in rows {
+        if import.id(entity, legacy) == Some(id) {
+            brought.push(id.get());
+        } else if let Some(author) = import.id(Entity::Profile, author.abs()) {
+            new.push((id, author));
+        }
+    }
+    let mut deleted = gone(import, &brought).await?;
+    if !new.is_empty() {
+        let authors: Vec<i64> = new.iter().map(|(_, author)| author.get()).collect();
+        let left = crate::people::gone(import.state.db().rw(), &authors).await?;
+        deleted.extend(
+            new.iter()
+                .filter(|(_, author)| left.contains(author))
+                .map(|(id, _)| *id),
+        );
+    }
+    Ok(deleted)
+}
+
+/// An item's row as [`deleted_here`] takes it.
+pub(crate) fn read_row(row: &MySqlRow, entity: Entity) -> Read {
+    let legacy = int(row, "id");
+    let id = entity.id(legacy, int(row, "added"));
+    (legacy, id, int(row, "author"))
 }
 
 /// Writes an item's shared row. A run reads the items UNA changed last
@@ -270,7 +320,7 @@ pub(crate) async fn posts(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mut newest = since;
     let mut after = 0_i64;
     loop {
-        let rows = sqlx::query(
+        let rows = rows_if_installed(sqlx::query(
             "SELECT id, author, added, changed, published, title, cat, abstract, text, views, featured,
                     allow_view_to, allow_comments, status, status_admin
              FROM bx_posts_posts WHERE changed >= ? AND id > ? ORDER BY id LIMIT ?",
@@ -279,14 +329,12 @@ pub(crate) async fn posts(import: &mut Import<'_>) -> anyhow::Result<()> {
         .bind(after)
         .bind(BATCH)
         .fetch_all(&import.source)
-        .await?;
+        .await)?;
         let Some(last) = rows.last().map(|r| int(r, "id")) else {
             break;
         };
         after = last;
-        let ids = rows
-            .iter()
-            .map(|r| (int(r, "id"), Entity::Post.id(int(r, "id"), int(r, "added"))));
+        let ids = rows.iter().map(|r| read_row(r, Entity::Post));
         let deleted = deleted_here(import, Entity::Post, ids).await?;
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
@@ -449,7 +497,7 @@ pub(crate) async fn discussions(import: &mut Import<'_>) -> anyhow::Result<()> {
     let mut newest = since;
     let mut after = 0_i64;
     loop {
-        let rows = sqlx::query(
+        let rows = rows_if_installed(sqlx::query(
             "SELECT id, author, added, changed, title, cat, text, views, featured, stick, `lock`, resolvable, resolved,
                     allow_view_to, status, status_admin
              FROM bx_forum_discussions WHERE changed >= ? AND id > ? ORDER BY id LIMIT ?",
@@ -458,17 +506,12 @@ pub(crate) async fn discussions(import: &mut Import<'_>) -> anyhow::Result<()> {
         .bind(after)
         .bind(BATCH)
         .fetch_all(&import.source)
-        .await?;
+        .await)?;
         let Some(last) = rows.last().map(|r| int(r, "id")) else {
             break;
         };
         after = last;
-        let ids = rows.iter().map(|r| {
-            (
-                int(r, "id"),
-                Entity::Discussion.id(int(r, "id"), int(r, "added")),
-            )
-        });
+        let ids = rows.iter().map(|r| read_row(r, Entity::Discussion));
         let deleted = deleted_here(import, Entity::Discussion, ids).await?;
         let mut tx = import.state.db().rw().begin().await?;
         for row in &rows {
@@ -615,13 +658,15 @@ async fn write_discussion(
     Ok(())
 }
 
-/// On a full run, items the source no longer has are deleted.
+/// On a full run, items the source no longer has are deleted. A site without
+/// the module has no table to read, which is right only when nothing of it was
+/// brought: otherwise the run stops here and deletes nothing.
 pub(crate) async fn remove_missing(
     import: &mut Import<'_>,
     entity: Entity,
     sql: &str,
 ) -> anyhow::Result<()> {
-    if !import.full {
+    if !import.full || import.legacy_ids(entity).is_empty() {
         return Ok(());
     }
     // `sql` is a fixed query from this crate.
@@ -629,7 +674,8 @@ pub(crate) async fn remove_missing(
         "SELECT CAST(id AS SIGNED) FROM ({sql}) s"
     )))
     .fetch_all(&import.source)
-    .await?
+    .await
+    .with_context(|| format!("reading which of `{}` UNA still has", entity.name()))?
     .into_iter()
     .collect();
     let gone: Vec<(i64, Id)> = import
@@ -685,9 +731,7 @@ pub(crate) async fn comments(import: &mut Import<'_>) -> anyhow::Result<()> {
         }
         import.set_mark(&mark, after).await?;
         let sql = format!("SELECT cmt_id AS id FROM {table}");
-        if !import.legacy_ids(entity).is_empty() {
-            remove_missing(import, entity, &sql).await?;
-        }
+        remove_missing(import, entity, &sql).await?;
     }
     Ok(())
 }
@@ -738,6 +782,10 @@ struct Batch<'a> {
     target: Option<Entity>,
     events: &'a HashMap<i64, marks::Event>,
     deleted: &'a HashSet<Id>,
+    /// Of what the batch's comments are on, the items deleted here.
+    gone: &'a HashSet<Id>,
+    /// Of the comments they answer, those with no row here any more.
+    lost: &'a HashSet<Id>,
     /// What the batch's comments are on, and how UNA's moderators left
     /// each.
     commented: HashSet<i64>,
@@ -779,15 +827,26 @@ async fn comment_batch(
         (
             int(r, "cmt_id"),
             entity.id(int(r, "cmt_id"), int(r, "cmt_time")),
+            int(r, "cmt_author_id"),
         )
     });
     let deleted = deleted_here(import, entity, known).await?;
+    let on: Vec<i64> = rows
+        .iter()
+        .filter_map(|r| commented(target, &events, int(r, "cmt_object_id")).ok()?)
+        .filter_map(|(entity, legacy)| import.id(entity, legacy))
+        .map(Id::get)
+        .collect();
+    let gone = gone(import, &on).await?;
+    let lost = lost_parents(import, entity, &rows).await?;
     let mut tx = import.state.db().rw().begin().await?;
     let mut batch = Batch {
         entity,
         target,
         events: &events,
         deleted: &deleted,
+        gone: &gone,
+        lost: &lost,
         commented: HashSet::new(),
         states: Vec::new(),
     };
@@ -839,9 +898,10 @@ async fn comment(
         import.report.skip(name, "deleted_in_una_rs");
         return Ok(());
     }
+    // An answer to a comment that has no row here any more stands alone.
     let parent = match int(row, "cmt_parent_id") {
         0 => None,
-        p => import.id(entity, p),
+        p => import.id(entity, p).filter(|p| !batch.lost.contains(p)),
     };
     let depth = if parent.is_some() {
         i16::try_from(int(row, "cmt_level").clamp(1, 8)).unwrap_or(1)
@@ -901,26 +961,69 @@ async fn comment(
     Ok(())
 }
 
-/// What a comment is on, if it was brought.
+/// Of the comments brought before that `rows` answer, those whose row is
+/// gone: erased here with no answer under them.
+async fn lost_parents(
+    import: &Import<'_>,
+    entity: Entity,
+    rows: &[MySqlRow],
+) -> anyhow::Result<HashSet<Id>> {
+    let parents: Vec<i64> = rows
+        .iter()
+        .filter_map(|r| import.id(entity, int(r, "cmt_parent_id")))
+        .map(Id::get)
+        .collect();
+    if parents.is_empty() {
+        return Ok(HashSet::new());
+    }
+    Ok(sqlx::query_scalar!(
+        r#"SELECT u.id AS "id!: Id" FROM UNNEST($1::bigint[]) AS u (id)
+           WHERE NOT EXISTS (SELECT 1 FROM comments m WHERE m.id = u.id)"#,
+        &parents,
+    )
+    .fetch_all(import.state.db().rw())
+    .await?
+    .into_iter()
+    .collect())
+}
+
+/// What a comment is on, if it was brought and is still here.
 fn comment_on(import: &mut Import<'_>, row: &MySqlRow, batch: &Batch<'_>) -> Option<Id> {
     let name = batch.entity.name();
-    let object = int(row, "cmt_object_id");
-    let on = match batch.target {
-        Some(target) => Some((target, object)),
-        None => match batch.events.get(&object) {
-            Some(marks::Event::Of(entity, legacy)) => Some((*entity, *legacy)),
-            Some(marks::Event::Repost) => {
-                import.report.skip(name, "on_a_repost");
-                return None;
-            }
-            Some(marks::Event::Other) | None => None,
-        },
+    let on = match commented(batch.target, batch.events, int(row, "cmt_object_id")) {
+        Ok(on) => on.and_then(|(entity, legacy)| import.id(entity, legacy)),
+        Err(reason) => {
+            import.report.skip(name, reason);
+            return None;
+        }
     };
-    let Some(target_id) = on.and_then(|(entity, legacy)| import.id(entity, legacy)) else {
+    let Some(target_id) = on else {
         import.report.skip(name, "no_target");
         return None;
     };
+    if batch.gone.contains(&target_id) {
+        import.report.skip(name, "deleted_in_una_rs");
+        return None;
+    }
     Some(target_id)
+}
+
+/// The item UNA's `object` stands for in a table of comments: the module's
+/// own (`target`), or the one of a timeline event; `None` when it isn't an
+/// item.
+fn commented(
+    target: Option<Entity>,
+    events: &HashMap<i64, marks::Event>,
+    object: i64,
+) -> Result<Option<(Entity, i64)>, &'static str> {
+    if let Some(target) = target {
+        return Ok(Some((target, object)));
+    }
+    match events.get(&object) {
+        Some(marks::Event::Of(entity, legacy)) => Ok(Some((*entity, *legacy))),
+        Some(marks::Event::Repost) => Err("on_a_repost"),
+        Some(marks::Event::Other) | None => Ok(None),
+    }
 }
 
 /// A comment's moderation follows UNA where that narrows who sees it: one

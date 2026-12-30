@@ -15,8 +15,10 @@ if a later beta breaks the wrappers' checks; it wasn't measured here.
 
 ## What was built
 
-In [`spike/solid/web-router`](../spike/solid/web-router), the Solid 2 + Solid
-Router spike:
+The Solid 2 + Solid Router spike was removed from the repository on 28 December
+2026, once the app had wrappers of its own in `web/src/ui/`; the links to
+`spike/` on this page go to the last commit that had it. In
+[`spike/solid/web-router`](https://github.com/andreyasko/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/spike/solid/web-router):
 
 - `src/ui/combobox.tsx`: `AsyncCombobox`, a people search over
   `GET /api/v1/search/profiles?q=`, built on UI SDK's `Combobox` and
@@ -44,7 +46,7 @@ UI SDK's installation notes say; production builds don't.
 
 ## How it was tested
 
-[`spike/solid/a11y.mjs`](../spike/solid/a11y.mjs) drives the production build
+[`spike/solid/a11y.mjs`](https://github.com/andreyasko/una-rs/blob/c69a8d426ccb3c439496405065438ceec27145b6/spike/solid/a11y.mjs) drives the production build
 (`vite preview`) in headless Chrome over the DevTools protocol, with no
 dependencies. The results below are from Chrome 158 (the first version of
 this page ran on 157 with the same outcome). It finds parts by their ARIA
@@ -59,9 +61,9 @@ fixtures (`Fetch.requestPaused`), 120 ms late, 900 ms for `slow` and a 500 for
 four scenarios (combobox and dialog, each with `dir="ltr"` and `dir="rtl"` on
 `<html>`), then twice for motion, with `prefers-reduced-motion` emulated as
 `no-preference` and as `reduce`. The raw observations of the last run are in
-[`spike/solid/a11y-results.json`](../spike/solid/a11y-results.json).
+[`spike/solid/a11y-results.json`](https://github.com/andreyasko/una-rs/blob/c69a8d426ccb3c439496405065438ceec27145b6/spike/solid/a11y-results.json).
 
-How to run it is in [`spike/solid/README.md`](../spike/solid/README.md). Chrome
+How to run it is in [`spike/solid/README.md`](https://github.com/andreyasko/una-rs/blob/c69a8d426ccb3c439496405065438ceec27145b6/spike/solid/README.md). Chrome
 needs `--disable-renderer-backgrounding --disable-background-timer-throttling
 --disable-backgrounding-occluded-windows`: without them headless Chrome
 sometimes stops a page's frames for over a second (a 1.5 s frame gap was
@@ -174,12 +176,12 @@ frame. Reduced motion is the wrapper's CSS's job, not UI SDK's.
 
 Production builds (Vite 8, `es2022`), bytes of `gzip -9 -c`, as the 39 KB of
 [web-client-candidates.md](history/web-client-candidates.md) was measured.
-[`spike/solid/sizes.mjs`](../spike/solid/sizes.mjs) makes every row: it builds
+[`spike/solid/sizes.mjs`](https://github.com/andreyasko/una-rs/blob/c69a8d426ccb3c439496405065438ceec27145b6/spike/solid/sizes.mjs) makes every row: it builds
 each variant through Vite's API with the project's config, replacing
 `src/main.tsx` (no `/ui` route, the route eager, or lazy as committed) and
 `src/ui-demo.tsx` (a minimal page with only the named wrappers) in memory, and
 gzips the output. Its last output is
-[`spike/solid/sizes-results.json`](../spike/solid/sizes-results.json); two runs
+[`spike/solid/sizes-results.json`](https://github.com/andreyasko/una-rs/blob/c69a8d426ccb3c439496405065438ceec27145b6/spike/solid/sizes-results.json); two runs
 gave the same bytes. The first load is the entry chunk and the chunks it
 imports statically (here only the entry).
 
@@ -338,7 +340,7 @@ uniform `data-*` states) and agent usability via WebMCP (`createAgent()`
 automatic `"[redacted]"` on OTP/secret inputs).
 
 To satisfy **both** the budgets for the first load and the takeover (50 KB and
-100 KB, held by `npm run budget`; 43.8 and 49.9 KB on 28 November 2026) **and**
+100 KB, held by `npm run budget`; 49.3 and 98.5 KB on 26 December 2026) **and**
 full WebMCP availability without mid-typing DOM swaps, adoption follows three
 tiers. Only Studio registers an agent so far (`createAgent` and
 `registerTools` in `web/src/studio/studio.tsx`): what tier 2 says of agents on

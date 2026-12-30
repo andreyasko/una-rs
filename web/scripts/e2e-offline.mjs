@@ -61,12 +61,14 @@ const SIZES = `(async () => {
 })()`;
 
 export async function offlineChecks(t) {
-    const { api, check, send, signInAs, clearSession, me, counterpart, second, tag, BASE, CDP_PORT } = t;
+    const { api, check, send, signInAs, clearSession, admin, confirmed, me, counterpart, second, tag, BASE, CDP_PORT } = t;
     const s = 'offline';
     const b = await browserClient(CDP_PORT);
     const troubles = [];
     const logs = [];
     let offline = false;
+    /** Realtime streams the server answered, in every tab and worker. */
+    let streams = 0;
     /** The sessions whose network follows `offline`: the tabs, their workers, the service workers. */
     const sessions = new Set();
     const attached = new Set();
@@ -89,6 +91,7 @@ export async function offlineChecks(t) {
             void b.send('Target.attachToTarget', { targetId: msg.params.targetInfo.targetId, flatten: true });
         }
         if (msg.method === 'Target.detachedFromTarget') sessions.delete(msg.params.sessionId);
+        if (msg.method === 'Network.webSocketHandshakeResponseReceived') streams++;
         if (msg.method === 'Runtime.exceptionThrown') {
             const what = msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text;
             // Chrome's own word on a navigation preload the offline emulation failed, which the worker answers from
@@ -338,6 +341,35 @@ export async function offlineChecks(t) {
     numbers.after_reconnect = await inbox.js(SIZES);
     await inbox.close();
     tab = home;
+
+    // ---------- A switch turned while the network was gone ----------
+    {
+        // The hint of it is sent once, to who is connected: the page asks anew when its stream opens again.
+        await confirmed(admin);
+        const were = (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'feature_switches').value;
+        const react = `!!document.querySelector('[data-ui="feed-card"] [data-ui="react"]')`;
+        const offered = await tab.until(react, 10_000);
+        await tab.js(`(window.__page = 'the same', true)`);
+        try {
+            // An open socket outlives DevTools' "no network": the server starting again ends it. Whether the page hears
+            // of that while it is offline is Chrome's: with a frame on its way as the network goes, it holds the end
+            // back until the network is there again. So what counts is that a stream opened after the restart.
+            await setOffline(true);
+            const restarted = await restartServer(null);
+            const before = streams;
+            await api('PUT', '/admin/settings/feature_switches', { ...were, reactions_enabled: false }, admin.token);
+            await sleep(500);
+            const held = await tab.js(react);
+            await setOffline(false);
+            const followed = await tab.until(`!(${react})`, 30_000);
+            check(s, 'reactions switched off while the network was gone: back online, the open page offers them no more, with no reload', offered && restarted && held && followed && streams > before && (await tab.js(`window.__page === 'the same'`)), { offered, restarted, held, followed, reopened: streams - before });
+        } finally {
+            if (offline) await setOffline(false);
+            await api('PUT', '/admin/settings/feature_switches', were, admin.token);
+        }
+        // The feed may have been read again before `/me` was: its items come again, though `/me` never said less.
+        check(s, 'and offers them again once they are on', await tab.until(react, 15_000));
+    }
 
     // ---------- Another session's page draws nothing ----------
     {

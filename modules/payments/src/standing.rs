@@ -219,7 +219,7 @@ pub(crate) async fn standing(
         answer.roles = held_and_waiting(&mut conn, &acl, &buyer).await?;
         if answer.selling {
             let facts = facts(&mut conn, &buyer).await?;
-            let now = Utc::now();
+            let now = state.clock().database_now();
             answer.prices = on_sale.iter().map(|p| facts.buying(p, now)).collect();
         }
     }

@@ -322,7 +322,7 @@ export function PageHeader(props: {
                                     {(m, focus) => (
                                         <m.Menu
                                             label={t('web.nav.more')}
-                                            pendingLabel={t('web.working')}
+                                            pendingLabel={t('web.pending')}
                                             triggerClass={`button ${control()} icon`}
                                             trigger={<Icon name="ellipsis" />}
                                             entries={overflowEntries()}

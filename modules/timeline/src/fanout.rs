@@ -192,7 +192,7 @@ async fn give_followers(state: &AppState, fan: &Fan) -> anyhow::Result<()> {
             r#"WITH batch AS (
                        SELECT follower_id, created_at FROM follows
                        WHERE followee_id = $2
-                         AND ($4::timestamptz IS NULL OR (created_at, follower_id) < ($4, $5))
+                         AND (created_at, follower_id) < (COALESCE($4::timestamptz, 'infinity'), $5)
                        ORDER BY created_at DESC, follower_id DESC LIMIT $6
                    ), added AS (
                        INSERT INTO feed_inbox (profile_id, activity_id, actor_id, context_id, reason)
@@ -402,9 +402,9 @@ pub(crate) async fn rebuild(
     since: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<()> {
     let days = state.settings().get::<TimelineSettings>().inbox_days;
-    let horizon = chrono::Utc::now() - chrono::Duration::days(i64::from(days));
+    let horizon = state.clock().database_now() - chrono::Duration::days(i64::from(days));
     let since = since.max(horizon);
-    let profiles = una_identity::owned_profile_ids(state.db(), account).await?;
+    let profiles = una_identity::owned_profile_ids(state.db().rw(), account).await?;
     let contexts = state.ext::<Contexts>();
     for profile in profiles {
         let groups: Vec<i64> = contexts

@@ -42,14 +42,10 @@ fn budgets() -> Vec<Budget> {
 async fn seed(app: &TestApp) {
     for name in ["ana", "bob", "cyd"] {
         let member = app.member(name).await;
-        let reply = app
-            .post(
-                "/api/v1/hello/greetings",
-                &member.auth,
-                json!({ "body": format!("Hi from {name}") }),
-            )
+        app.item_by(&member, "/api/v1/hello/greetings")
+            .set("body", format!("Hi from {name}"))
+            .create()
             .await;
-        assert_eq!(reply.status, 201, "{}", reply.body);
     }
 }
 
@@ -133,4 +129,12 @@ async fn foreign_keys_to_deleted_rows_are_indexed(pool: PgPool) {
 async fn what_refers_to_a_person_says_how_it_is_erased(pool: PgPool) {
     let greetings = guardrails::Erasure::Kept("a greeting stays, as what else they wrote does");
     guardrails::erasure_is_declared(&pool, &[("hello_greetings.profile_id", greetings)]).await;
+}
+
+/// And which part of a member's export has it.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn what_the_site_holds_of_a_person_is_in_their_export(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, site::modules(), |_| {}).await;
+    let greetings = guardrails::Exported::In("hello");
+    guardrails::export_is_declared(&app, &[("hello_greetings.profile_id", greetings)]).await;
 }

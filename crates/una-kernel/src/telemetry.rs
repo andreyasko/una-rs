@@ -119,13 +119,13 @@ pub const METRICS: &[MetricSpec] = &[
         "una_http_shed_total",
         MetricKind::Counter,
         &["reason"],
-        "Requests refused before a handler ran, by `reason`: `process` when `http.max_in_flight` others were being answered (`503 overloaded`), `client` when their address alone held `http.max_in_flight_per_client` places (`429 rate_limited`).",
+        "Requests refused before a handler ran, by `reason`: `process` when `http.max_in_flight` others were being answered (`503 overloaded`), `client` when their address alone held `http.max_in_flight_per_client` places (`429 rate_limited`), and connections closed unanswered, `connection`, when the process held `http.max_connections` others.",
     ),
     metric(
         "una_web_answers_total",
         MetricKind::Counter,
         &["answer"],
-        "Answers of the web app (`[web]`), by `answer`: `shell` (the app's page, for any path outside the API a guest gets no page for, a signed-in browser's with its first answers), `page` (a page rendered for guests, docs/web-public.md), `not_modified` (a `304` for a page, the shell or a file), `asset` (a hashed file under `/assets/`), `file` (another file of the build at its own path, such as `/sw.js`), `redirect` (a `301` from one of UNA's addresses), `seo` (`/robots.txt`, the sitemaps and the pictures of link previews, `/og/<id>`) and `not_found` (an asset the build doesn't have, or a path that names a missing file such as `/favicon.ico`).",
+        "Answers of the web app (`[web]`), by `answer`: `shell` (the app's page, for any path outside the API a guest gets no page for, a signed-in browser's with its first answers), `page` (a page rendered for guests, docs/web-public.md), `not_modified` (a `304` for a page, the shell or a file), `asset` (a hashed file under `/assets/`), `file` (another file of the build at its own path, such as `/sw.js`), `redirect` (a `301` from one of UNA's addresses), `seo` (`/robots.txt`, the sitemaps and the pictures of link previews, `/og/<id>`) and `not_found` (an address with no page, an asset the build doesn't have, or a path that names a missing file such as `/favicon.ico`).",
     ),
     metric(
         "una_db_pool_connections",
@@ -143,7 +143,7 @@ pub const METRICS: &[MetricSpec] = &[
         "una_jobs_total",
         MetricKind::Counter,
         &["kind", "outcome"],
-        "Job runs by job kind and outcome: `ok`, `retry` (failed and queued again) or `dead` (failed for the last time).",
+        "Job runs by job kind and outcome: `ok`, `retry` (failed and queued again), `dead` (failed for the last time) or `lost` (the run lost its lease and was stopped, or ended without it; the job runs again unless that was its last attempt).",
     ),
     metric(
         "una_job_duration_seconds",

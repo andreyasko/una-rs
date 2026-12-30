@@ -27,6 +27,7 @@ import { Input } from '@ui-sdk/solid/input';
 import { PasswordInput, PasswordInputControl, PasswordInputToggle } from '@ui-sdk/solid/password-input';
 import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from '@ui-sdk/solid/select';
 import { Glyph } from './glyphs';
+import { ScrollBar } from './scrollbar';
 import './ui.css';
 
 /** The browser's checks a field can fail, and the words each gets. */
@@ -270,6 +271,7 @@ export function ChoiceSelect(props: Choosing & { id?: string; aria?: Record<stri
                         )
                     }
                 </For>
+                <ScrollBar />
             </SelectContent>
         </Select>
     );

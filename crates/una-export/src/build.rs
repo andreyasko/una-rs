@@ -327,6 +327,7 @@ async fn tell(
 ) -> anyhow::Result<()> {
     let to = sqlx::query!(
         r#"SELECT a.email::text AS "email!", a.locale,
+                  a.status = 'active' AND a.email_verified_at IS NOT NULL AS "reachable!",
                   (SELECT p.display_name FROM profiles p
                    WHERE p.account_id = a.id AND p.kind = 'person' AND p.status <> 'deleted'
                    ORDER BY p.id LIMIT 1) AS name
@@ -347,6 +348,7 @@ async fn tell(
             ),
             ("until".into(), expires_at.format("%Y-%m-%d").to_string()),
         ]),
+        account: to.reachable.then_some(account),
         ..Default::default()
     }
     .queue_once(conn, state.ids(), export)

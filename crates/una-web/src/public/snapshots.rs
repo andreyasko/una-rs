@@ -42,6 +42,8 @@ struct FixtureBlock {
     #[serde(default)]
     target: Option<String>,
     #[serde(default)]
+    path: String,
+    #[serde(default)]
     endpoint: Option<String>,
     #[serde(default)]
     address: Value,
@@ -86,6 +88,7 @@ fn render(renderer: &str, fixture: &Fixture) -> String {
                 design: &fixture.block.design,
                 target: fixture.block.target.as_deref(),
                 page: "",
+                path: &fixture.block.path,
                 endpoint: fixture.block.endpoint.as_deref(),
                 address: &fixture.block.address,
                 compact: fixture.block.compact,

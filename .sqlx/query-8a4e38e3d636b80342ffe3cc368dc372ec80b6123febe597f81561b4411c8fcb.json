@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE jobs SET run_at = $2\n         WHERE unique_key = ANY($1) AND status = 'queued' AND run_at > $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8a4e38e3d636b80342ffe3cc368dc372ec80b6123febe597f81561b4411c8fcb"
+}

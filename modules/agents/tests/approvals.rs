@@ -11,7 +11,7 @@ use sqlx::PgPool;
 use una_admin::{AdminModule, StudioSettings};
 use una_agents::{AgentsModule, AgentsSettings};
 use una_kernel::Module;
-use una_testkit::{Auth, Member, Reply, TestApp};
+use una_testkit::{Auth, Member, Reply, TestApp, racing};
 
 async fn boot(pool: &PgPool, more: Vec<Arc<dyn Module>>) -> (TestApp, Member) {
     let mut modules: Vec<Arc<dyn Module>> = vec![Arc::new(AdminModule), Arc::new(AgentsModule)];
@@ -111,7 +111,7 @@ async fn ask_for(pool: &PgPool, approval: &Value, tool: &str, input: Value) {
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn two_decisions_at_once_run_the_tool_once_as_the_approver(pool: PgPool) {
-    let (app, owner) = boot(&pool, vec![]).await;
+    let (app, owner) = boot(&racing(&pool), vec![]).await;
     run_agent(&app, &owner, "propose_config", "config_propose").await;
     let approval = newest(&app, &owner).await;
 

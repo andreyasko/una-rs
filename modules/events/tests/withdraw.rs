@@ -6,10 +6,8 @@
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use chrono::Duration;
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::PgPool;
-use una_core::Clock;
 use una_events::events::AttendanceChanged;
 use una_testkit::{Auth, Member, TestApp};
 
@@ -30,20 +28,6 @@ async fn app(pool: &PgPool) -> TestApp {
         ],
     )
     .await
-}
-
-/// The path of an event a day ahead, with `more` of its fields.
-async fn event(app: &TestApp, who: &Member, more: Value) -> String {
-    let mut body = json!({
-        "title": "Meetup", "timezone": "Europe/Berlin",
-        "starts_at": app.clock.now() + Duration::hours(24),
-    });
-    body.as_object_mut()
-        .unwrap()
-        .extend(more.as_object().unwrap().clone());
-    let created = app.post("/api/v1/events", &who.auth, body).await;
-    created.assert_status(StatusCode::CREATED);
-    format!("/api/v1/events/{}", created.body["id"].as_str().unwrap())
 }
 
 async fn going(app: &TestApp, event: &str, who: &Member) {
@@ -73,21 +57,16 @@ async fn someone_who_left_the_group_can_still_withdraw(pool: PgPool) {
         app.member("cyd").await,
     );
     let group = app
-        .post(
-            "/api/v1/groups",
-            &ana.auth,
-            json!({ "display_name": "Club", "visibility": "closed", "join_policy": "open" }),
-        )
-        .await;
-    group.assert_status(StatusCode::CREATED);
-    let group = group.body["id"].as_str().unwrap();
+        .group_by(&ana)
+        .set("visibility", "closed")
+        .set("join_policy", "open");
+    let group = group.create().await;
     let membership = format!("/api/v1/groups/{group}/membership");
     for who in [&bob, &cyd] {
-        app.post(&membership, &who.auth, json!({}))
-            .await
-            .assert_ok();
+        assert_eq!(app.join(who, &group).await, "active");
     }
-    let event = event(&app, &ana, json!({ "context_id": group, "capacity": 1 })).await;
+    let event = app.event_by(&ana).in_group(&group).set("capacity", 1);
+    let event = format!("/api/v1/events/{}", event.create().await);
     going(&app, &event, &bob).await;
     app.delete(&membership, &bob.auth)
         .await
@@ -121,14 +100,9 @@ async fn withdrawing_tells_nothing_about_an_event(pool: PgPool) {
         app.member("bob").await,
         app.member("cyd").await,
     );
-    app.post(
-        &format!("/api/v1/profiles/{}/follow", ana.profile_id),
-        &cyd.auth,
-        json!({}),
-    )
-    .await
-    .assert_status(StatusCode::NO_CONTENT);
-    let hidden = event(&app, &ana, json!({ "audience": "followers" })).await;
+    app.follow(&cyd, &ana).await;
+    let hidden = app.event_by(&ana).audience("followers").create().await;
+    let hidden = format!("/api/v1/events/{hidden}");
     going(&app, &hidden, &cyd).await;
     app.get(&hidden, &bob.auth)
         .await
@@ -145,6 +119,11 @@ async fn withdrawing_tells_nothing_about_an_event(pool: PgPool) {
     }
     assert_eq!(answers[0], answers[1]);
     assert_eq!(answers[0].0, StatusCode::NO_CONTENT);
+    // Nor does the API's document say there is a 404.
+    let document = app.get("/api/v1/openapi.json", &Auth::None).await;
+    let answers = &document.assert_ok()["paths"]["/events/{id}/rsvp"]["delete"]["responses"];
+    assert!(answers["204"].is_object(), "{answers}");
+    assert!(answers["404"].is_null(), "{answers}");
     // Someone else's answer stays, and no one is told anything.
     let seen = app.get(&hidden, &ana.auth).await;
     assert_eq!(seen.body["going_count"], 1, "{}", seen.body);

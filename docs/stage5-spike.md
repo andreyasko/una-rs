@@ -88,6 +88,8 @@ The costs:
   - `sync/`: the worker harness for the Rust core.
   - `tanstack/`: the same flow on TanStack DB 1.0.0-rc.1.5 and
     `@tanstack/offline-transactions` 1.2.1, with its own `package.json`.
+    Removed on 28 December 2026, the Rust core having been chosen;
+    [the last commit that had it](https://github.com/andreyasko/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/web/spike/tanstack) keeps it.
   - `fixture.mjs` (the data), `measure.mjs`, `tabs.mjs`, and the static
     server and Chrome driver they share.
 
@@ -166,7 +168,7 @@ or run during the measured passes.
   `scripts/build-sync-core.sh`) runs cargo,
   `wasm-bindgen --target web` and `wasm-opt -Oz`, with debug info and
   producers stripped. TanStack DB's sizes come from
-  `web/spike/tanstack/build.mjs` (esbuild, minified, production). Gzip is
+  its `build.mjs` (esbuild, minified, production). Gzip is
   `-9`; brotli is `-q 11`.
 - **Native.** `cargo run --profile ffi -p una-sync-sqlite --example bench`
   (the spike's `native` profile, now the workspace's `ffi`)

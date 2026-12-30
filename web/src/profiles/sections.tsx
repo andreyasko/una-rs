@@ -220,5 +220,5 @@ function Paged(props: { profile: string; section: Section; kind: ContentKind }):
 /** A block's data drawn by the layout's component for its kind. */
 function Listed(props: { kind: string; data: unknown }): JSX.Element {
     const Component = BLOCKS[props.kind];
-    return Component ? <Component block={{ kind: props.kind, title: '', data: props.data }} /> : null;
+    return Component ? <Component block={{ kind: props.kind, title: '', data: props.data }} member /> : null;
 }

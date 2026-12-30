@@ -17,6 +17,8 @@ mod contexts;
 mod events;
 mod visibility;
 
+use std::collections::HashSet;
+
 pub use cards::{CARDS_CHANGED, Card, CardSource, CardSourceInfo, Cards};
 pub use contexts::{
     Administers, ContextProvider, Contexts, Membership, PageToChange, page_to_change,
@@ -466,6 +468,25 @@ pub async fn visible_ids(db: &Db, viewer: &ViewerCtx, ids: &[Id]) -> Result<Vec<
     Ok(rows.into_iter().map(Id::from_raw).collect())
 }
 
+/// Which of `viewers`, by the profile each acts as, may see the item `id`
+/// as lists show it ([`push_visible`]), in one query however many they are:
+/// for telling many profiles of one item. Nothing past the audience is
+/// looked at, and nothing is audited.
+pub async fn seen_by(db: &Db, id: Id, viewers: &[&ViewerCtx]) -> Result<HashSet<Id>> {
+    let rows: Vec<serde_json::Value> = viewers.iter().map(|v| viewer_row(v).into()).collect();
+    let mut query = QueryBuilder::new("SELECT v.acting FROM jsonb_to_recordset(");
+    query
+        .push_bind(serde_json::Value::Array(rows))
+        .push(format!(
+            ") AS v({VIEWER_COLUMNS}) JOIN content c ON c.id = "
+        ))
+        .push_bind(id.get())
+        .push(" WHERE v.acting IS NOT NULL AND ");
+    push_visible_as(&mut query, "c", ViewerValues::Columns("v"));
+    let seen: Vec<i64> = query.build_query_scalar().fetch_all(db.ro()).await?;
+    Ok(seen.into_iter().map(Id::from_raw).collect())
+}
+
 /// Ids among `ids` that `viewer`'s audience would show them once
 /// published: their own, or shown to them by audience, roles and blocks
 /// whatever the item's state or moderation. A moderator's queue reads the
@@ -495,6 +516,41 @@ pub async fn load(conn: &mut PgConnection, id: Id) -> Result<Option<ContentMeta>
     query.push_bind(id.get());
     let row: Option<MetaRow> = query.build_query_as().fetch_optional(conn).await?;
     Ok(row.map(ContentMeta::from))
+}
+
+/// Holds the item's shared row until the transaction ends and answers it as
+/// it is now; `404` once it is deleted, as a read of it would answer. An
+/// edit takes it before the item's other rows, as a delete, a hide and a
+/// takedown do, and decides on what it answers: what it read before its
+/// transaction may be gone or hidden since. An item in an album holds the
+/// album first, and a comment its own row.
+pub async fn hold(conn: &mut PgConnection, id: Id) -> Result<ContentMeta> {
+    let mut query = QueryBuilder::new(format!(
+        "SELECT {META_COLUMNS} FROM content c WHERE c.id = "
+    ));
+    // Not `FOR UPDATE`: rows that reference the item (reactions, comments,
+    // what the spam check records) are still written meanwhile.
+    query
+        .push_bind(id.get())
+        .push(" AND c.state <> 'deleted' FOR NO KEY UPDATE");
+    let row: Option<MetaRow> = query.build_query_as().fetch_optional(conn).await?;
+    row.map(ContentMeta::from)
+        .ok_or_else(|| Error::not_found("content"))
+}
+
+/// Holds the shared rows of items `ids` until the transaction ends, before
+/// a statement that changes many: in the order of their ids, whatever order
+/// that statement finds them in, so that two such changes, or one and an
+/// erasure, never wait for each other in a circle. An album's own row is
+/// held before those of what is in it ([`hold`]).
+pub async fn hold_all(conn: &mut PgConnection, ids: &[i64]) -> Result<()> {
+    sqlx::query_scalar!(
+        "SELECT id FROM content WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE",
+        ids
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(())
 }
 
 /// The rows of `content` among `ids` without visibility checks, in one
@@ -588,34 +644,39 @@ pub async fn set_state(conn: &mut PgConnection, id: Id, state: ContentState) -> 
 }
 
 /// Saves an edit to what every kind lets its author change: the audience,
-/// with its picks, and whether the item takes comments. `picks` are
-/// written only with audience `selected`; any other audience takes the
-/// item's picks away. Profiles newly picked are announced
-/// ([`PicksAdded`]), so they get the item in their home feeds.
+/// with its picks, and whether the item takes comments. `None` for what the
+/// edit doesn't ask for, which stays as it is now rather than as the edit
+/// read it. Picks are written only with audience `selected`; any other
+/// audience takes the item's picks away. Profiles newly picked are
+/// announced ([`PicksAdded`]), so they get the item in their home feeds.
 pub async fn set_shared(
     conn: &mut PgConnection,
     state: &AppState,
     id: Id,
-    audience: Audience,
-    picks: &Picks,
-    comments_enabled: bool,
+    audience: Option<(Audience, &Picks)>,
+    comments_enabled: Option<bool>,
 ) -> Result<()> {
     let none = Picks::default();
-    let picks = if audience == Audience::Selected {
-        picks
-    } else {
-        &none
-    };
+    let picks = audience.map(|(audience, picks)| match audience {
+        Audience::Selected => picks,
+        _ => &none,
+    });
     sqlx::query!(
-        "UPDATE content SET audience = $2, selected_roles = $3, comments_enabled = $4, updated_at = now()
+        "UPDATE content SET audience = COALESCE($2, audience),
+                            selected_roles = COALESCE($3, selected_roles),
+                            comments_enabled = COALESCE($4, comments_enabled),
+                            updated_at = now()
          WHERE id = $1",
         id.get(),
-        audience as Audience,
-        &picks.roles,
+        audience.map(|(audience, _)| audience) as Option<Audience>,
+        picks.map(|picks| picks.roles.as_slice()) as Option<&[String]>,
         comments_enabled,
     )
     .execute(&mut *conn)
     .await?;
+    let Some(picks) = picks else {
+        return Ok(());
+    };
     let added = set_picked_profiles(&mut *conn, id, &picks.profiles).await?;
     if !added.is_empty() {
         let event = PicksAdded {
@@ -729,6 +790,7 @@ pub async fn copy_shared(conn: &mut PgConnection, from: Id, ids: &[Id]) -> Resul
         return Ok(());
     }
     let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+    hold_all(&mut *conn, &ids).await?;
     sqlx::query!(
         "UPDATE content c SET audience = f.audience, selected_roles = f.selected_roles, updated_at = now()
          FROM content f

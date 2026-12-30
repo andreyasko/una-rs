@@ -17,7 +17,7 @@
 import { png } from './e2e-member.mjs';
 
 export async function groupChecks(t) {
-    const { API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew } = t;
+    const { API, api, alone, go, js, until, key, typeText, clickOn, check, ui, send, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, tag, hold, pushPage, drawnAnew, stand, standProfile } = t;
     const s = 'groups';
     const owner = t.writer;
     const joiner = t.other;
@@ -383,10 +383,38 @@ export async function groupChecks(t) {
     await until(ui('group-invite-form'), 6000);
     await typeInto('[data-ui="group-invite-search"]', invitee.name.split(' ')[0]);
     await until(`${q(`[data-ui="group-invite-found"] li[data-id="${ids.invitee}"] [data-ui="group-invite-send"]`)}`, 8000);
-    await clickOn(`[data-ui="group-invite-found"] li[data-id="${ids.invitee}"] [data-ui="group-invite-send"]`);
+    const invitedRow = `[data-ui="group-invite-found"] li[data-id="${ids.invitee}"]`;
+    const laid = await js(`(() => {
+        const li = ${q(invitedRow)}, r = li.getBoundingClientRect();
+        const name = [...li.querySelectorAll('*')].find((e) => !e.children.length && e.textContent.trim() === ${JSON.stringify(invitee.name)})?.getBoundingClientRect();
+        const b = li.querySelector('[data-ui="group-invite-send"]').getBoundingClientRect();
+        return { face: !!li.querySelector('.person-row-avatar'), apart: !!name && b.left - name.right > 8, end: Math.abs(r.right - b.right) < 2 };
+    })()`);
+    check(s, 'someone found to invite is a row as in Members: the picture, the name, and Invite at its end', laid.face && laid.apart && laid.end, laid);
+    // Refused first (someone made a member meanwhile), then sent.
+    const real = alone('Fetch.requestPaused', (p) =>
+        void send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 409, responseHeaders: [{ name: 'content-type', value: 'application/problem+json' }], body: Buffer.from('{"code":"already_member","status":409}').toString('base64') }),
+    );
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/groups/*/invitations' }] });
+    await clickOn(`${invitedRow} [data-ui="group-invite-send"]`);
+    await until(q(`${invitedRow} [data-ui="group-invite-error"]`), 8000);
+    const refusedRow = await js(`({ says: ${q(`${invitedRow} [data-ui="group-invite-error"]`)}?.textContent.trim(), sent: !!${q(`${invitedRow} [data-ui="group-invite-done"]`)}, focus: document.activeElement?.dataset.ui })`);
+    await send('Fetch.disable');
+    real();
+    check(s, 'an invitation refused is said in the row, and nothing says it was sent', !!refusedRow.says && !refusedRow.sent && refusedRow.focus === 'group-invite-send', refusedRow);
+    await clickOn(`${invitedRow} [data-ui="group-invite-send"]`);
     await until(`${q(`[data-ui="group-invite-found"] li[data-id="${ids.invitee}"] [data-ui="group-invite-done"]`)}`, 8000);
     const invited = await api('GET', `/groups/${open.id}`, undefined, invitee.token);
-    check(s, 'Invite finds people by name and invites one, the row then saying so', invited.viewer?.status === 'invited', invited.viewer);
+    check(s, 'Invite finds people by name and invites one, the row then saying so', invited.viewer?.status === 'invited' && !(await js(`!!${q(`${invitedRow} [data-ui="group-invite-error"]`)}`)), invited.viewer);
+    const focusNow = () => js(`document.activeElement?.dataset.ui ?? document.activeElement?.tagName`);
+    const afterInvite = await focusNow();
+    await clickOn('[data-ui="group-link-make"]');
+    await until(ui('group-link-url'), 8000);
+    const afterMake = await focusNow();
+    await clickOn('[data-ui="group-link-revoke"]');
+    await until(ui('group-link-make'), 8000);
+    const afterRevoke = await focusNow();
+    check(s, "focus goes to what took a pressed button's place: the row's Invited, the link made, Make a link again", afterInvite === 'group-invite-done' && afterMake === 'group-link-url' && afterRevoke === 'group-link-make', { afterInvite, afterMake, afterRevoke });
     await clickOn('[data-ui="group-link-make"]');
     await until(ui('group-link-url'), 8000);
     const link = await js(`${ui('group-link-url')}.value`);
@@ -416,9 +444,10 @@ export async function groupChecks(t) {
         await api('PATCH', `/groups/${open.id}`, { display_name }, owner.token);
         await js(`document.dispatchEvent(new Event('visibilitychange'))`);
     };
-    // Drawn anew when a page of other blocks comes: without its composer, and the next time with it again.
-    let bare = false;
-    const pushAnother = (id = open.id) => pushPage(`/groups/${id}`, (bare = !bare) ? 'timeline.post' : null);
+    // Drawn anew when a page of other blocks comes: without its composer, or with it again. What is shown is looked at,
+    // not counted: the stream may answer the page as it is in between, and one like it is put in place, drawing nothing.
+    const composed = () => js(`!!${ui('compose-open')}`);
+    const pushAnother = async (shown) => pushPage(`/groups/${open.id}`, (shown ?? (await composed())) ? 'timeline.post' : null);
     // Drawn anew when nothing holds it, which is what the checks below hold back.
     const pushed = await pushAnother();
     check(s, 'a newer page of other blocks is drawn anew', pushed && (await drawnAnew(4000)));
@@ -443,9 +472,12 @@ export async function groupChecks(t) {
     const shownNow = await drawnAnew(6000);
     check(s, 'and with the picker given up, it is drawn', waited && shownNow, { waited, shownNow });
     await send('Page.setInterceptFileChooserDialog', { enabled: false });
-    await pushAnother();
-    await drawnAnew(4000);
-    await sleep(1000);
+    // The page as una-rs has it again, which a newer copy is put in the place of: one of other blocks waits to be drawn.
+    if (!(await composed())) {
+        await pushAnother();
+        await drawnAnew(4000);
+        await sleep(1000);
+    }
     // The group renamed elsewhere, twice: the header says so each time, and what is open on the page stays open.
     await js(`window.__page = ${ui('member-page')}; ${ui('cover-change')}.focus()`);
     await give('[data-ui="cover-change-file"]', 'gave-up.png', newCover);
@@ -477,13 +509,14 @@ export async function groupChecks(t) {
     await until(`location.pathname === '/groups/${open.id}' && ${ui('cover-change')}`, 8000);
     check(s, 'and Back to the group shows it still', (await coverPaths()) === nowCover, await coverPaths());
 
-    // Edit group, in the menu, is its Settings.
+    // Edit group, in the menu, is its Settings, which don't show the composer: whether the page has it is seen before.
+    const hadComposer = await until(ui('compose-open'), 2000);
     await menu(header, `/groups/${open.id}/edit`);
     const editing = await until(`location.pathname === '/groups/${open.id}/edit' && ${ui('group-form')}`, 8000);
     check(s, 'Edit group in the menu opens the group’s settings', editing, await js('location.pathname'));
     // Settings left while a cover is being placed, with another page waiting: it waits for the cover too.
     await until(q('[data-ui="group-form"] [data-ui="profile-cover-pick"]'), 8000);
-    await pushAnother();
+    await pushAnother(hadComposer);
     await sleep(800);
     await give('[data-ui="cover-change-file"]', 'left.png', newCover);
     await until(ui('cover-crop-stage'), 8000);
@@ -590,8 +623,7 @@ export async function groupChecks(t) {
     // A page of other blocks that came meanwhile is drawn anew once the settings are left.
     await clickOn('[data-ui="group-sections"] a[data-section="settings"]');
     await until(q('[data-ui="group-form"] input[name="handle"]'), 8000);
-    bare = false;
-    await pushAnother(unnamed.id);
+    await pushPage(`/groups/${unnamed.id}`, 'timeline.post');
     const under2 = await drawnAnew(1500);
     await clickOn('[data-ui="group-sections"] a[data-section="about"]');
     const after2 = await drawnAnew(6000);
@@ -722,7 +754,78 @@ export async function groupChecks(t) {
     await shot('group-members-390-light');
     await viewport(1280, 800);
 
+    // ---------- An owner whose account is suspended ----------
+    await become(wanda, `/groups/${open.id}/members`);
+    const theirRow = `[data-ui="group-member"]:not([data-role="owner"])`;
+    await until(q(theirRow), 8000);
+    const active = await entries(theirRow);
+    // A group they aren't in, and their own page: what each offers before and while suspended.
+    const another = await api('POST', '/groups', { display_name: `Another circle ${tag}` }, joiner.token);
+    // And one they asked to join, which they may still take back.
+    const askedFor = await api('POST', '/groups', { display_name: `Waiting circle ${tag}`, join_policy: 'approval' }, joiner.token);
+    await api('POST', `/groups/${askedFor.id}/membership`, {}, owner.token);
+    const ownPage = `/people/${(await api('GET', '/me', undefined, owner.token)).active_profile_id}`;
+    const showing = async () => {
+        await go(`/groups/${another.id}`);
+        const drawn = await until(q(`${header} [data-ui="menu-trigger"]`), 8000);
+        const join = await js(`!!${ui('group-join')}`);
+        await go(ownPage);
+        await until(ui('profile-edit'), 8000);
+        return { drawn, join, tab: await js(`!!${ui('profile-tab-add')}`), edit: await js(`!!${ui('profile-edit')}`) };
+    };
+    const standing = await showing();
+    stand(owner, 'suspended');
+    try {
+        const limited = await showing();
+        check(s, 'someone suspended is offered no group to join and no tab to add to their page, which they may still open to clear', standing.join && standing.tab && standing.edit && limited.drawn && !limited.join && !limited.tab && limited.edit, { standing, limited });
+        // The page they are left on is their own: its editor opens, with nothing new to choose for a picture.
+        await js(`${ui('profile-edit')}.click()`);
+        const editor = (await until(q('[data-ui="profile-editor"] textarea'), 8000)) && (await js(`${ui('profile-avatar-pick')}.getAttribute('aria-disabled') === 'true' && ${ui('profile-cover-pick')}.getAttribute('aria-disabled') === 'true'`));
+        check(s, 'someone suspended opens the editor of their page and is offered no new picture or cover', editor, editor);
+        await go('/groups');
+        const row = `[...document.querySelectorAll('li')].find((li) => li.querySelector('a[href="/groups/${askedFor.id}"]'))`;
+        const press = `${row}?.querySelector('[data-action="groups.join"]')`;
+        const asked = (await until(`${press}?.dataset.state === 'requested'`, 8000)) && (await js(`(${press}.click(), true)`));
+        const gone = asked && (await until(`${row} && !${press}`, 8000));
+        await sleep(300);
+        const left = await api('GET', `/groups/${askedFor.id}`, undefined, owner.token).then((g) => g.viewer?.status ?? null);
+        check(s, 'a request to join taken back in the list while suspended leaves nothing to ask again', asked && gone && left === null && !(await js(`!!${press}`)), { asked, gone, left });
+        await go(`/groups/${open.id}/members`);
+        await until(q(theirRow), 8000);
+        const offered = await entries(theirRow);
+        const lists = await count('[data-ui="group-member-tabs"] a');
+        await go(`/groups/${open.id}/edit`);
+        await until(ui('group-delete'), 8000);
+        const edit = await js(`({ delete: !!${ui('group-delete')}, form: !!${q('[data-ui="group-form"] form')}, error: !!${ui('group-form-error')} })`);
+        const own = (list) => list.filter((v) => v.startsWith('make_') || v === 'remove' || v === 'ban').join();
+        check(s, 'a suspended owner is offered to give the group away or delete it, and nothing else of running it', own(active).includes('remove') && own(offered) === 'make_owner' && lists === 0 && edit.delete && !edit.form && !edit.error, { active, offered, lists, edit });
+        // Settings left open while it is lifted, and suspended again.
+        const [formShown, deleteShown] = [q('[data-ui="group-form"] form'), ui('group-delete')];
+        await js('window.__stayed = true');
+        stand(owner, 'active');
+        const lifted = (await until(`${formShown} && ${deleteShown}`, 10000)) && (await until(`!${q('[data-ui="group-form"] .layout-form-place')}`, 4000));
+        stand(owner, 'suspended');
+        const again = await until(`!${formShown} && ${deleteShown}`, 10000);
+        const stayed = await js('window.__stayed === true');
+        check(s, "an owner's open settings follow their standing: the form comes when a suspension is lifted and goes with the next, Delete staying", lifted && again && stayed, { lifted, again, stayed });
+    } finally {
+        stand(owner, 'active');
+    }
+
+    // One of their profiles suspended, and they act as another, which may upload: still nothing new for that one.
+    const studio = await api('POST', '/profiles', { kind: 'organization', display_name: `Studio ${tag}` }, owner.token);
+    const picks = async () => {
+        await go(`/people/${studio.id}`);
+        await until(ui('profile-edit'), 8000);
+        await js(`${ui('profile-edit')}.click()`);
+        await until(ui('profile-cover-pick'), 8000);
+        return js(`['avatar', 'cover'].map((which) => document.querySelector('[data-ui="profile-' + which + '-pick"]')?.getAttribute('aria-disabled') ?? 'offered').join()`);
+    };
+    const free = await picks();
+    standProfile(studio.id, 'suspended');
+    const held = await picks();
+    check(s, 'a suspended profile is offered no new picture or cover by its owner acting as another', free === 'offered,offered' && held === 'true,true', { free, held });
+
     // Back to the session the scenario found.
-    void wanda;
     await become(found, '/');
 }

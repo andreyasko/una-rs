@@ -37,7 +37,7 @@
       "starts_at": "2026-12-20T15:00:00Z",
       "ends_at": "2026-12-21T15:00:00Z",
       "all_day": true,
-      "timezone": "UTC",
+      "timezone": "Australia/Sydney",
       "location": null,
       "online_url": null,
       "capacity": null,

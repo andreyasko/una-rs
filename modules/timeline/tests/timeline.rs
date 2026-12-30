@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_util::sync::CancellationToken;
 use una_kernel::{Job, Roles};
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, meanwhile};
 
 async fn app(pool: &PgPool) -> TestApp {
     app_with(pool, |_| {}).await
@@ -422,6 +422,14 @@ async fn group_activity_stays_with_members(pool: PgPool) {
         strings(&["posted:Club news"])
     );
     assert!(feed(&app, &cyd.auth, &club).await.is_empty());
+    // Nor does the author's own timeline show it to anyone else.
+    let anas = format!("profiles/{}/timeline", ana.profile_id);
+    assert_eq!(
+        feed(&app, &bob.auth, &anas).await,
+        strings(&["posted:Club news"])
+    );
+    assert!(feed(&app, &cyd.auth, &anas).await.is_empty());
+    assert!(feed(&app, &Auth::None, &anas).await.is_empty());
 
     // The group's owner moderates its posts.
     let bobs = say(
@@ -705,6 +713,80 @@ async fn pinned_sticky_and_promoted(pool: PgPool) {
     );
 }
 
+/// A profile's timeline is what's on it and what the profile did elsewhere,
+/// read as two lists: each activity once, in one order over the pages.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_timeline_pages_through_what_is_on_it_and_what_was_done_elsewhere(pool: PgPool) {
+    let app = app(&pool).await;
+    let (ana, bob) = (app.member("ana").await, app.member("bob").await);
+    let group = app
+        .post(
+            "/api/v1/groups",
+            &bob.auth,
+            json!({ "display_name": "Club", "visibility": "public" }),
+        )
+        .await
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let joined = app
+        .post(
+            &format!("/api/v1/groups/{group}/membership"),
+            &ana.auth,
+            json!({}),
+        )
+        .await;
+    assert!(joined.status.is_success(), "{}", joined.body);
+    let in_group =
+        |body: &str| json!({ "body_html": format!("<p>{body}</p>"), "context_id": group });
+
+    let first = say(&app, &ana, text("own 1")).await;
+    let club = say(&app, &ana, in_group("club 1")).await;
+    say(&app, &bob, in_group("bob's")).await;
+    say(&app, &bob, text("bob's own")).await;
+    say(&app, &ana, text("own 2")).await;
+    say(&app, &ana, in_group("club 2")).await;
+    let secret = json!({ "title": "Secret", "body_html": "<p>x</p>", "anonymous": true });
+    let secret = app.post("/api/v1/posts", &ana.auth, secret).await;
+    assert_eq!(secret.status, StatusCode::CREATED, "{}", secret.body);
+    say(&app, &ana, text("own 3")).await;
+    app.kernel.run_pending().await.unwrap();
+    // Ana pins on her timeline, and the group's owner hers on the group's,
+    // which leaves it where it was on her own.
+    for (activity, by) in [(&first, &ana), (&club, &bob)] {
+        let path = format!(
+            "/api/v1/activities/{}/pin",
+            activity["id"].as_str().unwrap()
+        );
+        let pinned = app.post(&path, &by.auth, json!({})).await;
+        assert_eq!(pinned.body["pinned"], true, "{}", pinned.body);
+    }
+
+    let anas = ["own 1", "own 3", "club 2", "own 2", "club 1"];
+    let clubs = ["club 1", "club 2", "bob's"];
+    for (profile, expected) in [
+        (&ana.profile_id.to_string(), &anas[..]),
+        (&group, &clubs[..]),
+    ] {
+        for limit in 1..=6 {
+            let mut seen = Vec::new();
+            let mut cursor = String::new();
+            loop {
+                let path = format!("/api/v1/profiles/{profile}/timeline?limit={limit}{cursor}");
+                let page = app.get(&path, &Auth::None).await.body;
+                seen.extend(labels(&page));
+                match page["next_cursor"].as_str() {
+                    Some(c) => cursor = format!("&cursor={c}"),
+                    None => break,
+                }
+            }
+            let expected: Vec<String> = expected.iter().map(|t| format!("posted:{t}")).collect();
+            assert_eq!(seen, expected, "pages of {limit}");
+        }
+    }
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn hot_and_for_you(pool: PgPool) {
     let app = app(&pool).await;
@@ -777,6 +859,81 @@ async fn hot_and_for_you(pool: PgPool) {
     );
     let guest = feed(&app, &Auth::None, "feeds/for-you").await;
     assert_eq!(guest.len(), 3);
+}
+
+/// The ranking goes through more posts than it scores at once, and drops the
+/// scores of what cooled down or left the window wherever it stands.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn hot_scores_are_computed_a_batch_at_a_time(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let first = app.state().new_id().unwrap().get();
+    // Nothing here holds a copy of these rows to be told of.
+    for table in ["content", "content_stats", "activities"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "ALTER TABLE {table} DISABLE TRIGGER USER"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for sql in [
+        "INSERT INTO content (id, kind, author_id, audience, state, published_at)
+         SELECT $1 + i, 'timeline.post', $2, 'public', 'published', now() FROM generate_series(1, 10001) i",
+        "INSERT INTO content_stats (content_id, reactions)
+         SELECT $1 + i, 5 FROM generate_series(1, 10001) i WHERE $2::bigint IS NOT NULL
+         ON CONFLICT (content_id) DO UPDATE SET reactions = 5",
+        "INSERT INTO activities (id, verb, actor_id, object_id, owner_id)
+         SELECT $1 + i, 'posted', $2, $1 + i, $2 FROM generate_series(1, 10001) i",
+    ] {
+        sqlx::query(sql)
+            .bind(first)
+            .bind(ana.profile_id.get())
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let scored = async || -> Vec<i64> {
+        sqlx::query_scalar("SELECT activity_id - $1 FROM hot_scores ORDER BY activity_id")
+            .bind(first)
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+    };
+    let rank = async || {
+        una_timeline::RankHot
+            .run(app.state().clone())
+            .await
+            .unwrap()
+    };
+    rank().await;
+    assert_eq!(scored().await, (1..=10_001).collect::<Vec<i64>>());
+    let scores: i64 = sqlx::query_scalar("SELECT count(DISTINCT score) FROM hot_scores")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(scores, 1, "scored as of one moment");
+
+    // Some in each batch cool down, at its ends too, and one leaves the window.
+    let cooled = [1i64, 5_000, 5_001, 7_000, 10_001];
+    sqlx::query("UPDATE content_stats SET reactions = 0 WHERE content_id - $1 = ANY($2)")
+        .bind(first)
+        .bind(cooled.as_slice())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "WITH old AS (INSERT INTO activities (id, verb, actor_id, object_id)
+                      SELECT 5, 'reposted', $1, object_id FROM activities LIMIT 1 RETURNING id)
+         INSERT INTO hot_scores (activity_id, score) SELECT id, 9 FROM old",
+    )
+    .bind(ana.profile_id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+    rank().await;
+    let left: Vec<i64> = (1..=10_001).filter(|i| !cooled.contains(i)).collect();
+    assert_eq!(scored().await, left);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1322,4 +1479,24 @@ async fn the_composer_says_where_a_post_goes(pool: PgPool) {
         app.get(&at(None), &ana.auth).await.status,
         StatusCode::FORBIDDEN
     );
+}
+
+/// An edit that read a feed post before it was deleted writes nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_writes_nothing_in_a_feed_post_deleted_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let id = say(&app, &ana, text("Plan")).await["object"]["id"].clone();
+    let id = id.as_str().unwrap();
+    let path = format!("/api/v1/feed-posts/{id}");
+    let edit = app.patch(&path, &ana.auth, text("Again"));
+    let deleted = "UPDATE content SET state = 'deleted' WHERE id = $1";
+    let edited = meanwhile(&pool, deleted, id, edit).await;
+    edited.assert_status(StatusCode::NOT_FOUND);
+    let body: String = sqlx::query_scalar("SELECT body_text FROM feed_posts WHERE id = $1")
+        .bind(id.parse::<i64>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(body, "Plan");
 }

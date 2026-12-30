@@ -34,6 +34,7 @@ async fn app_with(pool: &PgPool, extra: Vec<Arc<dyn una_kernel::Module>>) -> Tes
         Arc::new(una_discussions::DiscussionsModule),
         Arc::new(una_timeline::TimelineModule),
         Arc::new(una_invites::InvitesModule),
+        Arc::new(una_contact::ContactModule),
         Arc::new(una_files::PhotosModule),
         Arc::new(una_files::VideosModule),
         Arc::new(una_files::FilesModule),
@@ -54,6 +55,15 @@ async fn app_with(pool: &PgPool, extra: Vec<Arc<dyn una_kernel::Module>>) -> Tes
         .await
         .unwrap();
     app
+}
+
+/// A small picture to upload.
+fn png() -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(4, 4)
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+    out.into_inner()
 }
 
 async fn resolve(app: &TestApp, who: &Auth, path: &str) -> una_testkit::Reply {
@@ -643,6 +653,24 @@ async fn forms_describe_request_bodies(pool: PgPool) {
             .is_some_and(|e| e.contains('@')),
         "{email}"
     );
+    // A name an edit may leave out but not empty is marked so.
+    for (form, field) in [
+        ("photos.edit", "title"),
+        ("videos.edit", "title"),
+        ("files.edit", "title"),
+        ("identity.profile", "display_name"),
+    ] {
+        let form = app
+            .get(&format!("/api/v1/forms/{form}"), &ana.auth)
+            .await
+            .body;
+        let marked = form["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["field"] == field && f["required"] == true);
+        assert!(marked, "{field} in {form}");
+    }
     let guest = app.get("/api/v1/forms/identity.email", &Auth::None).await;
     assert_eq!(guest.status, StatusCode::OK);
     assert_eq!(guest.body["allowed"], false);
@@ -760,6 +788,131 @@ async fn edit_forms_come_filled(pool: PgPool) {
     );
 }
 
+/// What an edit form can't show, a save takes for taken away: a cover, the
+/// roles an item is for and its group come with the form too.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn edit_forms_come_with_cover_roles_and_group(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let mut uploads = Vec::new();
+    for name in ["cover.png", "one.png", "two.png"] {
+        let sent = app.upload(&ana.auth, name, &png()).await;
+        assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
+        uploads.push(sent.body["id"].clone());
+    }
+    let group = app
+        .post(
+            "/api/v1/groups",
+            &ana.auth,
+            json!({ "display_name": "Walkers" }),
+        )
+        .await;
+    assert_eq!(group.status, StatusCode::CREATED, "{}", group.body);
+    let made = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({
+                "title": "A walk", "body_html": "<p>Up</p>",
+                "cover_media_id": uploads[0], "media_ids": [uploads[1], uploads[2]],
+                "context_id": group.body["id"], "audience": "selected", "selected_roles": ["premium"],
+            }),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let id = made.body["id"].as_str().unwrap();
+    let form = app
+        .get(&format!("/api/v1/forms/posts.edit?id={id}"), &ana.auth)
+        .await
+        .body;
+    let values = &form["values"];
+    assert_eq!(values["cover_media_id"], uploads[0], "{values}");
+    assert_eq!(values["media_ids"], json!([uploads[1], uploads[2]]));
+    assert_eq!(values["audience"], "selected");
+    assert_eq!(values["selected_roles"], json!(["premium"]));
+    assert_eq!(values["selected_profiles"], json!([]));
+    assert_eq!(values["context_id"], group.body["id"]);
+    // An edit's body requires nothing; its form says what can't be emptied.
+    for field in form["fields"].as_array().unwrap() {
+        let must = matches!(field["field"].as_str().unwrap(), "title" | "body_html");
+        assert_eq!(field["required"] == json!(true), must, "{field}");
+    }
+
+    // One that has none of them says so, and no group.
+    let plain = app
+        .post(
+            "/api/v1/posts",
+            &ana.auth,
+            json!({ "title": "Plain", "body_html": "<p>Up</p>" }),
+        )
+        .await;
+    let id = plain.body["id"].as_str().unwrap();
+    let values = &app
+        .get(&format!("/api/v1/forms/posts.edit?id={id}"), &ana.auth)
+        .await
+        .body["values"];
+    assert_eq!(values["cover_media_id"], Value::Null);
+    assert_eq!(values["context_id"], Value::Null, "{values}");
+}
+
+/// An album's photo is shown to whoever sees the album, so its own form
+/// doesn't ask; a photo of its own does.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_albums_photo_isnt_asked_who_sees_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let mut sent = Vec::new();
+    for name in ["in.png", "out.png"] {
+        sent.push(app.upload(&ana.auth, name, &png()).await.body["id"].clone());
+    }
+    let album = app
+        .post(
+            "/api/v1/albums",
+            &ana.auth,
+            json!({ "title": "Trip", "media_ids": [sent[0]] }),
+        )
+        .await;
+    assert_eq!(album.status, StatusCode::CREATED, "{}", album.body);
+    let items = app
+        .get(
+            &format!(
+                "/api/v1/albums/{}/items",
+                album.body["id"].as_str().unwrap()
+            ),
+            &ana.auth,
+        )
+        .await;
+    let alone = app
+        .post(
+            "/api/v1/photos",
+            &ana.auth,
+            json!({ "media_ids": [sent[1]] }),
+        )
+        .await;
+    assert_eq!(alone.status, StatusCode::CREATED, "{}", alone.body);
+    for (photo, asked) in [(&items.body["items"][0], false), (&alone.body[0], true)] {
+        let id = photo["id"].as_str().unwrap();
+        let form = app
+            .get(&format!("/api/v1/forms/photos.edit?id={id}"), &ana.auth)
+            .await
+            .body;
+        let fields: Vec<&str> = form["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["field"].as_str().unwrap())
+            .collect();
+        assert_eq!(fields.contains(&"audience"), asked, "{fields:?}");
+        assert_eq!(
+            form["schema"]["properties"]["audience"].is_object(),
+            asked,
+            "{form}"
+        );
+        assert_eq!(form["values"]["audience"].is_string(), asked);
+        assert_eq!(form["values"]["title"], photo["title"]);
+    }
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn moderators_see_everything_waiting(pool: PgPool) {
     let app = app(&pool).await;
@@ -806,7 +959,7 @@ async fn the_starting_site_uses_real_block_types(pool: PgPool) {
     let app = app(&pool).await;
     let boss = admin(&app).await;
     let pages = app.get("/api/v1/admin/layout/pages", &boss.auth).await.body;
-    assert_eq!(pages.as_array().unwrap().len(), 79);
+    assert_eq!(pages.as_array().unwrap().len(), 80);
     for page in pages.as_array().unwrap() {
         let id = page["id"].as_str().unwrap();
         let definition = app
@@ -1305,7 +1458,7 @@ async fn every_site_has_about_terms_and_privacy(pool: PgPool) {
         .iter()
         .filter_map(|i| i["target"]["path"].as_str())
         .collect();
-    assert_eq!(paths, ["/about", "/terms", "/privacy"]);
+    assert_eq!(paths, ["/about", "/terms", "/privacy", "/contact"]);
 
     // System pages can be edited, but not deleted or moved.
     let boss = admin(&app).await;
@@ -1346,7 +1499,7 @@ async fn every_site_has_about_terms_and_privacy(pool: PgPool) {
 }
 
 /// `/` is a page per audience, as Vercel's and Expo's root: guests the
-/// landing at /home, members their dashboard, each at its own address too.
+/// landing at /home, everyone signed in their dashboard, each at its own address too.
 /// A member opening /home sees the landing with a way to their dashboard
 /// where guests have the sign-in form.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -1382,8 +1535,8 @@ async fn the_root_is_a_page_per_audience(pool: PgPool) {
         "main/timeline.post"
     );
 
-    // Signed in but not yet a member (the email isn't confirmed): the
-    // dashboard is members' only, so `/` is the landing, not a 404.
+    // Signed in but not yet a member (the email isn't confirmed): their
+    // dashboard too, never the guests' landing.
     let joined = app
         .post(
             "/api/v1/auth/register",
@@ -1401,10 +1554,26 @@ async fn the_root_is_a_page_per_audience(pool: PgPool) {
     let newcomer = Auth::Bearer(joined.body["session"]["token"].as_str().unwrap().to_owned());
     let theirs = resolve(&app, &newcomer, "/").await;
     assert_eq!(theirs.status, StatusCode::OK, "{}", theirs.body);
-    assert_eq!(theirs.body["uri"], "/home");
+    assert_eq!(theirs.body["uri"], "/dashboard");
+    assert!(block(&theirs.body, "identity.dashboard")["data"].is_array());
+    // So do a profile that waits for a moderator and a suspended one.
+    let bob = app.member("bob").await;
+    for status in ["pending", "suspended"] {
+        sqlx::query("UPDATE profiles SET status = $2::text::profile_status WHERE id = $1")
+            .bind(bob.profile_id.get())
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        app.sync().await;
+        let theirs = resolve(&app, &bob.auth, "/").await;
+        assert_eq!(theirs.status, StatusCode::OK, "{status}: {}", theirs.body);
+        assert_eq!(theirs.body["uri"], "/dashboard", "{status}");
+        assert_eq!(blocks(&theirs.body), ["main/identity.dashboard"]);
+    }
     assert_eq!(
-        block(&theirs.body, "layout.intro")["data"]["signed_in"],
-        true
+        resolve(&app, &Auth::None, "/dashboard").await.status,
+        StatusCode::NOT_FOUND
     );
 
     // Studio names each audience's page; it must be one there is.
@@ -1538,12 +1707,41 @@ async fn intro_blocks_check_their_words(pool: PgPool) {
     let title = intro["title"].as_str().unwrap();
     assert!(title.starts_with("Hi ") && !title.contains('{'), "{title}");
     assert_eq!(intro["illustration"], false);
+    // What a block saved without them says of its picture and its button.
+    assert_eq!(intro["picture"], "shapes");
+    assert_eq!(intro["action"], Value::Null);
+
+    // A phone, and a button to a page of the site or to another site.
+    for href in ["/contact", "https://example.com/hello"] {
+        page["blocks"][0]["params"] = json!({
+            "title": "x",
+            "picture": "phone",
+            "action": { "label": "Get in touch", "href": href },
+            "translations": { "de": { "title": "y", "slogan": "", "action": "Kontakt" } },
+        });
+        let saved = app.put(&path, &boss.auth, page.clone()).await;
+        assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+        let resolved = resolve(&app, &Auth::None, "/home").await.body;
+        let intro = &block(&resolved, "layout.intro")["data"];
+        assert_eq!(intro["picture"], "phone");
+        assert_eq!(
+            intro["action"],
+            json!({ "label": "Get in touch", "href": href })
+        );
+        assert_eq!(intro["translations"]["de"]["action"], "Kontakt");
+    }
     for params in [
         json!({ "title": " " }),
         json!({ "title": "x".repeat(121) }),
         json!({ "title": "x", "slogan": "x".repeat(301) }),
         json!({ "title": "x", "translations": { "not a locale": { "title": "x" } } }),
         json!({ "title": "x", "html": "<b>x</b>" }),
+        json!({ "title": "x", "picture": "cat" }),
+        json!({ "title": "x", "action": { "label": " ", "href": "/contact" } }),
+        json!({ "title": "x", "action": { "label": "x".repeat(41), "href": "/contact" } }),
+        json!({ "title": "x", "action": { "label": "x", "href": "javascript:alert(1)" } }),
+        json!({ "title": "x", "action": { "label": "x", "href": "//example.com" } }),
+        json!({ "title": "x", "translations": { "de": { "title": "y", "action": "" } } }),
     ] {
         page["blocks"][0]["params"] = params.clone();
         let bad = app.put(&path, &boss.auth, page.clone()).await;
@@ -2021,14 +2219,21 @@ async fn the_footer_is_unas(pool: PgPool) {
     // The language switcher is left out: the site serves one language.
     assert_eq!(
         kinds,
-        ["route", "route", "route", "copyright", "powered_by"]
+        [
+            "route",
+            "route",
+            "route",
+            "route",
+            "copyright",
+            "powered_by"
+        ]
     );
-    let copyright = &footer["items"][3];
+    let copyright = &footer["items"][4];
     assert_eq!(copyright["label_key"], "menu.copyright");
     assert_eq!(copyright["owner"], "UNA", "the site's name");
     assert!(copyright.get("locales").is_none());
-    assert_eq!(footer["items"][4]["label_key"], "menu.powered_by");
-    assert!(footer["items"][4].get("owner").is_none());
+    assert_eq!(footer["items"][5]["label_key"], "menu.powered_by");
+    assert!(footer["items"][5].get("owner").is_none());
     // The site's name is the owner.
     let boss = admin(&app).await;
     let saved = app
@@ -2044,7 +2249,7 @@ async fn the_footer_is_unas(pool: PgPool) {
         .get("/api/v1/layout/menus/footer", &Auth::None)
         .await
         .body;
-    assert_eq!(footer["items"][3]["owner"], "Ana & Co");
+    assert_eq!(footer["items"][4]["owner"], "Ana & Co");
 
     // Admins add the new kinds as any other; the switcher is still left out with one language.
     let saved = app
@@ -2367,7 +2572,14 @@ async fn the_footer_switches_between_the_sites_languages(pool: PgPool) {
     };
     assert_eq!(
         kinds(&footer().await),
-        ["route", "route", "route", "copyright", "powered_by"],
+        [
+            "route",
+            "route",
+            "route",
+            "route",
+            "copyright",
+            "powered_by"
+        ],
         "a site that took up no other language has no switcher"
     );
     let known: Vec<String> = app
@@ -2400,6 +2612,7 @@ async fn the_footer_switches_between_the_sites_languages(pool: PgPool) {
             "route",
             "route",
             "route",
+            "route",
             "copyright",
             "action",
             "powered_by"
@@ -2407,10 +2620,10 @@ async fn the_footer_switches_between_the_sites_languages(pool: PgPool) {
         "with two languages the switcher is in"
     );
     let items = with_german["items"].as_array().unwrap();
-    let switcher = &items[4];
+    let switcher = &items[5];
     assert_eq!(switcher["target"]["action"], "switch_language");
     assert_eq!(switcher["locales"], json!(["de", "en"]));
-    assert!(items[3].get("locales").is_none());
+    assert!(items[4].get("locales").is_none());
 
     // Russian switched on joins them, after the default.
     let on = app
@@ -2422,7 +2635,7 @@ async fn the_footer_switches_between_the_sites_languages(pool: PgPool) {
         .await;
     assert_eq!(on.status, StatusCode::OK, "{}", on.body);
     assert_eq!(
-        footer().await["items"][4]["locales"],
+        footer().await["items"][5]["locales"],
         json!(["de", "en", "ru"])
     );
 }
@@ -3058,7 +3271,7 @@ async fn a_guests_kept_page_doesnt_outlive_a_profile_going_private(pool: PgPool)
 async fn members_find_messages_in_the_rail_and_the_bar(pool: PgPool) {
     let app = app_with(&pool, vec![Arc::new(una_messages::MessagesModule)]).await;
     let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
-    assert_eq!(item_labels(&nav["rail"]), ["Home", "About"]);
+    assert_eq!(item_labels(&nav["rail"]), ["Home", "About", "Contact"]);
     assert_eq!(item_labels(&nav["bar"]), ["Home", "About"]);
 
     let ana = app.member("ana").await;
@@ -3150,20 +3363,27 @@ async fn the_footer_is_answered_for_each_audience(pool: PgPool) {
     // One language served: no switcher.
     assert_eq!(
         item_labels(&nav["footer"]),
-        ["About", "Terms", "Privacy", "Copyright", "Powered by UNA"]
+        [
+            "About",
+            "Terms",
+            "Privacy",
+            "Contact",
+            "Copyright",
+            "Powered by UNA"
+        ]
     );
     assert_eq!(
-        nav["footer"]["items"][3]["target"],
+        nav["footer"]["items"][4]["target"],
         json!({ "type": "copyright" })
     );
-    assert_eq!(nav["footer"]["items"][3]["owner"], "UNA");
+    assert_eq!(nav["footer"]["items"][4]["owner"], "UNA");
     assert_eq!(nav["footer_style"], "full");
 
     let ana = app.member("ana").await;
     let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
     assert_eq!(
-        item_labels(&nav["footer"])[..3],
-        ["About", "Terms", "Privacy"]
+        item_labels(&nav["footer"])[..4],
+        ["About", "Terms", "Privacy", "Contact"]
     );
     assert_eq!(nav["footer_style"], "compact");
 
@@ -3238,7 +3458,7 @@ async fn the_navigation_follows_its_settings(pool: PgPool) {
     );
     assert_eq!(nav["bar_items"], 4);
     assert_eq!(nav["rail"]["name"], "visitor");
-    assert_eq!(item_labels(&nav["rail"]), ["Home", "About"]);
+    assert_eq!(item_labels(&nav["rail"]), ["Home", "About", "Contact"]);
     // UNA's sys_application: Home and About; More is the client's.
     assert_eq!(nav["bar"]["name"], "application");
     assert_eq!(item_labels(&nav["bar"]), ["Home", "About"]);
@@ -5080,4 +5300,82 @@ async fn the_categories_frame_leaves_what_admins_chose(pool: PgPool) {
             (900003, Value::Null),
         ]
     );
+}
+
+/// A page's or a section's cover is let go when another takes its place or
+/// it is taken off, unless something else still shows it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_replaced_cover_goes_unless_something_shows_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let boss = admin(&app).await;
+    let mut cover = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(48, 16, image::Rgb([30, 60, 90]))
+        .write_to(&mut cover, image::ImageFormat::Png)
+        .unwrap();
+    let cover = cover.into_inner();
+    let upload = async || {
+        let reply = app.upload(&boss.auth, "cover.png", &cover).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+        reply.body["id"].as_str().unwrap().to_owned()
+    };
+    let expires = async |media: &str| -> bool {
+        sqlx::query_scalar("SELECT expires_at IS NOT NULL FROM media WHERE id = $1")
+            .bind(media.parse::<i64>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let section = async |cover: Option<&str>| {
+        let saved = app
+            .put(
+                "/api/v1/admin/layout/sections/harbour",
+                &boss.auth,
+                json!({ "title": "Harbour", "cover_media_id": cover }),
+            )
+            .await;
+        assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    };
+    let page = |cover: Option<&str>| {
+        json!({
+            "uri": "/harbour", "layout": "single", "title": "Harbour",
+            "cover_media_id": cover, "blocks": [],
+        })
+    };
+    let (first, second, face) = (upload().await, upload().await, upload().await);
+    let made = app
+        .post("/api/v1/admin/layout/pages", &boss.auth, page(Some(&first)))
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let uri = format!(
+        "/api/v1/admin/layout/pages/{}",
+        made.body["id"].as_str().unwrap()
+    );
+    let save = async |cover: Option<&str>| {
+        let saved = app.put(&uri, &boss.auth, page(cover)).await;
+        assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    };
+    section(Some(&first)).await;
+    assert!(!expires(&first).await, "a cover is kept");
+
+    save(Some(&second)).await;
+    assert!(!expires(&first).await, "the section shows it");
+    section(Some(&second)).await;
+    assert!(expires(&first).await, "nothing shows it");
+    save(None).await;
+    assert!(!expires(&second).await, "the section shows it");
+    section(None).await;
+    assert!(expires(&second).await, "nothing shows it");
+
+    // A profile's picture stays the profile's.
+    let set = app
+        .put(
+            &format!("/api/v1/profiles/{}/avatar", boss.profile_id),
+            &boss.auth,
+            json!({ "media_id": face }),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+    save(Some(&face)).await;
+    save(None).await;
+    assert!(!expires(&face).await, "a profile shows it");
 }

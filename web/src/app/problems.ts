@@ -21,6 +21,6 @@ export function fieldText(e: unknown, field: string): string | null {
     if (!(e instanceof Problem)) return null;
     const error = e.errors.find((x) => x.field === field);
     if (!error) return null;
-    const key = `problem.${error.code}`;
-    return has(key) ? t(key) : t('web.problem.field', { code: error.code });
+    const key = [`problem.${error.code}`, `web.problem.${error.code}`].find(has);
+    return key ? t(key) : t('web.problem.field', { code: error.code });
 }

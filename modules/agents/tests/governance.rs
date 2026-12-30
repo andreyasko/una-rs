@@ -277,6 +277,10 @@ async fn scripted_parallel_reads_rules_approvals_budget_and_emergency_stop(pool:
         )
         .await;
     app.kernel.run_pending().await.unwrap();
+    let mut listener = sqlx::postgres::PgListener::connect_with(&pool)
+        .await
+        .unwrap();
+    listener.listen("una_realtime").await.unwrap();
     let stop = app
         .post(
             "/api/v1/admin/agents/emergency-stop",
@@ -287,7 +291,18 @@ async fn scripted_parallel_reads_rules_approvals_budget_and_emergency_stop(pool:
     assert_eq!(stop.status, StatusCode::OK, "{}", stop.body);
     assert_eq!(stop.body["emergency_stop"], true);
     assert_eq!(stop.body["pending_approvals"], 0);
-    // Clients are told what holds.
+    // Clients are told that something changed, and then what holds.
+    let hint = async {
+        loop {
+            let heard = listener.recv().await.unwrap();
+            let sent: serde_json::Value = serde_json::from_str(heard.payload()).unwrap();
+            if sent["type"] == "config.changed" {
+                return sent["broadcast"].clone();
+            }
+        }
+    };
+    let hint = tokio::time::timeout(std::time::Duration::from_secs(5), hint).await;
+    assert_eq!(hint.expect("no config.changed was sent"), true);
     let told = async || {
         let config = app
             .get("/api/v1/configuration/client", &una_testkit::Auth::None)

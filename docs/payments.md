@@ -310,15 +310,18 @@ In the web app (`web/src/payments/`, `web/src/settings/payments.tsx`,
   settled says not to pay again. A refund Stripe never answered shows as not
   known, and the one button there goes on with that refund.
 - **Nobody is told they were or weren't charged unless it is known.** A
-  failed order says the role wasn't given and where to write, and one left at
-  the provider says that nothing was charged only once the provider has said
-  so. An order that charged nothing (a trial, a later start) isn't shown as
-  paid, and Studio offers no refund of it.
+  failed order says why (`Order.failure`): that the payment page never
+  opened, or the payment was refused, so nothing was charged; that a payment
+  was taken which didn't match, and where to write to have it back; or, when
+  una-rs can't be sure, that the role wasn't given and where to write. One
+  left at the provider says that nothing was charged only once the provider
+  has said so. An order that charged nothing (a trial, a later start) isn't
+  shown as paid, also when it gave nothing, and Studio offers no refund of it.
 - **A status says no more than is known.** An open order is "Payment not
   confirmed", since it may be unpaid or still settling. One that failed is
-  "Not completed" for its buyer: the member's `Order` doesn't say whether the
-  checkout never opened or the payment was refused. Studio has the reason
-  (`AdminOrder.failure`) and says which.
+  "Not completed" in its buyer's list, whether the checkout never opened or
+  the payment was refused, and its page says which. Studio says it in the
+  list too.
 - **Past due isn't renewing.** A role whose subscription's last charge failed
   (`past_due` in the standing) is "Yours until" the day it is lost, never
   "renews" on it. An order's page looks for its subscription through as many

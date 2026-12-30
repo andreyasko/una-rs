@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use una_admin::{audit_in, require_admin, require_admin_change};
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result};
 use una_identity::Viewer;
+use una_kernel::digest::hex;
 use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query};
 use una_kernel::{AppState, Enqueue};
 use utoipa::ToSchema;
@@ -474,7 +475,7 @@ pub(super) async fn webhook_key(
     agent_info(&state, id).await?;
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| Error::Internal(anyhow::anyhow!("{e}")))?;
-    let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let key = hex(&bytes);
     let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "UPDATE agents SET webhook_key_hash = $2 WHERE id = $1",

@@ -1,9 +1,7 @@
 # The member app: the messenger (stage 4h and 4i)
 
-A plan, 23 November 2026, for the messenger in the Solid app's member app
-([review.md](private/review.md), "Web client track", "Stage 4: the member app" and
-"A design pass in every stage"). The server slice, stage 4h and stage 4i
-are built (24 November; "The server slice, built", "Stage 4h, built" and
+A plan, 23 November 2026, for the messenger in the Solid app's member app.
+The server slice, stage 4h and stage 4i are built (24 November; "The server slice, built", "Stage 4h, built" and
 "Stage 4i, built" below). It is the design
 pass the track asks for before a group of screens: what UNA and NEO do, the
 job each screen does, the patterns weighed with one proposed, and the
@@ -18,7 +16,7 @@ like folders". So every address of the messenger is under `/messages`.
 
 ## What una-rs gives a client today
 
-The messages module (`modules/messages`, tracks MS1 to MS4 in review.md):
+The messages module (`modules/messages`):
 
 | Job | Routes | Notes |
 |---|---|---|
@@ -177,8 +175,8 @@ On phones the conversation is the document's own scroll and the composer
 is `position: sticky` at its bottom, so the browser's handling of the
 on-screen keyboard and of scroll restoration works as on any page; on wide
 screens the panes scroll inside. The phone bar is hidden by the
-messenger's own stylesheet (`body:has([data-ui="thread"])`), which loads
-with it, so the frame's code doesn't change.
+messenger's own stylesheet (`body:has()` with a `thread` or a
+`new-conversation`), which loads with it, so the frame's code doesn't change.
 
 ### The inbox
 
@@ -245,7 +243,10 @@ audience, poll or link preview.
   by default.
 - Attach: `compose/upload.ts` as the post composer uses it, up to ten,
   each with its progress, Remove and Try again; drop and paste of files
-  onto the conversation attach them. Send waits for them.
+  onto the conversation attach them. Send waits for them. For a member who
+  may not upload, or with uploads off, there is no Attach, and a pasted or
+  dropped file is answered as the post composer does
+  ([web-member-compose.md](web-member-compose.md)).
 - Reply: Reply on a message shows "Replying to Bo: excerpt" above the field
   with a close button; Escape takes it off.
 - Edit: Edit on my message, or Arrow Up in an empty field for my last one,
@@ -278,8 +279,8 @@ after the retries, "Not sent" with Try again (the same key) and Discard.
 The draft is removed only after the `201`, so a reload while it was on its
 way loses nothing typed.
 
-Stage 5's outbox ([review.md](private/review.md), "Stage 5: offline") is where
-messages written offline wait across a reload and a closed tab; this slice
+Stage 5's outbox ([web-offline.md](web-offline.md)) is where messages
+written offline wait across a reload and a closed tab; this slice
 keeps a message that is on its way in memory only, and says so when the
 socket is down ("You're offline. Messages will be sent when you're back."
 with the button disabled, rather than queued). The pending bubble and its
@@ -316,6 +317,8 @@ with `text` and `media_ids`), and the address is replaced with
 `/messages/{id}`. `/messages/new?to={profile_id}` comes from a profile's
 Message: when a direct conversation with that profile exists, the app goes
 to it instead (gap 2), so Message always lands where the two already talk.
+A first message sent with no one chosen says to choose someone, with the To
+field focused, until someone is chosen.
 
 ### Live updates
 

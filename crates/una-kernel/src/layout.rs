@@ -22,6 +22,13 @@ use utoipa::ToSchema;
 
 use crate::AppState;
 
+/// Whether the layout may have a page for guests at a path, answered from
+/// memory: `false` only where there is none, one that isn't for guests
+/// being as absent as one that never was. The layout module's extension,
+/// for whoever answers a path without resolving it.
+#[derive(Clone, Copy)]
+pub struct GuestPages(pub fn(&AppState, &str) -> bool);
+
 /// Parameters a block type takes. `{name}` segments of its endpoint are
 /// filled from fields of the same name; the other fields become the query.
 pub trait BlockParams: Serialize + DeserializeOwned + ToSchema + 'static {}
@@ -342,8 +349,10 @@ pub struct FieldHint {
     /// (`form.fields.<name>`); its help line is under `<label_key>.help`.
     /// `null`: the form's own words (`form.<form>.<field>`).
     pub label_key: Option<String>,
-    /// A value must be given while the field is shown. Fields without a
-    /// condition are also in the schema's `required`.
+    /// A value must be given while the field is shown. In a new item's form,
+    /// fields without a condition are also in the schema's `required`; an
+    /// edit's body requires nothing, so there it says the field can be
+    /// changed and not emptied.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub required: bool,
     /// The choices, in order, with their words, for a field whose choices
@@ -404,6 +413,13 @@ impl FieldHint {
     /// page it leads to (see [`FieldHint::link`]).
     pub const fn link(mut self, label_key: &'static str, path: &'static str) -> Self {
         self.link = Some(FieldLink { label_key, path });
+        self
+    }
+
+    /// The field can't be left empty (see [`FieldHint::required`]): for an
+    /// edit's, whose body leaves out what doesn't change.
+    pub const fn required(mut self) -> Self {
+        self.required = true;
         self
     }
 
@@ -475,8 +491,13 @@ pub struct FormSpec {
     pub fields: &'static [FieldHint],
     /// For edit forms: the GET route under `/api/v1` of the edited item,
     /// with `{id}`. Values are prefilled from it by field name; `x_id`
-    /// also reads `x.id`, `x_ids` reads the ids in `x`.
+    /// also reads `x.id`, `x_media_id` too, `x_ids` reads the ids in `x`,
+    /// and who an item with the audience `selected` is for comes from its
+    /// `selected`.
     pub source: Option<&'static str>,
+    /// Fields the item being edited has no say in, given the item: the form
+    /// is served without them (see [`FormSpec::without`]).
+    without: Option<fn(&Value) -> &'static [&'static str]>,
     /// Words drawn under the form, in its block's footer (see [`FormNotice`]).
     pub notice: Option<FormNotice>,
     /// The line to the other form, under this one: sign-in's "Don't have an
@@ -507,6 +528,7 @@ impl FormSpec {
             permission,
             fields,
             source: None,
+            without: None,
             notice: None,
             switch: None,
             switch_when: None,
@@ -520,6 +542,18 @@ impl FormSpec {
     pub fn source(mut self, route: &'static str) -> Self {
         self.source = Some(route);
         self
+    }
+
+    /// Leaves out the fields `fixed` names for an item, which its endpoint
+    /// would refuse: an album's photo has its album's audience.
+    pub fn without(mut self, fixed: fn(&Value) -> &'static [&'static str]) -> Self {
+        self.without = Some(fixed);
+        self
+    }
+
+    /// The fields the form of `item` is served without.
+    pub fn left_out(&self, item: &Value) -> &'static [&'static str] {
+        self.without.map_or(&[], |fixed| fixed(item))
     }
 
     /// Words under the form, such as the terms signing in agrees to.

@@ -207,6 +207,14 @@ async fn runtime_type_lifecycle_slots_compat_and_disable(pool: PgPool) {
         )
         .await;
     assert_eq!(role2.status, StatusCode::CREATED, "{}", role2.body);
+    // The two refused above cost no use of the quota.
+    let used: i64 = sqlx::query_scalar(
+        "SELECT sum(used) FROM permission_usage WHERE permission = 'types.create'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(used, 2);
 
     // 3. Indexed slot query filtering
     let filtered = app
@@ -534,4 +542,48 @@ async fn app_packs_install_and_budgeted_signals_enforce_ceiling(pool: PgPool) {
         .await;
     assert_eq!(discarded.status, StatusCode::OK);
     assert_eq!(discarded.body["status"], "discarded");
+}
+
+/// An edit that read an item before it was deleted writes nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_writes_nothing_in_an_item_deleted_meanwhile(pool: PgPool) {
+    let (app, boss, ana) = setup_app(&pool).await;
+    let draft = json!({
+        "type_key": "note", "label_en": "Note", "label_ru": "Заметка",
+        "plural_en": "Notes", "plural_ru": "Заметки",
+        "description_en": "Short notes", "description_ru": "Короткие заметки",
+        "fields": [
+            { "name": "place", "label_en": "Place", "label_ru": "Место", "kind": "text", "slot": "text_slot_1" }
+        ]
+    });
+    let draft = app.post("/api/v1/admin/types", &boss.auth, draft).await;
+    draft.assert_status(StatusCode::CREATED);
+    let publish = format!(
+        "/api/v1/admin/types/{}/publish",
+        draft.body["id"].as_str().unwrap()
+    );
+    app.post(
+        &publish,
+        &boss.auth,
+        json!({ "digest": draft.body["digest"] }),
+    )
+    .await
+    .assert_ok();
+    let items = "/api/v1/types/note/items";
+    let item = json!({ "title": "Plan", "data_json": "{}" });
+    let item = app.post(items, &ana.auth, item).await;
+    item.assert_status(StatusCode::CREATED);
+    let id = item.body["id"].as_str().unwrap();
+    let path = format!("{items}/{id}");
+    let edit = json!({ "title": "Again", "comments_enabled": false });
+    let edit = app.patch(&path, &ana.auth, edit);
+    let deleted = "UPDATE content SET state = 'deleted' WHERE id = $1";
+    let edited = una_testkit::meanwhile(&pool, deleted, id, edit).await;
+    edited.assert_status(StatusCode::NOT_FOUND);
+    let title: String = sqlx::query_scalar("SELECT title FROM type_items WHERE id = $1")
+        .bind(id.parse::<i64>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(title, "Plan");
 }

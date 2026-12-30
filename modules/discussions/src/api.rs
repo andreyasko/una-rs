@@ -138,14 +138,14 @@ pub(crate) async fn moderates(
     {
         return Ok(true);
     }
-    match (item.context_id, viewer.profile_id) {
-        (Some(context), Some(profile)) => {
+    match item.context_id {
+        Some(context) => {
             state
                 .ext::<Contexts>()
-                .moderates(state, profile, context)
+                .moderates(state, viewer, context)
                 .await
         }
-        _ => Ok(false),
+        None => Ok(false),
     }
 }
 
@@ -208,17 +208,18 @@ async fn create_discussion(
     )
     .await?;
     let (_, ctx) = kind::viewer_ctx(&state, &viewer).await?;
-    acl.consume(
-        state.db(),
+    acl.check(&viewer.roles, permissions::CREATE)?;
+
+    let id = state.new_id()?;
+    let mut tx = state.db().rw().begin().await?;
+    let limit = categories::check_target(&mut tx, &ctx, input.category_id).await?;
+    acl.consume_in(
+        &mut tx,
         viewer.account_id,
         &viewer.roles,
         permissions::CREATE,
     )
     .await?;
-
-    let id = state.new_id()?;
-    let mut tx = state.db().rw().begin().await?;
-    let limit = categories::check_target(&mut tx, &ctx, input.category_id).await?;
     // Sites don't review new discussions; only the spam check can hold one.
     let moderation = kind::check_new(
         &mut tx,
@@ -346,7 +347,7 @@ async fn update_discussion(
         if !ctx.owns(item.author_id) {
             return Err(Error::forbidden("permission_denied").into());
         }
-        kind::still_posts_in(&state, &item).await?;
+        kind::check_author(&state, &viewer, &SPEC, &item).await?;
         if current.locked {
             return Err(Error::forbidden("discussion_locked").into());
         }
@@ -369,13 +370,21 @@ async fn update_discussion(
     let resolvable = changes.resolvable.unwrap_or(current.resolvable);
 
     let mut tx = state.db().rw().begin().await?;
-    let category = changes.category_id.unwrap_or(current.category_id);
-    if category != current.category_id {
-        let limit = categories::check_target(&mut tx, &ctx, category).await?;
+    // One the edit read and keeps stays as it is by now: it may have been
+    // moved since.
+    let moved = changes.category_id.filter(|c| *c != current.category_id);
+    // The categories before the discussion, as a change to a category does.
+    let limit = match moved {
+        Some(category) => categories::check_target(&mut tx, &ctx, category).await?,
+        None => None,
+    };
+    una_content::hold(&mut tx, id).await?;
+    if moved.is_some() {
         una_content::set_allowed_roles(&mut tx, &[id], limit.as_deref()).await?;
     }
     sqlx::query!(
-        "UPDATE discussions SET title = $2, body_html = $3, body_text = $4, category_id = $5, resolvable = $6,
+        "UPDATE discussions SET title = $2, body_html = $3, body_text = $4, resolvable = $6,
+                                category_id = CASE WHEN $7 THEN $5 ELSE category_id END,
                                 resolved_at = CASE WHEN $6 THEN resolved_at END,
                                 resolved_by = CASE WHEN $6 THEN resolved_by END,
                                 answer_id = CASE WHEN $6 THEN answer_id END
@@ -384,20 +393,13 @@ async fn update_discussion(
         text.title,
         text.body.html,
         text.body.text,
-        category.map(Id::get),
+        moved.flatten().map(Id::get),
         resolvable,
+        moved.is_some(),
     )
     .execute(&mut *tx)
     .await?;
-    una_content::set_shared(
-        &mut tx,
-        &state,
-        id,
-        shared.audience,
-        &shared.picks,
-        item.comments_enabled,
-    )
-    .await?;
+    kind::save_shared(&mut tx, &state, id, shared.as_ref(), None).await?;
     if text_changed {
         kind::check_edit(&mut tx, &state, &viewer, ip.0, &SPEC, id, &document(&text)).await?;
         index(&mut tx, &state, id, item.author_id, &text).await?;
@@ -585,17 +587,30 @@ pub struct Resolution {
     pub answer_id: Option<Id>,
 }
 
+/// Lets a moderator through, one of their own profiles' discussion too, and
+/// its author while their standing allows it.
 async fn may_resolve(
     state: &AppState,
     viewer: &Viewer,
     ctx: &ViewerCtx,
     item: &ContentMeta,
 ) -> Result<()> {
-    if ctx.owns(item.author_id) {
-        Ok(())
-    } else {
-        require_moderator(state, viewer, item).await
+    if !ctx.owns(item.author_id) {
+        return require_moderator(state, viewer, item).await;
     }
+    let standing = kind::check_standing(state, viewer, item.author_id, permissions::CREATE).await;
+    if standing.is_err() && moderates(state, viewer, item).await? {
+        return Ok(());
+    }
+    standing
+}
+
+fn unknown_answer() -> Error {
+    Error::invalid(
+        "answer_id",
+        "unknown_answer",
+        "Choose a reply to this discussion.",
+    )
 }
 
 /// Marks a question resolved, optionally by one of its replies. Its author
@@ -624,7 +639,7 @@ async fn resolve(
         let ok = sqlx::query_scalar!(
             r#"SELECT EXISTS (
                    SELECT 1 FROM comments cm JOIN content c ON c.id = cm.id
-                   WHERE cm.id = $1 AND cm.target_id = $2 AND c.state = 'published'
+                   WHERE cm.id = $1 AND cm.target_id = $2 AND c.state = 'published' AND cm.erased_at IS NULL
                ) AS "e!""#,
             answer.get(),
             id.get(),
@@ -632,12 +647,7 @@ async fn resolve(
         .fetch_one(state.db().rw())
         .await?;
         if !ok {
-            return Err(Error::invalid(
-                "answer_id",
-                "unknown_answer",
-                "Choose a reply to this discussion.",
-            )
-            .into());
+            return Err(unknown_answer().into());
         }
     }
     let mut tx = state.db().rw().begin().await?;
@@ -649,7 +659,12 @@ async fn resolve(
         request.answer_id.map(Id::get),
     )
     .execute(&mut *tx)
-    .await?;
+    .await
+    .map_err(|e| match e.as_database_error() {
+        // The reply went for good since it was read.
+        Some(db) if db.constraint() == Some("discussions_answer_id_fkey") => unknown_answer(),
+        _ => e.into(),
+    })?;
     if updated.rows_affected() == 0 {
         return Err(Error::conflict("not_resolvable").into());
     }
@@ -804,7 +819,7 @@ async fn participants(
     let counts = sqlx::query!(
         r#"SELECT c.author_id AS "author_id: Id", count(*) AS "replies!"
            FROM comments cm JOIN content c ON c.id = cm.id
-           WHERE cm.target_id = $1 AND c.state = 'published'
+           WHERE cm.target_id = $1 AND c.state = 'published' AND cm.erased_at IS NULL
            GROUP BY c.author_id ORDER BY count(*) DESC, c.author_id LIMIT 20"#,
         id.get()
     )

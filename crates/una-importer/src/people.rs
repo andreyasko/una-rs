@@ -12,7 +12,7 @@ use una_kernel::roles;
 
 use crate::fields::{Raw, raw};
 use crate::map::{self, Entity, Held};
-use crate::source::{clip, int, text, time};
+use crate::source::{clip, count_if_installed, int, rows_if_installed, text, time};
 use crate::{BATCH, Import};
 
 pub(crate) async fn accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
@@ -326,14 +326,16 @@ async fn write_account(tx: &mut PgConnection, row: &MySqlRow, a: AccountRow) -> 
                      last_login_at = GREATEST(accounts.last_login_at, EXCLUDED.last_login_at),
                      email_notifications = EXCLUDED.email_notifications, email_news = EXCLUDED.email_news,
                      updated_at = EXCLUDED.updated_at
-                 WHERE (accounts.email, accounts.email_verified_at, accounts.status, accounts.locale,
+                 -- Not one deleted here since the batch was read.
+                 WHERE accounts.status <> 'deleted' AND (
+                       (accounts.email, accounts.email_verified_at, accounts.status, accounts.locale,
                         accounts.email_notifications, accounts.email_news, accounts.updated_at)
                        IS DISTINCT FROM
                        (EXCLUDED.email, EXCLUDED.email_verified_at, EXCLUDED.status, EXCLUDED.locale,
                         EXCLUDED.email_notifications, EXCLUDED.email_news, EXCLUDED.updated_at)
                     OR accounts.last_login_at IS DISTINCT FROM GREATEST(accounts.last_login_at, EXCLUDED.last_login_at)
                     OR ((accounts.password_hash IS NULL OR accounts.password_hash LIKE 'una-legacy$%')
-                        AND accounts.password_hash IS DISTINCT FROM EXCLUDED.password_hash)",
+                        AND accounts.password_hash IS DISTINCT FROM EXCLUDED.password_hash))",
                 id.get(),
                 email,
                 (int(row, "email_confirmed") != 0).then_some(time(added)).flatten(),
@@ -379,9 +381,12 @@ async fn remember_accounts(
     Ok(())
 }
 
-/// On a full run, the accounts UNA no longer has are deleted.
+/// On a full run, the accounts UNA no longer has are deleted, each losing
+/// what one deleted here does (`POST /me/delete`): its email, password and
+/// sessions, what its profiles said about the person, and, once their
+/// `identity.profile_deleted` is handled, their ties, marks and pictures.
+/// What they wrote stays, as UNA's own deletions of it come with its items.
 async fn remove_accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
-    let name = Entity::Account.name();
     let source: HashSet<i64> =
         sqlx::query_scalar::<_, i64>("SELECT CAST(id AS SIGNED) FROM sys_accounts")
             .fetch_all(&import.source)
@@ -393,6 +398,15 @@ async fn remove_accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
         .into_iter()
         .filter(|(legacy, _)| !source.contains(legacy))
         .collect();
+    for chunk in gone.chunks(BATCH as usize) {
+        erase_accounts(import, chunk).await?;
+    }
+    Ok(())
+}
+
+/// Deletes a batch of accounts UNA no longer has, in one transaction.
+async fn erase_accounts(import: &mut Import<'_>, gone: &[(i64, Id)]) -> anyhow::Result<()> {
+    let name = Entity::Account.name();
     let mut tx = import.state.db().rw().begin().await?;
     let guarded = una_acl::lock_guarded(&mut tx).await?;
     // The site's last admin, or its last permanent one, isn't deleted
@@ -400,22 +414,43 @@ async fn remove_accounts(import: &mut Import<'_>) -> anyhow::Result<()> {
     // (`last_owner_kept`): it stays, and remembered, for a later run.
     let losing: Vec<Id> = gone.iter().map(|g| g.1).collect();
     let staying = last_ones(guarded, &losing);
-    let (kept, gone): (Vec<_>, Vec<_>) = gone.into_iter().partition(|g| staying.contains_key(&g.1));
+    let gone = gone.iter().copied();
+    let (kept, gone): (Vec<_>, Vec<_>) = gone.partition(|g: &(i64, Id)| staying.contains_key(&g.1));
     for kept in &kept {
         import.report.note(name, staying[&kept.1]);
     }
-    let ids: Vec<i64> = gone.iter().map(|g| g.1.get()).collect();
-    sqlx::query!(
-        "UPDATE accounts SET status = 'deleted', updated_at = now() WHERE id = ANY($1)",
-        &ids
-    )
-    .execute(&mut *tx)
-    .await?;
+    let ids: Vec<Id> = gone.iter().map(|g| g.1).collect();
+    una_identity::deletion::erase_accounts_in(&mut tx, import.state, &ids, false).await?;
     import.report.counts(name).removed += gone.len() as u64;
     let legacy: Vec<i64> = gone.iter().map(|g| g.0).collect();
     import.forget_in(&mut tx, Entity::Account, &legacy).await?;
     tx.commit().await?;
+    for id in ids {
+        una_identity::forget_sessions(import.state, id);
+    }
     Ok(())
+}
+
+/// Of `profiles`, those deleted here, alone (`DELETE /profiles/{id}`) or
+/// with their account. The importer itself only suspends a profile, so
+/// `deleted` is always someone's doing; a group outlives the account that
+/// made it. Nothing their deletion took is brought for them again
+/// (`deleted_in_una_rs`). Asked of the database a batch at a time, as a
+/// profile may go while a run is on.
+pub(crate) async fn gone(
+    conn: impl sqlx::PgExecutor<'_>,
+    profiles: &[i64],
+) -> anyhow::Result<HashSet<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT p.id AS "id: Id" FROM profiles p JOIN accounts a ON a.id = p.account_id
+           WHERE p.id = ANY($1)
+             AND (p.status = 'deleted' OR (p.kind <> 'group' AND a.status = 'deleted'))"#,
+        profiles,
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .collect())
 }
 
 /// A profile's audiences as they are in una-rs.
@@ -474,7 +509,7 @@ struct RememberedPrivacy {
 
 /// Person, organization and group profiles, with groups' settings.
 pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
-    let mut links = seo_links(import).await;
+    let mut links = seo_links(import).await?;
     drop_retired(import, &mut links).await?;
     read_profile_owners(import).await?;
     let accounts: Vec<i64> = import
@@ -496,13 +531,13 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
         .filter(|(_, l)| l.level == 6)
         .map(|(profile, _)| *profile)
         .collect();
-    for row in sqlx::query(
+    let groups = sqlx::query(
         "SELECT p.id, d.allow_view_to FROM sys_profiles p JOIN bx_groups_data d ON d.id = p.content_id
          WHERE p.type = 'bx_groups'",
     )
     .fetch_all(&import.source)
-    .await?
-    {
+    .await;
+    for row in rows_if_installed(groups)? {
         import.groups.insert(
             int(&row, "id"),
             map::group_visibility(&text(&row, "allow_view_to")),
@@ -523,20 +558,20 @@ pub(crate) async fn profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
 }
 
 /// UNA's addresses of profile pages, by module and the row's id.
-async fn seo_links(import: &Import<'_>) -> HashMap<(String, i64), String> {
-    sqlx::query(
+async fn seo_links(import: &Import<'_>) -> anyhow::Result<HashMap<(String, i64), String>> {
+    let rows = sqlx::query(
         "SELECT module, param_value, uri FROM sys_seo_links
          WHERE module IN ('bx_persons', 'bx_organizations', 'bx_groups') AND param_name = 'id'",
     )
     .fetch_all(&import.source)
-    .await
-    .unwrap_or_default()
-    .iter()
-    .map(|r| {
-        let id = text(r, "param_value").parse().unwrap_or(0);
-        ((text(r, "module"), id), text(r, "uri"))
-    })
-    .collect()
+    .await;
+    Ok(rows_if_installed(rows)?
+        .iter()
+        .map(|r| {
+            let id = text(r, "param_value").parse().unwrap_or(0);
+            ((text(r, "module"), id), text(r, "uri"))
+        })
+        .collect())
 }
 
 /// Leaves out the addresses of profiles deleted here since: their handles
@@ -634,7 +669,10 @@ const PROFILE_TABLES: [ProfileTable; 3] = [
 struct ProfileBatch<'a> {
     table: ProfileTable,
     links: &'a HashMap<(String, i64), String>,
+    /// The accounts deleted here.
     deleted_here: &'a HashSet<Id>,
+    /// The batch's profiles deleted here.
+    gone: HashSet<Id>,
     suspended: &'a HashSet<i64>,
     /// The profiles' audiences as they are, and what the importer last
     /// wrote of each.
@@ -659,16 +697,32 @@ async fn profile_batch(
         .bind(after)
         .bind(BATCH)
         .fetch_all(&import.source)
-        .await?;
+        .await;
+    // Every site has people; organizations and groups are modules.
+    let rows = if table.module == "bx_persons" {
+        rows?
+    } else {
+        rows_if_installed(rows)?
+    };
     let Some(last) = rows.last().map(|r| int(r, "una_profile_id")) else {
         return Ok(None);
     };
     let mut tx = import.state.db().rw().begin().await?;
-    let held = held_privacy(&mut tx, &rows).await?;
+    let ids: Vec<i64> = rows
+        .iter()
+        .map(|r| {
+            Entity::Profile
+                .id(int(r, "una_profile_id"), int(r, "added"))
+                .get()
+        })
+        .collect();
+    let gone = gone(&mut *tx, &ids).await?;
+    let held = held_privacy(&mut tx, &ids).await?;
     let mut batch = ProfileBatch {
         table,
         links,
         deleted_here,
+        gone,
         suspended,
         held,
         remember: Vec::new(),
@@ -687,23 +741,15 @@ async fn profile_batch(
 /// of each.
 async fn held_privacy(
     tx: &mut PgConnection,
-    rows: &[MySqlRow],
+    ids: &[i64],
 ) -> anyhow::Result<HashMap<i64, (Audiences, RememberedPrivacy)>> {
     let name = Entity::Profile.name();
-    let ids: Vec<i64> = rows
-        .iter()
-        .map(|r| {
-            Entity::Profile
-                .id(int(r, "una_profile_id"), int(r, "added"))
-                .get()
-        })
-        .collect();
     Ok(sqlx::query!(
         r#"SELECT p.id, p.visible_to AS "visible_to: FieldAudience",
                           p.contactable_by AS "contactable_by: FieldAudience", i.written
                    FROM profiles p LEFT JOIN import_ids i ON i.entity = $2 AND i.id = p.id
                    WHERE p.id = ANY($1)"#,
-        &ids,
+        ids,
         name,
     )
     .fetch_all(&mut *tx)
@@ -723,6 +769,45 @@ async fn held_privacy(
     .collect())
 }
 
+/// The name UNA's row gives a profile, or one to tell it by.
+fn display_name(row: &MySqlRow, column: &str, legacy: i64) -> String {
+    let name = clip(text(row, column).trim(), 100);
+    if name.is_empty() {
+        return format!("Member {legacy}");
+    }
+    name
+}
+
+/// A profile's status: suspended by its level (`suspended`) or as UNA has
+/// it.
+fn status(row: &MySqlRow, suspended: bool) -> &'static str {
+    match text(row, "una_status").as_str() {
+        _ if suspended => "suspended",
+        "pending" => "pending",
+        "suspended" => "suspended",
+        _ => "active",
+    }
+}
+
+/// Whether this is a group deleted here whose row is gone too: a group's
+/// goes once what was posted in it has (`una_groups`), a person's stays.
+/// Remembered and without a row, it isn't made again, and the rest of the
+/// run finds no group to put anything in. One whose row is still there is
+/// noted, so nothing new is posted in it either.
+fn group_deleted_here(import: &mut Import<'_>, b: &ProfileBatch<'_>, legacy: i64, id: Id) -> bool {
+    if b.table.kind != "group" {
+        return false;
+    }
+    let purged = import.id(Entity::Profile, legacy) == Some(id) && !b.held.contains_key(&id.get());
+    if purged || b.gone.contains(&id) {
+        import.deleted_groups.insert(legacy);
+    }
+    if purged {
+        import.leave_out(Entity::Profile, legacy);
+    }
+    purged
+}
+
 async fn profile(
     import: &mut Import<'_>,
     tx: &mut PgConnection,
@@ -739,6 +824,12 @@ async fn profile(
     } = b.table;
     import.report.counts(name).read += 1;
     let legacy = int(row, "una_profile_id");
+    let added = int(row, "added");
+    let id = Entity::Profile.id(legacy, added);
+    if group_deleted_here(import, b, legacy, id) {
+        import.report.note(name, "deleted_here");
+        return Ok(());
+    }
     let Some(account) = import.id(Entity::Account, int(row, "una_account_id")) else {
         import.report.skip(name, "no_account");
         return Ok(());
@@ -749,30 +840,25 @@ async fn profile(
         import.report.note(name, "deleted_here");
         return Ok(());
     }
-    let added = int(row, "added");
-    let id = Entity::Profile.id(legacy, added);
+    // One deleted here on its own stays deleted, whatever UNA's copy says.
+    // Remembered, so that what UNA has of it is known to be its.
+    if b.gone.contains(&id) {
+        import.report.note(name, "deleted_here");
+        import.remember(Entity::Profile, legacy, id);
+        return Ok(());
+    }
     let (visible_to, contactable_by) = if kind == "group" {
         (FieldAudience::Public, FieldAudience::Public)
     } else {
         audiences(import, row, b, legacy, id)
     };
-    let display = clip(text(row, name_column).trim(), 100);
-    let display = if display.is_empty() {
-        format!("Member {legacy}")
-    } else {
-        display
-    };
+    let display = display_name(row, name_column, legacy);
     let about = clip(sanitize(&text(row, about_column)).text.trim(), 5_000);
     let handle = b
         .links
         .get(&(module.to_owned(), int(row, "una_content_id")))
         .and_then(|uri| map::handle(uri));
-    let status = match text(row, "una_status").as_str() {
-        _ if b.suspended.contains(&legacy) => "suspended",
-        "pending" => "pending",
-        "suspended" => "suspended",
-        _ => "active",
-    };
+    let status = status(row, b.suspended.contains(&legacy));
     // A run that finds the profile as it is writes nothing.
     sqlx::query!(
                     "INSERT INTO profiles (id, account_id, kind, handle, display_name, about, status, created_at, updated_at,
@@ -785,7 +871,9 @@ async fn profile(
                          display_name = EXCLUDED.display_name, about = EXCLUDED.about, status = EXCLUDED.status,
                          handle = COALESCE(profiles.handle, EXCLUDED.handle), updated_at = EXCLUDED.updated_at,
                          visible_to = EXCLUDED.visible_to, contactable_by = EXCLUDED.contactable_by
-                     WHERE (profiles.display_name, profiles.about, profiles.status,
+                     -- Not one deleted here since the batch was read.
+                     WHERE profiles.status <> 'deleted' AND (
+                           (profiles.display_name, profiles.about, profiles.status,
                             profiles.visible_to, profiles.contactable_by)
                            IS DISTINCT FROM
                            (EXCLUDED.display_name, EXCLUDED.about, EXCLUDED.status,
@@ -794,7 +882,7 @@ async fn profile(
                         -- A source row without a time of change (`changed` 0)
                         -- got the time it was imported, which says nothing
                         -- on a later run.
-                        OR ($9::timestamptz IS NOT NULL AND profiles.updated_at IS DISTINCT FROM $9)",
+                        OR ($9::timestamptz IS NOT NULL AND profiles.updated_at IS DISTINCT FROM $9))",
                     id.get(),
                     account.get(),
                     kind,
@@ -959,7 +1047,8 @@ async fn remember_profiles(
     Ok(())
 }
 
-/// On a full run, the profiles UNA no longer has are suspended.
+/// On a full run, the profiles UNA no longer has are suspended, but one
+/// deleted here stays deleted.
 async fn remove_profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
     let name = Entity::Profile.name();
     let source: HashSet<i64> = import.profile_accounts.keys().copied().collect();
@@ -970,7 +1059,8 @@ async fn remove_profiles(import: &mut Import<'_>) -> anyhow::Result<()> {
         .collect();
     let ids: Vec<i64> = gone.iter().map(|g| g.1.get()).collect();
     sqlx::query!(
-        "UPDATE profiles SET status = 'suspended', updated_at = now() WHERE id = ANY($1)",
+        "UPDATE profiles SET status = 'suspended', updated_at = now()
+         WHERE id = ANY($1) AND status <> 'deleted'",
         &ids
     )
     .execute(import.state.db().rw())
@@ -1348,7 +1438,8 @@ async fn rows_of(
 /// again here since is no longer its. A row of its own follows UNA's end; a
 /// run with `--full` removes it when UNA no longer gives it, other runs
 /// only add. A role someone removed here isn't given again while UNA gives
-/// it (`role_removed_in_una_rs`).
+/// it (`role_removed_in_una_rs`), nor is any given to a holder that is
+/// `gone` (`deleted_in_una_rs`).
 fn plan(
     import: &mut Import<'_>,
     on: On,
@@ -1356,6 +1447,7 @@ fn plan(
     mut granted: HashMap<i64, (Id, GrantedRoles)>,
     holders: &BTreeMap<i64, Id>,
     rows: &HashMap<(i64, String), RoleRow>,
+    gone: &HashSet<Id>,
 ) -> Plan {
     let name = on.name();
     let no_roles = BTreeMap::new();
@@ -1384,12 +1476,15 @@ fn plan(
                 (Some(_), Some(_)) | (None, Some(_)) => {}
                 // Taken away here, now or on an earlier run.
                 (Some(_), None) => {
-                    import.report.note(name, "role_removed_in_una_rs");
+                    import.report.skip(name, "role_removed_in_una_rs");
                     mine.removed.insert((*role).to_owned());
                 }
                 (None, None) if before.removed.contains(*role) => {
-                    import.report.note(name, "role_removed_in_una_rs");
+                    import.report.skip(name, "role_removed_in_una_rs");
                     mine.removed.insert((*role).to_owned());
+                }
+                (None, None) if gone.contains(holder) => {
+                    import.report.skip(name, "deleted_in_una_rs");
                 }
                 (None, None) => plan.inserts.push((*legacy, holder.get(), role, *until)),
             }
@@ -1646,6 +1741,7 @@ pub(crate) async fn roles(import: &mut Import<'_>) -> anyhow::Result<()> {
     let account_rows = rows_of(&mut tx, On::Account, &ids).await?;
     let ids: Vec<i64> = profiles.values().map(|id| id.get()).collect();
     let profile_rows = rows_of(&mut tx, On::Profile, &ids).await?;
+    let gone = gone(&mut *tx, &ids).await?;
     let mut for_accounts = plan(
         import,
         On::Account,
@@ -1653,6 +1749,9 @@ pub(crate) async fn roles(import: &mut Import<'_>) -> anyhow::Result<()> {
         account_records,
         &accounts,
         &account_rows,
+        // An account deleted here keeps the roles it had, which nobody
+        // can use.
+        &HashSet::new(),
     );
     let mut for_profiles = plan(
         import,
@@ -1661,6 +1760,7 @@ pub(crate) async fn roles(import: &mut Import<'_>) -> anyhow::Result<()> {
         profile_records,
         &profiles,
         &profile_rows,
+        &gone,
     );
 
     let given_admin = insert(import, &mut tx, On::Account, &mut for_accounts).await?;
@@ -1701,7 +1801,31 @@ pub(crate) async fn roles(import: &mut Import<'_>) -> anyhow::Result<()> {
     remember(&mut tx, On::Account, for_accounts.now).await?;
     remember(&mut tx, On::Profile, for_profiles.now).await?;
     report_admins(import, &mut tx, &ours, &masters).await?;
+    count_roles(import, &mut tx, On::Account, &accounts_given, &accounts).await?;
+    count_roles(import, &mut tx, On::Profile, &profiles_given, &profiles).await?;
     tx.commit().await?;
+    Ok(())
+}
+
+/// Counts the roles UNA gives that their holders have, read back from the
+/// table: one nothing accounts for shows in the report.
+async fn count_roles(
+    import: &mut Import<'_>,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    on: On,
+    given: &Given,
+    holders: &BTreeMap<i64, Id>,
+) -> anyhow::Result<()> {
+    let ids: Vec<i64> = holders.values().map(|id| id.get()).collect();
+    let rows = rows_of(tx, on, &ids).await?;
+    let here = given
+        .iter()
+        .filter_map(|(legacy, roles)| Some((holders.get(legacy)?.get(), roles)))
+        .flat_map(|(holder, roles)| roles.keys().map(move |role| (holder, (*role).to_owned())))
+        .filter(|key| rows.contains_key(key))
+        .count();
+    let read = import.report.counts(on.name()).read;
+    import.report.hold(on.name(), read as i64, here as i64);
     Ok(())
 }
 
@@ -2099,32 +2223,49 @@ pub(crate) async fn graph(import: &mut Import<'_>) -> anyhow::Result<()> {
 
 /// Group owners, members, requests and roles. Someone banned from a group,
 /// in UNA (`marks::ties`, which runs first and lifts the bans UNA lifted)
-/// or here, stays banned whatever UNA's list of members says. A row that
-/// is already as UNA has it isn't written.
+/// or here, stays banned whatever UNA's list of members says, and a
+/// profile deleted here joins nothing again. A row that is already as UNA
+/// has it isn't written.
 pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
     let owners = sqlx::query(
         "SELECT p.id AS group_id, d.author FROM sys_profiles p JOIN bx_groups_data d ON d.id = p.content_id
          WHERE p.type = 'bx_groups'",
     )
     .fetch_all(&import.source)
-    .await?;
-    let roles: HashMap<(i64, i64), i64> =
-        sqlx::query("SELECT group_profile_id, fan_id, role FROM bx_groups_admins")
-            .fetch_all(&import.source)
-            .await
-            .unwrap_or_default()
-            .iter()
-            .map(|r| {
-                (
-                    (int(r, "group_profile_id"), int(r, "fan_id")),
-                    int(r, "role"),
-                )
-            })
-            .collect();
-    let fans = sqlx::query("SELECT initiator, content, mutual, added FROM bx_groups_fans")
+    .await;
+    let owners = rows_if_installed(owners)?;
+    // Read whole or not at all: without them every admin would be written
+    // as a member.
+    let admins = sqlx::query("SELECT group_profile_id, fan_id, role FROM bx_groups_admins")
         .fetch_all(&import.source)
-        .await?;
+        .await;
+    let roles: HashMap<(i64, i64), i64> = rows_if_installed(admins)?
+        .iter()
+        .map(|r| {
+            (
+                (int(r, "group_profile_id"), int(r, "fan_id")),
+                int(r, "role"),
+            )
+        })
+        .collect();
+    let fans = sqlx::query(
+        "SELECT f.initiator, f.content, f.mutual, f.added, p.type AS content_type
+         FROM bx_groups_fans f LEFT JOIN sys_profiles p ON p.id = f.content",
+    )
+    .fetch_all(&import.source)
+    .await;
+    let fans = rows_if_installed(fans)?;
     let mut tx = import.state.db().rw().begin().await?;
+    let mut people: Vec<i64> = owners
+        .iter()
+        .map(|r| int(r, "author"))
+        .chain(fans.iter().map(|r| int(r, "initiator")))
+        .filter_map(|legacy| import.id(Entity::Profile, legacy))
+        .map(Id::get)
+        .collect();
+    people.sort_unstable();
+    people.dedup();
+    let gone = gone(&mut *tx, &people).await?;
     for row in &owners {
         let (Some(group), Some(owner)) = (
             import.id(Entity::Profile, int(row, "group_id")),
@@ -2132,6 +2273,9 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
         ) else {
             continue;
         };
+        if gone.contains(&owner) {
+            continue;
+        }
         sqlx::query!(
             "INSERT INTO group_members (group_id, profile_id, role, status, joined_at)
              VALUES ($1, $2, 'owner', 'active', now())
@@ -2143,8 +2287,9 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
         .execute(&mut *tx)
         .await?;
     }
+    let mut brought = Vec::new();
     for row in &fans {
-        member(import, &mut tx, row, &roles).await?;
+        brought.extend(member(import, &mut tx, row, &roles, &gone).await?);
     }
     let groups: Vec<i64> = import
         .groups
@@ -2163,29 +2308,89 @@ pub(crate) async fn members(import: &mut Import<'_>) -> anyhow::Result<()> {
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    count_members(import, &brought).await
+}
+
+/// Counts UNA's memberships, and those of them that are here, read back
+/// from the table.
+async fn count_members(import: &mut Import<'_>, brought: &[(Id, Id)]) -> anyhow::Result<()> {
+    // The member's row of each two, and what a group asked of someone.
+    let source = count_if_installed(
+        &import.source,
+        "SELECT COUNT(*) FROM bx_groups_fans f LEFT JOIN sys_profiles p ON p.id = f.content
+         WHERE p.type = 'bx_groups' OR f.mutual = 0",
+    )
+    .await?;
+    let (mut here, mut banned) = (0, 0);
+    for chunk in brought.chunks(5_000) {
+        let groups: Vec<i64> = chunk.iter().map(|b| b.0.get()).collect();
+        let members: Vec<i64> = chunk.iter().map(|b| b.1.get()).collect();
+        // A ban is a row of the same table, and no membership.
+        let held = sqlx::query!(
+            r#"SELECT count(*) FILTER (WHERE x.status <> 'banned') AS "here!",
+                      count(*) FILTER (WHERE x.status = 'banned') AS "banned!"
+               FROM UNNEST($1::bigint[], $2::bigint[]) AS u (g, m)
+               JOIN group_members x ON x.group_id = u.g AND x.profile_id = u.m"#,
+            &groups,
+            &members,
+        )
+        .fetch_one(import.state.db().rw())
+        .await?;
+        here += held.here;
+        banned += held.banned;
+    }
+    if banned > 0 {
+        let skipped = &mut import.report.counts(MEMBER).skipped;
+        *skipped.entry("banned").or_default() += banned as u64;
+    }
+    import.report.hold(MEMBER, source, here);
     Ok(())
 }
 
+/// What memberships of groups are counted as.
+const MEMBER: &str = "group_member";
+
+/// Brings one of UNA's memberships; answers the group and the member here.
 async fn member(
     import: &mut Import<'_>,
     tx: &mut PgConnection,
     row: &MySqlRow,
     roles: &HashMap<(i64, i64), i64>,
-) -> anyhow::Result<()> {
-    let name = "group_member";
+    gone: &HashSet<Id>,
+) -> anyhow::Result<Option<(Id, Id)>> {
+    let name = MEMBER;
     let (member, group) = (int(row, "initiator"), int(row, "content"));
-    // Accepted fans have a row each way; read the member's.
-    if !import.groups.contains_key(&group) {
-        return Ok(());
+    // Accepted fans have a row each way; read the member's. The group's
+    // alone is an invitation nobody has answered.
+    if text(row, "content_type") != "bx_groups" {
+        if int(row, "mutual") == 0 {
+            import.report.counts(name).read += 1;
+            let of_group = import.groups.contains_key(&member);
+            let reason = if of_group {
+                "invited_by_group"
+            } else {
+                "no_profile"
+            };
+            import.report.skip(name, reason);
+        }
+        return Ok(None);
     }
     import.report.counts(name).read += 1;
+    if import.deleted_groups.contains(&group) {
+        import.report.skip(name, "deleted_in_una_rs");
+        return Ok(None);
+    }
     let (Some(group_id), Some(member_id)) = (
         import.id(Entity::Profile, group),
         import.id(Entity::Profile, member),
     ) else {
         import.report.skip(name, "no_profile");
-        return Ok(());
+        return Ok(None);
     };
+    if gone.contains(&member_id) {
+        import.report.skip(name, "deleted_in_una_rs");
+        return Ok(None);
+    }
     let status = if int(row, "mutual") != 0 {
         "active"
     } else {
@@ -2216,7 +2421,7 @@ async fn member(
         .execute(&mut *tx)
         .await?;
     import.report.counts(name).imported += 1;
-    Ok(())
+    Ok(Some((group_id, member_id)))
 }
 
 #[cfg(test)]

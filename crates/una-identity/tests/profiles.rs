@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_core::Id;
 use una_identity::events::ProfileDeleted;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, racing};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(pool, vec![]).await
@@ -44,6 +44,51 @@ async fn act_as(app: &TestApp, member: &Member, profile: Id) -> StatusCode {
     )
     .await
     .status
+}
+
+/// A quota counts the profiles made: one refused, for its name or for a
+/// handle that's taken, gives its use back.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_profile_refused_costs_no_use_of_the_quota(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    app.member("bob").await;
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(
+            app.state().db(),
+            "member",
+            "identity.profiles.create",
+            Some(una_acl::Grant {
+                allowed: true,
+                quota: Some(una_kernel::Quota {
+                    count: 1,
+                    period_secs: 0,
+                }),
+            }),
+        )
+        .await
+        .unwrap();
+    let create = async |name: &str, handle: &str| {
+        app.post(
+            "/api/v1/profiles",
+            &ana.auth,
+            json!({ "kind": "organization", "display_name": name, "handle": handle }),
+        )
+        .await
+    };
+    create(" ", "boats")
+        .await
+        .assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "invalid_input");
+    create("Boats", "bob")
+        .await
+        .assert_problem(StatusCode::CONFLICT, "handle_taken");
+    create("Boats", "boats")
+        .await
+        .assert_status(StatusCode::CREATED);
+    create("Ships", "ships")
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "quota_used_up");
 }
 
 /// `GET /me/dismissed` pages the people the acting profile hid, newest
@@ -289,7 +334,7 @@ async fn deleting_the_account_tells_of_its_profiles(pool: PgPool) {
 /// erasure would miss: no new profile, and no words on the one it had.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_write_that_waited_for_the_deletion_is_refused(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana").await;
     let page = format!("/api/v1/profiles/{}", ana.profile_id);
     let writes = async || {

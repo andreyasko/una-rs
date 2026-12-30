@@ -7,7 +7,7 @@
  * says the new name at once, and shows a new picture or cover (profiles/pictures.tsx). Under it, deleting the group, for its owner,
  * asks for the group's name to be typed first: it takes everything posted in it.
  */
-import { createSignal, createUniqueId, lazy, Loading, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, createUniqueId, lazy, Loading, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get } from '../app/api';
 import { patient } from '../app/chunks';
@@ -31,13 +31,24 @@ export function GroupForm(props: { group: Group }): JSX.Element {
     const [form, setForm] = createSignal<Form | null>(null);
     const [failed, setFailed] = createSignal<unknown>(null);
     let deleteButton: HTMLButtonElement | undefined;
-    get<Form>(`/forms/groups.edit?id=${encodeURIComponent(props.group.id)}`).then(setForm, setFailed);
+    /** A suspended owner may delete the group still, and change nothing in it. */
+    const edits = createMemo(() => !!props.group.viewer?.can_edit);
+    // Followed, as the account's standing may change while this is open: the form goes with it, and is asked for anew.
+    createEffect(edits, (may) => {
+        setForm(null);
+        setFailed(null);
+        if (!may) return;
+        get<Form>(`/forms/groups.edit?id=${encodeURIComponent(props.group.id)}`).then(
+            (f) => edits() && setForm(f),
+            (e: unknown) => edits() && setFailed(e),
+        );
+    });
 
     return (
         <div class="group-settings stack" data-ui="group-form">
             <Show when={!failed()} fallback={<p class="form-error" role="alert" data-ui="group-form-error">{problemText(failed())}</p>}>
                 <Loading fallback={<Wait class="layout-form-place" />}>
-                    <Show when={form()} fallback={<Wait class="layout-form-place" />}>
+                    <Show when={form()} fallback={<Show when={edits()}><Wait class="layout-form-place" /></Show>}>
                         {(f) => (
                             <>
                                 <div class="block">
@@ -48,7 +59,7 @@ export function GroupForm(props: { group: Group }): JSX.Element {
                         )}
                     </Show>
                     {/* With the form, not before it: drawn first, it would be pushed down when the form came. */}
-                    <Show when={form() && props.group.viewer?.can_delete && props.group}>
+                    <Show when={(form() || !edits()) && props.group.viewer?.can_delete && props.group}>
                         {(gr) => (
                             <section class="group-danger" data-ui="group-danger" aria-labelledby={`${id}-danger`}>
                                 <h2 id={`${id}-danger`}>{t('web.groups.delete')}</h2>

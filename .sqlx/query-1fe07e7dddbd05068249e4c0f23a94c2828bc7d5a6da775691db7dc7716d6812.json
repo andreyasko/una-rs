@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(sum(m.size), 0)::bigint AS \"bytes!\", count(*)::int AS \"files!\"\n           FROM media m LEFT JOIN content c ON c.id = m.content_id\n           WHERE m.account_id = $1\n             AND ((c.state = 'deleted' AND NOT media_held(m.id))\n                  OR (m.content_id IS NULL AND m.expires_at <= now()))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "files!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "1fe07e7dddbd05068249e4c0f23a94c2828bc7d5a6da775691db7dc7716d6812"
+}

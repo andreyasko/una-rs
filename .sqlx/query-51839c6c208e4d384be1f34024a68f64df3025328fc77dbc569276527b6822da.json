@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content SET audience = 'context'\n             WHERE context_id = $1 AND audience NOT IN ('context', 'selected') AND state <> 'deleted'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "51839c6c208e4d384be1f34024a68f64df3025328fc77dbc569276527b6822da"
+}

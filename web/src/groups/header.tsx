@@ -31,7 +31,7 @@ import { catalog, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { problemText } from '../app/problems';
 import { navigate, type Where } from '../app/router';
-import { can } from '../app/session';
+import { can, suspended } from '../app/session';
 import { addedTabs, Lead, type Subject } from '../blocks/subject';
 import { HeadMenu } from '../member/head-menu';
 import { drawing } from '../member/store';
@@ -61,9 +61,9 @@ export function GroupMark(props: { name: string; picture?: string | null; size?:
 }
 
 /** A day in the member's language. */
-export function dateWords(at: string): string {
+export function dateWords(at: string, timeZone?: string): string {
     try {
-        return new Intl.DateTimeFormat(catalog()?.locale ?? 'en', { dateStyle: 'medium' }).format(new Date(at));
+        return new Intl.DateTimeFormat(catalog()?.locale ?? 'en', { dateStyle: 'medium', timeZone }).format(new Date(at));
     } catch {
         return at.slice(0, 10);
     }
@@ -107,7 +107,7 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
     // Back draws the page as this tab held it, which may be older than what a write here answered since.
     if (!drawing.back || !groupOf(props.group.id)) keepGroup(props.group);
     const g = () => groupOf(props.group.id) ?? props.group;
-    const may = () => groupMay(g());
+    const may = () => groupMay(g(), suspended());
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
     const [asking, setAsking] = createSignal<Asking | null>(null);
@@ -198,7 +198,7 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
     const trigger = () => root()?.querySelector<HTMLElement>('[data-ui="menu-trigger"]') ?? null;
     /** Compact, the menu has what the line gives up: the invitation's Decline, and on a phone the chat beside Invite. */
     const entries = (compact: boolean): MenuEntry[] => [
-        ...(g().viewer?.can_edit ? [{ kind: 'link', href: sectionPath(g().id, 'settings'), label: t('web.groups.edit') } as const] : []),
+        ...(g().viewer?.can_edit || g().viewer?.can_delete ? [{ kind: 'link', href: sectionPath(g().id, 'settings'), label: t('web.groups.edit') } as const] : []),
         ...(compact && s().kind === 'invited' ? [{ kind: 'action', value: 'decline', label: t('web.groups.decline') } as const] : []),
         ...(compact && may().chat && may().invite && screen() === 'phone' ? [{ kind: 'action', value: 'chat', label: t('web.groups.chat') } as const] : []),
         { kind: 'action', value: 'share', label: t('web.groups.share') },
@@ -279,9 +279,11 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
                     <div class="group-invitation" data-ui="group-invitation">
                         <p>{t('web.groups.invited')}</p>
                         <div class="actions start">
-                            <button type="button" class="button primary" data-ui="group-join" aria-disabled={waiting()} onClick={() => void join()}>
-                                {t('web.groups.accept')}
-                            </button>
+                            <Show when={may().join}>
+                                <button type="button" class="button primary" data-ui="group-join" aria-disabled={waiting()} onClick={() => void join()}>
+                                    {t('web.groups.accept')}
+                                </button>
+                            </Show>
                             <button type="button" class="button" data-ui="group-leave" aria-disabled={waiting()} onClick={() => void leave(t('web.groups.declined'))}>
                                 {t('web.groups.decline')}
                             </button>
@@ -293,7 +295,7 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
                         {t('problem.banned')}
                     </p>
                 </Show>
-                <Show when={s().kind === 'outside' && may().join === null}>
+                <Show when={s().kind === 'outside' && g().join_policy === 'invite'}>
                     <p class="page-head-note" data-ui="group-invite-only">
                         {t('problem.invitation_required')}
                     </p>

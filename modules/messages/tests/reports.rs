@@ -9,7 +9,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_testkit::{Member, Reply, TestApp};
+use una_testkit::{Member, Reply, TestApp, blocked, racing};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
@@ -25,30 +25,6 @@ async fn app(pool: &PgPool) -> TestApp {
         ],
     )
     .await
-}
-
-async fn conversation(app: &TestApp, who: &Member, with: &[&Member]) -> String {
-    let reply = app
-        .post(
-            "/api/v1/conversations",
-            &who.auth,
-            json!({ "member_ids": with.iter().map(|m| m.profile_id).collect::<Vec<_>>() }),
-        )
-        .await;
-    assert!(reply.status.is_success(), "{}", reply.body);
-    reply.body["id"].as_str().unwrap().to_owned()
-}
-
-async fn say(app: &TestApp, who: &Member, conversation: &str, text: &str) -> String {
-    let reply = app
-        .post(
-            &format!("/api/v1/conversations/{conversation}/messages"),
-            &who.auth,
-            json!({ "text": text }),
-        )
-        .await;
-    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
-    reply.body["id"].as_str().unwrap().to_owned()
 }
 
 async fn report(app: &TestApp, who: &Member, message: &str) -> Reply {
@@ -82,8 +58,13 @@ async fn reported_messages_are_read_only_under_an_elevation(pool: PgPool) {
         app.member("mod").await,
     );
     app.grant(&mod_, "moderator").await;
-    let talk = conversation(&app, &ana, &[&bob]).await;
-    let message = say(&app, &ana, &talk, "Send me your password or else").await;
+    let talk = app.conversation_by(&ana, &[&bob]).create().await.id;
+    let message = app
+        .message_by(&ana, &talk)
+        .text("Send me your password or else")
+        .create()
+        .await
+        .id;
 
     // Only a member reports it, and not its author; a moderator outside
     // the conversation doesn't know it.
@@ -97,14 +78,7 @@ async fn reported_messages_are_read_only_under_an_elevation(pool: PgPool) {
     assert_eq!(own.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(own.body["errors"][0]["code"], "own_content");
     // Bob blocks ana: what she wrote him is still his to report.
-    let blocked = app
-        .post(
-            &format!("/api/v1/profiles/{}/block", ana.profile_id),
-            &bob.auth,
-            json!({}),
-        )
-        .await;
-    assert!(blocked.status.is_success(), "{}", blocked.body);
+    app.block(&bob, &ana).await;
     let sent = report(&app, &bob, &message).await;
     assert_eq!(sent.status, StatusCode::ACCEPTED, "{}", sent.body);
 
@@ -227,4 +201,91 @@ async fn reported_messages_are_read_only_under_an_elevation(pool: PgPool) {
         report(&app, &bob, &message).await.status,
         StatusCode::NOT_FOUND
     );
+}
+
+/// A talk that closed loses its messages a batch at a time, each with its
+/// reports. A moderator deleting one of them meanwhile takes the conversation,
+/// the message and its reports in the same order.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_report_resolved_while_its_talk_is_removed_waits_its_turn(pool: PgPool) {
+    let app = app(&racing(&pool)).await;
+    let (ana, bob, moe) = (
+        app.member("ana").await,
+        app.member("bob").await,
+        app.member("moe").await,
+    );
+    app.grant(&moe, "moderator").await;
+    for (at, held) in [
+        "SELECT 1 FROM reports WHERE target_id = $1 FOR UPDATE",
+        "SELECT 1 FROM conversations WHERE last_message_id = $1 FOR UPDATE",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let friend = app.member(&format!("friend{at}")).await;
+        let talk = app
+            .conversation_by(&ana, &[&bob, &friend])
+            .create()
+            .await
+            .id;
+        let message = app.message_by(&ana, &talk).text("Hello").create().await.id;
+        assert_eq!(
+            report(&app, &bob, &message).await.status,
+            StatusCode::ACCEPTED
+        );
+        app.kernel.run_pending().await.unwrap();
+        let message: i64 = message.parse().unwrap();
+        let id: i64 = sqlx::query_scalar("SELECT id FROM reports WHERE target_id = $1")
+            .bind(message)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        // The talk of a group that is gone, with nobody in it.
+        for sql in [
+            "UPDATE conversation_members SET left_at = now() WHERE conversation_id = $1",
+            "UPDATE conversations SET group_id = created_by WHERE id = $1",
+            "INSERT INTO jobs (id, kind, payload)
+             VALUES ($1, 'messages.delete_talk', jsonb_build_object('conversation_id', $1::text))",
+        ] {
+            sqlx::query(sql)
+                .bind(talk.parse::<i64>().unwrap())
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        let resolve = format!("/api/v1/moderation/reports/{id}/resolve");
+        let mut gate = pool.begin().await.unwrap();
+        let rows = sqlx::query(held)
+            .bind(message)
+            .execute(&mut *gate)
+            .await
+            .unwrap();
+        assert_eq!(rows.rows_affected(), 1);
+        let (resolved, ran) = futures::join!(
+            app.post(&resolve, &moe.auth, json!({ "action": "delete" })),
+            async {
+                blocked(&mut gate, 1).await;
+                let release = async {
+                    blocked(&mut gate, 2).await;
+                    gate.commit().await.unwrap();
+                };
+                futures::join!(app.kernel.run_pending(), release).0
+            }
+        );
+        ran.unwrap();
+        let failed: Vec<Option<String>> =
+            sqlx::query_scalar("SELECT last_error FROM jobs WHERE last_error IS NOT NULL")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(failed, []);
+        assert_eq!(resolved.status, StatusCode::NO_CONTENT, "{}", resolved.body);
+        let left: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM reports), (SELECT count(*) FROM messages)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(left, (0, 0));
+    }
 }

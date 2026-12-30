@@ -1,7 +1,7 @@
 //! Declarative `TypeManifest` schema, slot validation, item payload checking,
 //! canonical SHA-256 digest computation, and the in-memory `TypeRegistry`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use una_core::{FieldError, Id};
 use una_kernel::AppState;
+use una_kernel::digest::{canonical_value, hex};
 use utoipa::ToSchema;
 
 pub const CHANGE_TOPIC: &str = "types.changed";
@@ -403,29 +404,7 @@ pub fn manifest_digest(
         "fields": fields,
     });
     let canonical = serde_json::to_string(&canonical_value(&payload)).unwrap_or_default();
-    let bytes = Sha256::digest(canonical.as_bytes());
-    let mut out = String::with_capacity(64);
-    for b in bytes {
-        use std::fmt::Write;
-        let _ = write!(&mut out, "{b:02x}");
-    }
-    out
-}
-
-fn canonical_value(value: &Value) -> Value {
-    match value {
-        Value::Object(map) => {
-            let sorted: BTreeMap<&String, Value> =
-                map.iter().map(|(k, v)| (k, canonical_value(v))).collect();
-            let mut out = Map::new();
-            for (k, v) in sorted {
-                out.insert(k.clone(), v);
-            }
-            Value::Object(out)
-        }
-        Value::Array(items) => Value::Array(items.iter().map(canonical_value).collect()),
-        other => other.clone(),
-    }
+    hex(&Sha256::digest(canonical.as_bytes()))
 }
 
 /// In-memory snapshot of all currently published `TypeManifest`s.
@@ -490,5 +469,41 @@ impl TypeRegistry {
             .collect();
         items.sort_by(|a, b| a.type_key.cmp(&b.type_key));
         items
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Digests are stored with their manifests and compared with new ones:
+    /// what one is made from can't change, its keys' order included.
+    #[test]
+    fn a_manifests_digest_is_what_it_was() {
+        let fields = [
+            TypeFieldSpec {
+                name: "location".into(),
+                label_en: "Location".into(),
+                label_ru: "Локация".into(),
+                kind: TypeFieldKind::Text,
+                required: true,
+                slot: Some(TypeSlot::TextSlot1),
+                choices: Vec::new(),
+            },
+            TypeFieldSpec {
+                name: "shift".into(),
+                label_en: "Shift".into(),
+                label_ru: "Смена".into(),
+                kind: TypeFieldKind::Select,
+                required: false,
+                slot: None,
+                choices: vec!["night".into(), "day".into()],
+            },
+        ];
+        let labels = ("Job", "Вакансия", "Jobs", "Вакансии");
+        assert_eq!(
+            manifest_digest("job_listing", labels, &fields),
+            "b3f9a6988d5cbd8ba3c42703ce74a7bb6bc35b923e9a1fefc056dd1df6c88821"
+        );
     }
 }

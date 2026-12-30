@@ -12,7 +12,6 @@ una-acl = { workspace = true }
 una-admin = { workspace = true }
 una-content = { workspace = true }
 una-core = { workspace = true }
-una-db = { workspace = true }
 una-identity = { workspace = true }
 una-kernel = { workspace = true }
 una-media = { workspace = true }
@@ -32,6 +31,7 @@ utoipa-axum = { workspace = true }
 chrono = { workspace = true }
 una-core = { workspace = true }
 serde_json = { workspace = true }
+una-db = { workspace = true }
 una-graph = { workspace = true }
 una-testkit = { workspace = true }
 image = { workspace = true }

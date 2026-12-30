@@ -4,55 +4,25 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::time::Duration;
-
 use axum::http::StatusCode;
 use futures::future::join_all;
-use serde_json::json;
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{PgConnection, PgPool};
-use una_testkit::{Auth, TestApp};
+use hmac::{Hmac, KeyInit, Mac};
+use serde_json::{Value, json};
+use sha1::Sha1;
+use sqlx::PgPool;
+use una_core::Clock;
+use una_testkit::{Auth, Member, Reply, TestApp, blocked, racing};
+
+const PASSWORD: &str = "a long passphrase";
 
 /// Sign-ins at once: under the ten an address may try in fifteen minutes.
-const SIGN_INS: usize = 8;
-
-/// Waits until `n` statements in this test's database wait for a row
-/// another transaction holds. `conn` is the one holding it, so the wait
-/// takes no connection from the requests.
-async fn blocked(conn: &mut PgConnection, n: usize) {
-    for _ in 0..3_000 {
-        // A transaction otherwise keeps seeing the activity it saw first.
-        sqlx::query("SELECT pg_stat_clear_snapshot()")
-            .execute(&mut *conn)
-            .await
-            .unwrap();
-        let waiting: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock'
-               AND wait_event IN ('transactionid', 'tuple')",
-        )
-        .fetch_one(&mut *conn)
-        .await
-        .unwrap();
-        if usize::try_from(waiting).unwrap() >= n {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("{n} statements should be waiting for a row by now");
-}
+const SIGN_INS: i64 = 8;
 
 /// Each sign-in's new session refers to the account, which holds the
 /// account's key until it commits, and each then updates the account.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn one_account_signs_in_many_times_at_once(pool: PgPoolOptions, db: PgConnectOptions) {
-    // A connection for each sign-in, the lock, and the app's own work.
-    let pool = pool
-        .max_connections(u32::try_from(SIGN_INS).unwrap() + 4)
-        .connect_with(db)
-        .await
-        .unwrap();
-    let app = TestApp::new(&pool, Vec::new()).await;
+async fn one_account_signs_in_many_times_at_once(pool: PgPool) {
+    let app = TestApp::new(&racing(&pool), Vec::new()).await;
     let ana = app.member("ana").await;
 
     // Lets the sessions' rows in, and holds every update of the account.
@@ -66,7 +36,7 @@ async fn one_account_signs_in_many_times_at_once(pool: PgPoolOptions, db: PgConn
         app.post(
             "/api/v1/auth/login",
             &Auth::None,
-            json!({ "email": "ana@example.com", "password": "a long passphrase", "client": "native" }),
+            json!({ "email": "ana@example.com", "password": PASSWORD, "client": "native" }),
         )
     }));
     let (replies, ()) = tokio::join!(sign_ins, async {
@@ -75,7 +45,7 @@ async fn one_account_signs_in_many_times_at_once(pool: PgPoolOptions, db: PgConn
     });
 
     let statuses: Vec<StatusCode> = replies.iter().map(|r| r.status).collect();
-    assert_eq!(statuses, [StatusCode::OK; SIGN_INS]);
+    assert_eq!(statuses, [StatusCode::OK; SIGN_INS as usize]);
     for reply in replies {
         let token = reply.body["session"]["token"].as_str().unwrap().to_owned();
         app.get("/api/v1/me", &Auth::Bearer(token))
@@ -89,7 +59,7 @@ async fn one_account_signs_in_many_times_at_once(pool: PgPoolOptions, db: PgConn
 /// and its account as in use, in the same order.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_session_is_marked_seen_while_its_account_signs_it_out(pool: PgPool) {
-    let app = TestApp::new(&pool, Vec::new()).await;
+    let app = TestApp::new(&racing(&pool), Vec::new()).await;
     let ana = app.member("ana").await;
     sqlx::query("UPDATE sessions SET last_seen_at = now() - interval '30 minutes'")
         .execute(&pool)
@@ -117,4 +87,182 @@ async fn a_session_is_marked_seen_while_its_account_signs_it_out(pool: PgPool) {
     app.get("/api/v1/me", &ana.auth)
         .await
         .assert_problem(StatusCode::UNAUTHORIZED, "invalid_token");
+}
+
+/// Holds the member's account.
+const ACCOUNT: &str = "SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE";
+/// Holds the member's recovery codes, which a second step spends one of
+/// between its challenge and its session.
+const CODES: &str = "SELECT 1 FROM recovery_codes WHERE account_id = $1 FOR UPDATE";
+
+/// Runs `first` until it waits for the rows `lock` holds, then `second`
+/// until it waits too, for them or for `first`, and lets both go on.
+async fn overlap<A, B>(
+    pool: &PgPool,
+    lock: &'static str,
+    member: &Member,
+    first: A,
+    second: B,
+) -> (Reply, Reply)
+where
+    A: Future<Output = Reply>,
+    B: Future<Output = Reply>,
+{
+    let mut gate = pool.begin().await.unwrap();
+    let held = sqlx::query(lock)
+        .bind(member.account_id.get())
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    assert!(held.rows_affected() > 0, "nothing to hold");
+    let rest = async {
+        blocked(&mut gate, 1).await;
+        let release = async {
+            blocked(&mut gate, 2).await;
+            gate.commit().await.unwrap();
+        };
+        tokio::join!(second, release).0
+    };
+    tokio::join!(first, rest)
+}
+
+/// Turns two-factor on for the member and starts a sign-in that waits for
+/// its code: the body that finishes it, with a recovery code.
+async fn second_step(app: &TestApp, member: &Member) -> Value {
+    app.confirm(member).await;
+    let setup = app
+        .post("/api/v1/me/2fa/totp", &member.auth, json!({}))
+        .await;
+    let secret = data_encoding::BASE32_NOPAD
+        .decode(setup.assert_ok()["secret"].as_str().unwrap().as_bytes())
+        .unwrap();
+    let on = app
+        .post(
+            "/api/v1/me/2fa/totp/confirm",
+            &member.auth,
+            json!({ "code": totp(&secret, app.clock.now().timestamp()) }),
+        )
+        .await;
+    let code = on.assert_ok()["codes"][0].clone();
+    let asked = app
+        .post(
+            "/api/v1/auth/login",
+            &Auth::None,
+            json!({ "email": "ana@example.com", "password": PASSWORD, "client": "native" }),
+        )
+        .await;
+    json!({ "challenge": asked.assert_ok()["challenge"], "code": code })
+}
+
+fn totp(secret: &[u8], unix: i64) -> String {
+    let mut mac = <Hmac<Sha1> as KeyInit>::new_from_slice(secret).unwrap();
+    mac.update(&(unix / 30).to_be_bytes());
+    let d = mac.finalize().into_bytes();
+    let o = (d[19] & 0x0f) as usize;
+    let n = u32::from_be_bytes([d[o] & 0x7f, d[o + 1], d[o + 2], d[o + 3]]) % 1_000_000;
+    format!("{n:06}")
+}
+
+/// The token in the last mail whose subject starts with `subject`.
+async fn mailed_token(app: &TestApp, subject: &str) -> String {
+    let sent = app.emails().await;
+    let body = &sent
+        .iter()
+        .rfind(|e| e.subject.starts_with(subject))
+        .unwrap()
+        .body;
+    let start = body.find("token=").unwrap() + "token=".len();
+    body[start..].split_whitespace().next().unwrap().to_owned()
+}
+
+/// The session a second step started, if it did, has been signed out.
+async fn assert_signed_out(app: &TestApp, finished: &Reply) {
+    let token = finished.assert_ok()["session"]["token"].as_str().unwrap();
+    app.get("/api/v1/me", &Auth::Bearer(token.to_owned()))
+        .await
+        .assert_problem(StatusCode::UNAUTHORIZED, "invalid_token");
+}
+
+/// A new password retires the second steps held open and signs out the
+/// other sessions: one being finished meanwhile is done first, and what it
+/// started is signed out.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_second_step_finishes_while_the_password_changes(pool: PgPool) {
+    let app = TestApp::new(&racing(&pool), Vec::new()).await;
+    let ana = app.member("ana").await;
+    let step = second_step(&app, &ana).await;
+    let (finished, changed) = overlap(
+        &pool,
+        CODES,
+        &ana,
+        app.post("/api/v1/auth/2fa/verify", &Auth::None, step),
+        app.post(
+            "/api/v1/me/password",
+            &ana.auth,
+            json!({ "current_password": PASSWORD, "new_password": "another long passphrase" }),
+        ),
+    )
+    .await;
+    changed.assert_status(StatusCode::NO_CONTENT);
+    assert_signed_out(&app, &finished).await;
+}
+
+/// So does a reset by mail, which spends a token of its own first.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_second_step_finishes_while_the_password_is_reset(pool: PgPool) {
+    let app = TestApp::new(&racing(&pool), Vec::new()).await;
+    let ana = app.member("ana").await;
+    let step = second_step(&app, &ana).await;
+    app.post(
+        "/api/v1/auth/password/forgot",
+        &Auth::None,
+        json!({ "email": "ana@example.com" }),
+    )
+    .await
+    .assert_status(StatusCode::ACCEPTED);
+    let token = mailed_token(&app, "Reset").await;
+    let (finished, reset) = overlap(
+        &pool,
+        CODES,
+        &ana,
+        app.post("/api/v1/auth/2fa/verify", &Auth::None, step),
+        app.post(
+            "/api/v1/auth/password/reset",
+            &Auth::None,
+            json!({ "token": token, "password": "another long passphrase" }),
+        ),
+    )
+    .await;
+    reset.assert_status(StatusCode::NO_CONTENT);
+    assert_signed_out(&app, &finished).await;
+}
+
+/// The link mailed for a change of address, opened as the change is
+/// cancelled, finds it cancelled.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_new_address_is_proved_while_its_change_is_cancelled(pool: PgPool) {
+    let app = TestApp::new(&racing(&pool), Vec::new()).await;
+    let ana = app.member("ana").await;
+    app.post(
+        "/api/v1/me/email",
+        &ana.auth,
+        json!({ "email": "ana.new@example.com", "current_password": PASSWORD }),
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT);
+    let token = mailed_token(&app, "Confirm").await;
+    let (cancelled, proved) = overlap(
+        &pool,
+        ACCOUNT,
+        &ana,
+        app.delete("/api/v1/me/email/pending", &ana.auth),
+        app.post(
+            "/api/v1/auth/email/verify",
+            &Auth::None,
+            json!({ "token": token }),
+        ),
+    )
+    .await;
+    cancelled.assert_status(StatusCode::NO_CONTENT);
+    proved.assert_problem(StatusCode::UNAUTHORIZED, "invalid_token");
 }

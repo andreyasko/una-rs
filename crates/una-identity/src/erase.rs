@@ -141,9 +141,8 @@ async fn erase_account_in(
     state: &AppState,
     account: Id,
 ) -> anyhow::Result<bool> {
-    // Before the account's row, as the deletion does. Its address and ways
-    // in went with it, but for one an import only marked deleted.
-    service::retire_all_tokens(&mut *conn, account).await?;
+    // Its address and ways in went with its deletion, but for one an import
+    // only marked deleted.
     let erased = sqlx::query!(
         "UPDATE accounts
          SET erased_at = now(), password_hash = NULL, password_changed_at = NULL, email_verified_at = NULL,
@@ -158,6 +157,7 @@ async fn erase_account_in(
     if erased.rows_affected() == 0 {
         return Ok(false);
     }
+    service::retire_all_tokens(&mut *conn, account).await?;
     service::forget_second_factor(&mut *conn, account).await?;
     service::revoke_sessions(&mut *conn, account, None).await?;
     una_acl::forget_account_in(&mut *conn, account).await?;

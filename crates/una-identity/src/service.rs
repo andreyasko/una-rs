@@ -352,6 +352,14 @@ pub(crate) async fn create_session(
 ) -> Result<NewSession> {
     let id = state.new_id()?;
     let token = crypto::random_token()?;
+    // The account before what refers to it: see `lock_account`.
+    sqlx::query!(
+        "UPDATE accounts SET last_login_at = now() WHERE id = $1",
+        account_id.get()
+    )
+    .execute(&mut *conn)
+    .await?;
+    mark_active(&mut *conn, state, account_id).await?;
     let expires_at = sqlx::query_scalar!(
         r#"INSERT INTO sessions (id, account_id, token_hash, kind, active_profile_id, ip, user_agent, expires_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8))
@@ -367,13 +375,6 @@ pub(crate) async fn create_session(
     )
     .fetch_one(&mut *conn)
     .await?;
-    sqlx::query!(
-        "UPDATE accounts SET last_login_at = now() WHERE id = $1",
-        account_id.get()
-    )
-    .execute(&mut *conn)
-    .await?;
-    mark_active(&mut *conn, state, account_id).await?;
     Ok(NewSession {
         id,
         token,
@@ -385,9 +386,10 @@ pub(crate) async fn create_session(
 /// Records that the account is in use, at most once an hour, and announces
 /// its return when it had been away longer than `dormant_days`.
 ///
-/// The row is locked `FOR NO KEY UPDATE`: other sign-ins' new sessions hold
-/// the account's key until they commit, and wait for this row themselves, so
-/// a lock that waited for them would never be granted.
+/// The row is locked `FOR NO KEY UPDATE`, as [`lock_account`] does: whatever
+/// was written that refers to the account holds its key until it commits, and
+/// may wait for this row itself, so a lock that waited for it might never be
+/// granted.
 pub(crate) async fn mark_active(
     conn: &mut PgConnection,
     state: &AppState,
@@ -467,6 +469,22 @@ pub(crate) async fn revoke_sessions(
     Ok(())
 }
 
+/// Locks the account for the caller's transaction, before it touches the
+/// account's tokens, sessions or links. Everything that changes more than one
+/// of them takes the account first, so of two such changes one waits here
+/// holding nothing the other needs. What refers to the account can still be
+/// written meanwhile; a change of its address needs `FOR UPDATE` instead,
+/// from the start.
+pub(crate) async fn lock_account(conn: &mut PgConnection, account_id: Id) -> Result<()> {
+    sqlx::query!(
+        "SELECT id FROM accounts WHERE id = $1 FOR NO KEY UPDATE",
+        account_id.get(),
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Spends the account's open tokens of `purpose`, so links sent earlier stop working.
 pub(crate) async fn retire_tokens(
     conn: &mut PgConnection,
@@ -536,6 +554,7 @@ pub async fn clear_second_factor_in(
     state: &AppState,
     account: &AccountRow,
 ) -> Result<bool> {
+    lock_account(conn, account.id).await?;
     if !forget_second_factor(conn, account.id).await? {
         return Ok(false);
     }
@@ -572,6 +591,7 @@ pub(crate) async fn issue_token(
     ttl: Duration,
     data: serde_json::Value,
 ) -> Result<String> {
+    lock_account(&mut *conn, account_id).await?;
     retire_tokens(&mut *conn, account_id, purpose).await?;
     let token = crypto::random_token()?;
     sqlx::query!(
@@ -596,12 +616,36 @@ pub(crate) struct OpenToken {
     pub(crate) attempts: i32,
 }
 
-/// Locks an unused, unexpired token for `purpose`.
+/// Locks an unused, unexpired token for `purpose`, and its account before it
+/// ([`lock_account`]).
 pub(crate) async fn find_token(
     conn: &mut PgConnection,
     purpose: TokenPurpose,
     token: &str,
 ) -> Result<Option<OpenToken>> {
+    let Some(account) = sqlx::query_scalar!(
+        r#"SELECT account_id AS "account_id: Id" FROM auth_tokens
+           WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now()"#,
+        crypto::hash_token(token),
+        purpose as TokenPurpose,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(None);
+    };
+    if purpose == TokenPurpose::EmailVerify {
+        // It may give the account another address.
+        sqlx::query!(
+            "SELECT id FROM accounts WHERE id = $1 FOR UPDATE",
+            account.get(),
+        )
+        .fetch_optional(&mut *conn)
+        .await?;
+    } else {
+        lock_account(&mut *conn, account).await?;
+    }
+    // Read again: whoever had the account may have spent it.
     Ok(sqlx::query_as!(
         OpenToken,
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", data, attempts FROM auth_tokens

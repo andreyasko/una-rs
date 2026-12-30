@@ -1176,6 +1176,7 @@ pub(crate) async fn revoke_other_sessions(
     ip: ClientIp,
 ) -> ApiResult<Json<RevokedSessions>> {
     let mut tx = state.db().rw().begin().await?;
+    service::lock_account(&mut tx, viewer.account_id).await?;
     let revoked = sqlx::query!(
         "UPDATE sessions SET revoked_at = now()
          WHERE account_id = $1 AND revoked_at IS NULL AND id <> $2",
@@ -1750,7 +1751,9 @@ async fn confirm_by_mail(
             service::find_token(&mut tx, TokenPurpose::EmailConfirm, token).await?
         }
         // The one open: a new mail retires the one before.
-        MailProof::Code(_) => sqlx::query_as!(
+        MailProof::Code(_) => {
+            service::lock_account(&mut tx, account.id).await?;
+            sqlx::query_as!(
             service::OpenToken,
             r#"SELECT id AS "id: Id", account_id AS "account_id: Id", data, attempts FROM auth_tokens
                WHERE account_id = $1 AND purpose = 'email_confirm' AND used_at IS NULL
@@ -1760,7 +1763,8 @@ async fn confirm_by_mail(
             account.id.get(),
         )
         .fetch_optional(&mut *tx)
-        .await?,
+        .await?
+        }
     };
     let Some(open) = open else {
         return Err(invalid().into());

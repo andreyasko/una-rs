@@ -263,6 +263,32 @@ struct ProbeStream {
     codec_type: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
+    #[serde(default)]
+    side_data_list: Vec<ProbeSideData>,
+}
+
+#[derive(Deserialize)]
+struct ProbeSideData {
+    /// Any JSON, so that a rotation that isn't a number doesn't fail the
+    /// video.
+    rotation: Option<serde_json::Value>,
+}
+
+impl ProbeStream {
+    /// The width and height the video shows at. A phone held upright stores
+    /// its frames on their side and says how to turn them; ffprobe's own
+    /// width and height are the stored frames'.
+    fn shown_size(&self) -> (u32, u32) {
+        let (width, height) = (self.width.unwrap_or(0), self.height.unwrap_or(0));
+        let rotation = self
+            .side_data_list
+            .iter()
+            .find_map(|side| side.rotation.as_ref()?.as_i64());
+        match rotation {
+            Some(degrees) if degrees.rem_euclid(180) == 90 => (height, width),
+            _ => (width, height),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -298,7 +324,7 @@ async fn transcode(
         .args(["-v", "error", "-protocol_whitelist", "file", "-f", format])
         .args([
             "-show_entries",
-            "format=duration:stream=codec_type,width,height",
+            "format=duration:stream=codec_type,width,height:stream_side_data=rotation",
         ])
         .args(["-of", "json"])
         .arg(input))
@@ -309,7 +335,7 @@ async fn transcode(
         .iter()
         .find(|s| s.codec_type.as_deref() == Some("video"))
         .context("no video stream")?;
-    let (source_width, source_height) = (video.width.unwrap_or(0), video.height.unwrap_or(0));
+    let (source_width, source_height) = video.shown_size();
     let duration = probe
         .format
         .and_then(|f| f.duration)
@@ -371,4 +397,36 @@ async fn transcode(
         source_height,
         duration_ms: duration.map(|d| (d * 1_000.0).round() as i32),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn only_a_quarter_turn_swaps_the_size() {
+        let shown = |side_data: serde_json::Value| {
+            let stream = json!({ "width": 320, "height": 180, "side_data_list": side_data });
+            serde_json::from_value::<ProbeStream>(stream)
+                .unwrap()
+                .shown_size()
+        };
+        for degrees in [90, -90, 270, -270] {
+            assert_eq!(shown(json!([{ "rotation": degrees }])), (180, 320));
+        }
+        for degrees in [0, 180, -180, 45] {
+            assert_eq!(shown(json!([{ "rotation": degrees }])), (320, 180));
+        }
+        // Other side data may come first, and has no rotation.
+        assert_eq!(shown(json!([{}, { "rotation": -90 }])), (180, 320));
+        // One that can't be read turns nothing.
+        for unreadable in [json!("nan"), json!(null), json!({})] {
+            assert_eq!(shown(json!([{ "rotation": unreadable }])), (320, 180));
+        }
+        assert_eq!(shown(json!([])), (320, 180));
+    }
 }

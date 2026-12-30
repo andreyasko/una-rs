@@ -62,6 +62,10 @@ before, and by reading the commits between them.
   `invalid_characters`, where a route that didn't check for one itself was
   `500 internal`. `chatWithAgent` refuses one before it answers, and a link's
   preview shows a page's as U+FFFD.
+- Fixed: `Media.width` and `height` of a video filmed upright on a phone are
+  the size it shows at, as those of its `mp4` and `poster` in
+  `Media.variants` already were. They were those of the frames as stored, on
+  their side. Videos already stored are not changed.
 - New: `ResolvedBlock.from_path`: whether a segment of the page's path is
   among the block's parameters, so that it is about what the address names. A
   person's, a group's or an item's own block that says so is what the page is

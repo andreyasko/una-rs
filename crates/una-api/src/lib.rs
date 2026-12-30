@@ -31,6 +31,22 @@ pub const API_PREFIX: &str = "/api/v1";
 /// `info.version`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The page at `/docs`. The viewer runs on the server's own origin, with the
+/// session of whoever is signed in, so the page names one release of it by
+/// its hash rather than whatever the package publishes next, and its policy
+/// lets it load no other script (the viewer adds some itself) and call no
+/// other server. It isn't served from here because it is 5 MB, for a page
+/// production doesn't have.
+///
+/// For another release, take the file from npm, which checks the package's
+/// own hash: `npm pack @scalar/api-reference@<version>`, unpack it, and
+/// `openssl dgst -sha384 -binary package/dist/browser/standalone.js |
+/// base64`. Put that and the version into the script's tag and the version
+/// into the policy, then open the page on a host name it wasn't opened on
+/// before (the viewer shows its popup once per host) and look for what the
+/// release added that `data-configuration` should turn off.
+const REFERENCE_PAGE: &str = include_str!("reference.html");
+
 /// The commit this binary was built from, when the build was told:
 /// `UNA_BUILD_COMMIT` at compile time, which the Dockerfiles take as a build
 /// argument because `.git` isn't in the image's context.
@@ -74,10 +90,13 @@ pub fn app(kernel: &mut Kernel) -> Router {
     ));
     state.set_internal_api(internal.clone());
     let doc_json: Arc<[u8]> = serde_json::to_vec(&doc).unwrap_or_default().into();
-    let docs = config
-        .http
-        .docs_enabled(config.environment)
-        .then(|| Router::from(Scalar::with_url("/docs", doc)));
+    let docs = config.http.docs_enabled(config.environment).then(|| {
+        Router::from(
+            Scalar::with_url("/docs", doc)
+                .title("UNA API")
+                .custom_html(REFERENCE_PAGE),
+        )
+    });
     // One for both copies: the caps are on what the process answers.
     let in_flight = Arc::new(layers::InFlight::new(&config.http));
     // The web app, when this process has a build of it: every request no

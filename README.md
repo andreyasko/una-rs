@@ -56,7 +56,7 @@ cargo run -p una -- serve --with-worker
 
 Then open:
 
-- `http://localhost:8080/docs` for the interactive API reference (outside production only)
+- `http://localhost:8080/docs` for the interactive API reference (outside production only); its viewer, one pinned release of [Scalar](https://github.com/scalar/scalar), comes from jsDelivr, so the page needs the internet
 - `http://localhost:8080/api/v1/openapi.json` for the OpenAPI document
 - `http://localhost:8080/healthz` and `http://localhost:8080/readyz` for the health probes
 - `http://127.0.0.1:9464/metrics` for Prometheus metrics (on the admin listener only); [docs/operations.md](docs/operations.md) lists them

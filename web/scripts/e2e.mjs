@@ -2816,7 +2816,7 @@ if (group('studio-content')) {
     await go('/studio/settings');
     await until(`document.querySelector('[data-ui="settings-group"]')`, 8000);
     const groups = await js(`[...document.querySelectorAll('[data-ui="settings-group"]')].map((g) => g.dataset.group).sort()`);
-    const content = ['albums', 'discussions', 'events', 'files', 'groups', 'messages', 'photos', 'posts', 'videos'];
+    const content = ['albums', 'discussions', 'events', 'files', 'groups', 'messages', 'photos', 'posts', 'threads', 'videos'];
     check(s, "configuration lists only the content modules' groups", groups.length > 0 && groups.every((g) => content.includes(g)) && !groups.includes('site'), groups);
     const before = await loadedChunks();
     await go('/studio/permissions');

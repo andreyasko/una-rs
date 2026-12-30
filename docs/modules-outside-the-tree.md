@@ -103,8 +103,8 @@ crate the site names uses the same source and tag:
 
 ```toml
 [workspace.dependencies]
-una-server = { git = "https://github.com/andreyasko/una-rs.git", tag = "v0.6.0" }
-una-kernel = { git = "https://github.com/andreyasko/una-rs.git", tag = "v0.6.0" }
+una-server = { git = "https://github.com/unacms/una-rs.git", tag = "v0.6.0" }
+una-kernel = { git = "https://github.com/unacms/una-rs.git", tag = "v0.6.0" }
 # ... una-core, una-identity, una-acl, una-testkit and whatever else it uses
 ```
 

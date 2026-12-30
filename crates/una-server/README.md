@@ -11,7 +11,7 @@ By default `una-server` enables the `full` feature (all built-in feature modules
 - **Compile out unused feature modules** via Cargo features:
   ```toml
   # the tag of the release after 0.6, which has these features
-  una-server = { git = "https://github.com/andreyasko/una-rs.git", tag = "v<version>", default-features = false, features = ["posts", "timeline"] }
+  una-server = { git = "https://github.com/unacms/una-rs.git", tag = "v<version>", default-features = false, features = ["posts", "timeline"] }
   ```
 - **Compose dynamically with `ModuleSet`** (validates that core modules are kept and all `depends_on` edges are satisfied):
   ```rust

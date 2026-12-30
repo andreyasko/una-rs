@@ -6,7 +6,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/andreyasko/una-rs.git",
+    "url": "git+https://github.com/unacms/una-rs.git",
     "directory": "neo/packages/una-rs-client"
   },
   "sideEffects": false,

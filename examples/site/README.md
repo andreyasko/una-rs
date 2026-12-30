@@ -43,7 +43,7 @@ instead of this checkout. Each `path = "../../crates/<crate>"` becomes the
 same git source and tag:
 
 ```toml
-una-server = { git = "https://github.com/andreyasko/una-rs.git", tag = "v0.6.0" }
+una-server = { git = "https://github.com/unacms/una-rs.git", tag = "v0.6.0" }
 ```
 
 and `cargo update` writes the lockfile. Nothing else changes:

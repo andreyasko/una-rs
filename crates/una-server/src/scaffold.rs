@@ -18,7 +18,7 @@ use una_kernel::Module;
 
 use crate::{PLATFORM_EXPORTS, generate, generate_kind};
 
-const DEFAULT_GIT_URL: &str = "https://github.com/andreyasko/una-rs.git";
+const DEFAULT_GIT_URL: &str = "https://github.com/unacms/una-rs.git";
 
 #[derive(Subcommand)]
 pub(crate) enum NewCommand {

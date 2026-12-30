@@ -17,7 +17,8 @@ use una_kernel::{AppState, Job};
 use crate::api::StoredVariant;
 use crate::{MediaState, Storage};
 
-const VARIANTS: &[(&str, u32)] = &[("thumb", 320), ("medium", 1_280), ("large", 2_560)];
+/// The copies made of an image, with the longer side each is made to fit.
+pub(crate) const VARIANTS: [(&str, u32); 3] = [("thumb", 320), ("medium", 1_280), ("large", 2_560)];
 const MAX_DIMENSION: u32 = 20_000;
 /// What decoding an upload may take.
 pub(crate) const MAX_DECODE_BYTES: u64 = 512 * 1024 * 1024;
@@ -121,15 +122,15 @@ fn render(original: &[u8]) -> anyhow::Result<(u32, u32, Rendered)> {
     let (width, height) = (image.width(), image.height());
     let mut out = Vec::new();
     for (name, edge) in VARIANTS {
-        let fits = width.max(height) <= *edge;
+        let fits = width.max(height) <= edge;
         let resized = if fits {
             image.clone()
         } else {
-            image.resize(*edge, *edge, FilterType::Lanczos3)
+            image.resize(edge, edge, FilterType::Lanczos3)
         };
         let (bytes, mime) = encode(&resized)?;
         out.push((
-            (*name).to_owned(),
+            name.to_owned(),
             bytes,
             mime,
             resized.width(),

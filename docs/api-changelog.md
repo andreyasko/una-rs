@@ -2212,6 +2212,17 @@ before, and by reading the commits between them.
   the viewer, not a profile. A module that counts a use of its quota
   before the spam check should count it in the same transaction
   (`Acl::consume_in`), as the modules here do.
+- Fixed: `getImage`, which anyone may call, never sends an upload as it was
+  stored. Without a `size`, with `size=original`, and at any size until the
+  upload's copies were made, it sent the file itself, with the EXIF that may
+  say where a photo was taken. `original` and no `size` are now the largest
+  copy (at most 2560 pixels on the longer side, a JPEG, or a PNG when the
+  upload can be transparent), so an animated GIF or WebP is its first frame
+  there too. Until the copies are made the answer is made for the request,
+  with `Cache-Control: no-store`; it is a `404` with the same header for an
+  image too large for that (over 32 MB, or about 40 megapixels) and while
+  many are asked for at once, so ask again a little later. `Media.url` and
+  `Media.download_url` are still the file as it was uploaded.
 
 ## 0.6.0 (16 November 2026)
 

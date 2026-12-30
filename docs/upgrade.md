@@ -688,3 +688,10 @@ Deleting an item hid it and kept it, with its files, for good. From this release
 - **A site that used the old form changes its mail password**: the one it had was sent in the clear.
 - **A mail server inside a private network that has a password but no TLS** needs one of the two: TLS on it, or an address without credentials, for a relay that lets una-rs in by its network address.
 - An address without credentials, such as a local catcher's (`smtp://localhost:51025`, `smtp://mailpit:1025`), works as before.
+
+## From 0.6: avatars and covers no longer send the upload
+
+`GET /api/v1/images/{id}`, which serves avatars, covers and the site's images to anyone, sent the uploaded file itself when no `size` was asked for or its copies weren't made yet, with the EXIF that may say where a photo was taken. From this release it sends re-encoded copies only. No migration and no setting belongs to this, and pictures already stored are covered too.
+
+- **Purge `/api/v1/images/*` from a CDN or a caching proxy after the upgrade.** The files sent before could be kept for a day.
+- **An animated logo, avatar or cover shows its first frame** where an address without a `size` used to show it moving, and an opaque PNG is sent as a JPEG.

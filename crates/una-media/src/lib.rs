@@ -8,6 +8,8 @@
 //!   copy and a poster from ffmpeg in the worker.
 //! - Files are served through short-lived signed URLs, so serving needs no
 //!   database work and a URL can't be widened to another file.
+//! - Avatars, covers and the site's images are public at a stable address,
+//!   which sends their copies only, never the upload with its metadata.
 //! - An upload belongs to its uploader until a module attaches it to
 //!   content. From then on it's visible exactly when that content is.
 //!   Unattached uploads expire.
@@ -18,6 +20,7 @@ pub mod events;
 mod export;
 mod process;
 mod profile_images;
+mod stand_in;
 mod video;
 
 use std::collections::HashMap;

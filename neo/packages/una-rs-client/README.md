@@ -1,6 +1,6 @@
 # una-rs-client
 
-Types and a fetch client for the [una-rs](https://github.com/andreyasko/una-rs)
+Types and a fetch client for the [una-rs](https://github.com/unacms/una-rs)
 API, generated from its OpenAPI document with
 [openapi-typescript](https://openapi-ts.dev) and called with
 [openapi-fetch](https://openapi-ts.dev/openapi-fetch/).

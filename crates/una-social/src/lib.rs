@@ -90,6 +90,7 @@ impl Module for SocialModule {
         r.requires::<una_acl::Acl>();
         r.requires::<una_content::Cards>();
         r.requires::<una_content::Contexts>();
+        r.requires::<una_content::Gates>();
         r.requires::<una_identity::DashboardSources>();
         r.requires::<una_identity::RowActions>();
         r.requires::<una_identity::export::ExportSources>();

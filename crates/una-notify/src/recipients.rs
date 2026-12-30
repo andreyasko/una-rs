@@ -74,7 +74,7 @@ pub(crate) async fn retain_visible<T>(
     let mut seen: HashSet<(Id, Id)> = HashSet::new();
     for (object, recipients) in told {
         let viewers: Vec<&ViewerCtx> = recipients.iter().filter_map(|r| contexts.get(r)).collect();
-        let by = una_content::seen_by(state.db(), object, &viewers).await?;
+        let by = una_content::seen_by(state, object, &viewers).await?;
         seen.extend(by.into_iter().map(|recipient| (object, recipient)));
     }
     Ok(notes

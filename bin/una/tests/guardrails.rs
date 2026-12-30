@@ -1953,6 +1953,150 @@ async fn budgets_hold(app: &TestApp, world: &World, budgets: &[Budget], warm: bo
     guardrails::budgets_hold(app, &budgets, warm).await;
 }
 
+/// A gate that opens to everyone, so that what keeps an item behind it out
+/// of the lists is the lists' own rule.
+struct OpenGate;
+
+impl una_content::Gate for OpenGate {
+    fn name(&self) -> &'static str {
+        "open"
+    }
+
+    fn push_opens(
+        &self,
+        query: &mut sqlx::QueryBuilder<sqlx::Postgres>,
+        _item: &str,
+        _viewer: una_content::ViewerValues<'_>,
+    ) {
+        query.push("TRUE");
+    }
+
+    fn context_of<'a>(
+        &'a self,
+        _conn: &'a mut sqlx::PgConnection,
+        _item: Id,
+    ) -> futures::future::BoxFuture<'a, una_core::Result<Option<Id>>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn check_author<'a>(
+        &'a self,
+        _state: &'a una_kernel::AppState,
+        _item: &'a una_content::ContentMeta,
+    ) -> futures::future::BoxFuture<'a, una_core::Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// An item behind a gate is listed by the module that keeps it and by no
+/// other: whatever a list is of, it shows none, even one everybody may read
+/// and even to its author. Asked of every list route, with items that are
+/// featured, tagged, searchable, saved, reacted to and put in the feeds.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn no_list_shows_an_item_behind_a_gate(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let world = seed(&app, &pool).await;
+    let state = app.state();
+    state
+        .ext::<una_content::Gates>()
+        .install(std::sync::Arc::new(OpenGate));
+    let mut hidden = Vec::new();
+    for kind in [
+        "post",
+        "discussion",
+        "event",
+        "album",
+        "file",
+        "feed_post",
+        "note",
+    ] {
+        let item = state.new_id().unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+        let new = una_content::NewGated {
+            kind,
+            author_id: world.ana.profile_id,
+            gate: "open",
+            moderation: una_content::Moderation::Approved,
+        };
+        una_content::insert_gated(&mut conn, item, &new)
+            .await
+            .unwrap();
+        let text = "question meetup trip doc post #rust";
+        una_social::index_text(&mut conn, state, item, world.ana.profile_id, text)
+            .await
+            .unwrap();
+        for sql in [
+            "UPDATE content SET featured_at = now() WHERE id = $1",
+            "INSERT INTO activities (id, verb, actor_id, object_id, owner_id)
+             SELECT id + 1, 'posted', author_id, id, author_id FROM content WHERE id = $1",
+            "INSERT INTO feed_inbox (profile_id, activity_id, actor_id, reason)
+             SELECT p.id, a.id, a.actor_id, 'followed' FROM activities a, profiles p
+             WHERE a.object_id = $1",
+        ] {
+            sqlx::query(sql)
+                .bind(item.get())
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        for who in [&world.ana, &world.bob] {
+            for (what, body) in [
+                ("favorite", json!({})),
+                ("reaction", json!({ "kind": "like" })),
+            ] {
+                let path = format!("/api/v1/content/{item}/{what}");
+                let done = app.put(&path, &who.auth, body).await;
+                assert!(done.status.is_success(), "{what}: {}", done.body);
+            }
+        }
+        hidden.push(item.to_string());
+    }
+    app.sync().await;
+
+    let showing = lists_showing(&app, &world, BUDGETS, &hidden).await;
+    assert_eq!(showing, BTreeSet::new());
+
+    // The same items without the gate, which these lists do show: they were
+    // kept out by it and not by something else about them.
+    sqlx::query("UPDATE content SET gate = NULL, audience = 'public' WHERE gate = 'open'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let every_kind = BTreeSet::from([
+        "forYouFeed",
+        "homeFeed",
+        "listFavorites",
+        "listTagged",
+        "profileTimeline",
+        "publicFeed",
+        "searchContent",
+    ]);
+    let budgets = BUDGETS.iter().filter(|b| every_kind.contains(b.operation));
+    let showing = lists_showing(&app, &world, budgets, &hidden).await;
+    assert_eq!(showing, every_kind);
+}
+
+/// The list routes that name one of `items` to someone.
+async fn lists_showing<'a>(
+    app: &TestApp,
+    world: &World,
+    budgets: impl IntoIterator<Item = &'a Budget>,
+    items: &[String],
+) -> BTreeSet<&'static str> {
+    let mut showing = BTreeSet::new();
+    for budget in budgets {
+        for viewer in [As::Guest, As::Ana, As::Bob, As::Boss] {
+            let reply = app.get(&(budget.path)(world), &world.auth(viewer)).await;
+            let shown = reply.body.to_string();
+            if items.iter().any(|id| shown.contains(id)) {
+                showing.insert(budget.operation);
+            }
+        }
+    }
+    showing
+}
+
 /// A test app's node id is fixed in code. One that claimed it would run a
 /// keeper that writes to the database every two seconds, and a statement
 /// of its could land inside a count below.

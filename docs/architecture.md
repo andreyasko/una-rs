@@ -91,7 +91,7 @@ The OpenAPI 3.1 document is generated from the handlers and committed as [openap
 
 ## Who sees what
 
-One rule decides whether a viewer may see an item. It is written twice in `crates/una-content/src/visibility.rs`: `push_visible` as SQL, for lists and for an item opened by id, and `can_view` in Rust, for an item already loaded. A test builds random graphs and checks that the two agree on every item for every viewer.
+One rule decides whether a viewer may see an item. It is written twice in `crates/una-content/src/visibility.rs`: `push_visible` as SQL, for lists (`push_visible_by_id` for an item opened by id), and `can_view` in Rust, for an item already loaded. A test builds random graphs and checks that the two agree on every item for every viewer.
 
 1. A deleted item is seen by nobody.
 2. An author sees their own, whichever of their profiles acts.
@@ -99,6 +99,8 @@ One rule decides whether a viewer may see an item. It is written twice in `crate
 4. A block in either direction hides an author's items, except anonymous ones, which would otherwise tell who wrote them.
 5. An item limited to some roles needs one of them.
 6. Then the audience: `public`; `members`; `followers` (friends too); `friends`; `context`, the group's members; `private`; or `selected`, the friends and roles the author picked.
+
+An item can be behind a gate instead: `content.gate` names it, and the module that installed the gate (`una_content::Gate`) says who may read, for all the items of one place at once. The gate answers in the audience's place, after rules 1 to 5, wherever an item is asked for by its id (`push_visible_by_id`): opening it, reacting to it, saving or reporting it, being notified of it. It also names the group whose moderators moderate the item. Lists over every kind (feeds, search, tags, favorites) never show one, even to its author; its module lists its own. The database holds such an item to the audience `private`, in no group and without comments, so code that doesn't know of gates shows it to nobody else.
 
 Lists have no exception for staff. Opened by id, `una_content::visible` lets some staff further: holders of `content.view_unpublished` see items that are scheduled, waiting for review or rejected, when their audience includes them; moderators see reported ones; and `content.view_private` opens the rest through an elevation, with a reason and an end. The last two are recorded in the audit log.
 

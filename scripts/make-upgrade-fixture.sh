@@ -83,7 +83,7 @@ for _ in $(seq 1 100); do
 done
 
 BASE="http://127.0.0.1:$PORT/api/v1" python3 - <<'PY'
-import json, os, urllib.request
+import json, os, urllib.error, urllib.request
 
 BASE = os.environ["BASE"]
 
@@ -138,6 +138,22 @@ req("POST", "/feed-posts", {
     "body_html": "<p>Pre-upgrade group post.</p>",
     "context_id": grp["id"],
 }, tok)
+
+# Threads came in 0.7.0; a release before it has no such route.
+try:
+    channel = req("POST", "/threads/channels", {
+        "context_id": grp["id"],
+        "slug": "general",
+        "name": "Pre-upgrade channel",
+    }, tok)
+except urllib.error.HTTPError as e:
+    if e.code != 404:
+        raise
+else:
+    thread = req("POST", f"/threads/channels/{channel['id']}/messages",
+                 {"body_html": "<p>Pre-upgrade thread.</p>"}, tok)
+    req("POST", f"/threads/messages/{thread['id']}/replies",
+        {"body_html": "<p>Pre-upgrade reply.</p>"}, tok)
 PY
 
 # Let background jobs (fan-out, notifications, search) settle before stopping.

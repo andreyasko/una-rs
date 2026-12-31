@@ -39,13 +39,13 @@ module's `KindSpec::path` names one. It is a start to change: a kind that
 needs no code of its own can be a runtime type instead, made in Studio
 without a build.
 
-**These need the release after 0.6.** `v0.6.0` has the commands `serve`,
+**These need 0.7 or later.** `v0.6.0` has the commands `serve`,
 `worker`, `migrate`, `openapi` and `admin`, and no Cargo features on
 `una-server`, `ModuleSet`, `una_kernel::http::Ext`, `Registrar::requires` or
 `Registrar::profile_type`; `una-fields`, `una-types`, `una-export` and
-`una-web` came after it too. `una new site` pins the tag of its own version,
-so until that release is tagged give it a checkout with
-`--una-path ../una-rs` (a relative path is read from the new site's folder).
+`una-web` came after it too. `una new site` pins the tag of its own version;
+to build against a checkout instead, give it `--una-path ../una-rs` (a
+relative path is read from the new site's folder).
 
 ## The layout
 
@@ -103,8 +103,8 @@ crate the site names uses the same source and tag:
 
 ```toml
 [workspace.dependencies]
-una-server = { git = "https://github.com/unacms/una-rs.git", tag = "v0.6.0" }
-una-kernel = { git = "https://github.com/unacms/una-rs.git", tag = "v0.6.0" }
+una-server = { git = "https://github.com/unacms/una-rs.git", tag = "v0.7.0" }
+una-kernel = { git = "https://github.com/unacms/una-rs.git", tag = "v0.7.0" }
 # ... una-core, una-identity, una-acl, una-testkit and whatever else it uses
 ```
 

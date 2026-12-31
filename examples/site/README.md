@@ -43,7 +43,7 @@ instead of this checkout. Each `path = "../../crates/<crate>"` becomes the
 same git source and tag:
 
 ```toml
-una-server = { git = "https://github.com/unacms/una-rs.git", tag = "v0.6.0" }
+una-server = { git = "https://github.com/unacms/una-rs.git", tag = "v0.7.0" }
 ```
 
 and `cargo update` writes the lockfile. Nothing else changes:
@@ -52,9 +52,8 @@ makes. Build the image from the repository's root with
 `docker build --build-arg SITE=. .` (and `--ssh default` if the git source is
 an `ssh://` one).
 
-`v0.6.0` doesn't have everything this copy uses or names: the `new`, `make`,
-`dev`, `routes`, `skills` and `docs` commands and `una_kernel::http::Ext` come
-with the release after it.
+It needs `v0.7.0` or later: the `new`, `make`, `dev`, `routes`, `skills` and
+`docs` commands and `una_kernel::http::Ext` came with it.
 [docs/modules-outside-the-tree.md](../../docs/modules-outside-the-tree.md)
 lists what else.
 

@@ -2,7 +2,7 @@
 
 The UNA community platform server as a reusable library: CLI commands, graceful shutdown, migration runner, OpenAPI generator, route inspector, developer supervisor, and site/module scaffolders over whatever list of `una_kernel::Module`s a binary supplies.
 
-The features, `ModuleSet` and the commands `upgrade`, `routes`, `dev`, `new`, `make`, `skills`, `docs` and `jobs` need the release after 0.6: `v0.6.0` has `serve`, `worker`, `migrate`, `openapi` and `admin`, over every standard module.
+The features, `ModuleSet` and the commands `upgrade`, `routes`, `dev`, `new`, `make`, `skills`, `docs` and `jobs` need 0.7 or later: `v0.6.0` has `serve`, `worker`, `migrate`, `openapi` and `admin`, over every standard module.
 
 ## Composing Modules
 
@@ -10,8 +10,8 @@ By default `una-server` enables the `full` feature (all built-in feature modules
 
 - **Compile out unused feature modules** via Cargo features:
   ```toml
-  # the tag of the release after 0.6, which has these features
-  una-server = { git = "https://github.com/unacms/una-rs.git", tag = "v<version>", default-features = false, features = ["posts", "timeline"] }
+  # 0.7.0 is the first release with these features
+  una-server = { git = "https://github.com/unacms/una-rs.git", tag = "v0.7.0", default-features = false, features = ["posts", "timeline"] }
   ```
 - **Compose dynamically with `ModuleSet`** (validates that core modules are kept and all `depends_on` edges are satisfied):
   ```rust

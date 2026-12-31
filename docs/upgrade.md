@@ -442,7 +442,7 @@ Three migrations, none of which needs anything done:
   no client.
 
 What changes for members and clients (docs/api-changelog.md,
-"Unreleased"):
+"0.7.0"):
 
 - **Turning two-factor on asks for a confirmation.** A client that turns
   it on without `POST /me/confirm` first is answered `403

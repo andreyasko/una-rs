@@ -443,6 +443,49 @@ const BUDGETS: &[Budget] = &[
         warm: 4,
         cold: 6,
     },
+    // Channels: what the viewer may do in the group, then the page.
+    Budget {
+        operation: "listThreadChannels",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/threads/channels?context_id={}", w.group),
+        warm: 5,
+        cold: 8,
+    },
+    // Messages: the viewer's groups, the channel, the page with what each
+    // says, then authors, uploads, links and the viewer's marks.
+    Budget {
+        operation: "listThreadMessages",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/threads/channels/{}/messages", w.channel),
+        warm: 4,
+        cold: 10,
+    },
+    Budget {
+        operation: "listThreadMessages",
+        viewer: As::Guest,
+        path: |w| {
+            format!(
+                "/api/v1/threads/channels/{}/messages?sort=active",
+                w.channel
+            )
+        },
+        warm: 2,
+        cold: 5,
+    },
+    Budget {
+        operation: "listThreadReplies",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/threads/messages/{}/replies", w.thread),
+        warm: 5,
+        cold: 11,
+    },
+    Budget {
+        operation: "listThreadRevisions",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/threads/messages/{}/revisions", w.thread),
+        warm: 2,
+        cold: 7,
+    },
     Budget {
         operation: "listMyInvites",
         viewer: As::Ana,
@@ -770,6 +813,10 @@ struct World {
     first_message: String,
     /// A group conversation of three: Ana's, with Bob and Cyd.
     group_conversation: String,
+    /// A channel of the group, open to everyone.
+    channel: String,
+    /// The message that started a thread in it, edited and answered.
+    thread: String,
 }
 
 impl World {
@@ -1872,6 +1919,8 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         .await;
     }
 
+    let (channel, thread) = seed_channels(app, &groups[0], [&ana, &bob]).await;
+
     World {
         ana_profile: ana.profile_id,
         ana,
@@ -1886,7 +1935,45 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         conversation: direct,
         first_message,
         group_conversation: group_conversations[0].clone(),
+        channel,
+        thread,
     }
+}
+
+/// Three channels in ana's `group`, and in the first, which everyone reads,
+/// three threads of hers and bob's: one edited twice, with three replies.
+/// Each message has a picture and mentions somebody.
+async fn seed_channels(app: &TestApp, group: &str, people: [&Member; 2]) -> (String, String) {
+    let [ana, bob] = people;
+    let mut channels = Vec::new();
+    for slug in ["news", "plans", "help"] {
+        let body =
+            json!({ "context_id": group, "slug": slug, "name": slug, "readers": "everyone" });
+        let made = app.post("/api/v1/threads/channels", &ana.auth, body).await;
+        channels.push(id(&ok(app, made, "channel").await));
+    }
+    let say = async |who: &Member, path: String, shade: u8| {
+        let picture = upload(app, who, "said.jpg", &jpeg(shade)).await;
+        let body =
+            json!({ "body_html": format!("<p>@bob, words {shade}</p>"), "media_ids": [picture] });
+        let said = app.post(&path, &who.auth, body).await;
+        id(&ok(app, said, "message").await)
+    };
+    let mut threads = Vec::new();
+    for (who, shade) in [(ana, 201), (bob, 202), (ana, 203)] {
+        let path = format!("/api/v1/threads/channels/{}/messages", channels[0]);
+        threads.push(say(who, path, shade).await);
+    }
+    for (who, shade) in [(bob, 204), (ana, 205), (bob, 206)] {
+        let path = format!("/api/v1/threads/messages/{}/replies", threads[0]);
+        say(who, path, shade).await;
+    }
+    for revision in 1..=2 {
+        let body = json!({ "expected_revision": revision, "body_html": format!("<p>Said {revision}</p>") });
+        let path = format!("/api/v1/threads/messages/{}", threads[0]);
+        ok(app, app.patch(&path, &ana.auth, body).await, "edit").await;
+    }
+    (channels.swap_remove(0), threads.swap_remove(0))
 }
 
 /// Checks every budget with the caches as `config` leaves them. `warm`
@@ -1953,6 +2040,150 @@ async fn budgets_hold(app: &TestApp, world: &World, budgets: &[Budget], warm: bo
         })
         .collect();
     guardrails::budgets_hold(app, &budgets, warm).await;
+}
+
+/// A gate that opens to everyone, so that what keeps an item behind it out
+/// of the lists is the lists' own rule.
+struct OpenGate;
+
+impl una_content::Gate for OpenGate {
+    fn name(&self) -> &'static str {
+        "open"
+    }
+
+    fn push_opens(
+        &self,
+        query: &mut sqlx::QueryBuilder<sqlx::Postgres>,
+        _item: &str,
+        _viewer: una_content::ViewerValues<'_>,
+    ) {
+        query.push("TRUE");
+    }
+
+    fn context_of<'a>(
+        &'a self,
+        _conn: &'a mut sqlx::PgConnection,
+        _item: Id,
+    ) -> futures::future::BoxFuture<'a, una_core::Result<Option<Id>>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn check_author<'a>(
+        &'a self,
+        _state: &'a una_kernel::AppState,
+        _item: &'a una_content::ContentMeta,
+    ) -> futures::future::BoxFuture<'a, una_core::Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// An item behind a gate is listed by the module that keeps it and by no
+/// other: whatever a list is of, it shows none, even one everybody may read
+/// and even to its author. Asked of every list route, with items that are
+/// featured, tagged, searchable, saved, reacted to and put in the feeds.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn no_list_shows_an_item_behind_a_gate(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let world = seed(&app, &pool).await;
+    let state = app.state();
+    state
+        .ext::<una_content::Gates>()
+        .install(std::sync::Arc::new(OpenGate));
+    let mut hidden = Vec::new();
+    for kind in [
+        "post",
+        "discussion",
+        "event",
+        "album",
+        "file",
+        "feed_post",
+        "note",
+    ] {
+        let item = state.new_id().unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+        let new = una_content::NewGated {
+            kind,
+            author_id: world.ana.profile_id,
+            gate: "open",
+            moderation: una_content::Moderation::Approved,
+        };
+        una_content::insert_gated(&mut conn, item, &new)
+            .await
+            .unwrap();
+        let text = "question meetup trip doc post #rust";
+        una_social::index_text(&mut conn, state, item, world.ana.profile_id, text)
+            .await
+            .unwrap();
+        for sql in [
+            "UPDATE content SET featured_at = now() WHERE id = $1",
+            "INSERT INTO activities (id, verb, actor_id, object_id, owner_id)
+             SELECT id + 1, 'posted', author_id, id, author_id FROM content WHERE id = $1",
+            "INSERT INTO feed_inbox (profile_id, activity_id, actor_id, reason)
+             SELECT p.id, a.id, a.actor_id, 'followed' FROM activities a, profiles p
+             WHERE a.object_id = $1",
+        ] {
+            sqlx::query(sql)
+                .bind(item.get())
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        for who in [&world.ana, &world.bob] {
+            for (what, body) in [
+                ("favorite", json!({})),
+                ("reaction", json!({ "kind": "like" })),
+            ] {
+                let path = format!("/api/v1/content/{item}/{what}");
+                let done = app.put(&path, &who.auth, body).await;
+                assert!(done.status.is_success(), "{what}: {}", done.body);
+            }
+        }
+        hidden.push(item.to_string());
+    }
+    app.sync().await;
+
+    let showing = lists_showing(&app, &world, BUDGETS, &hidden).await;
+    assert_eq!(showing, BTreeSet::new());
+
+    // The same items without the gate, which these lists do show: they were
+    // kept out by it and not by something else about them.
+    sqlx::query("UPDATE content SET gate = NULL, audience = 'public' WHERE gate = 'open'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let every_kind = BTreeSet::from([
+        "forYouFeed",
+        "homeFeed",
+        "listFavorites",
+        "listTagged",
+        "profileTimeline",
+        "publicFeed",
+        "searchContent",
+    ]);
+    let budgets = BUDGETS.iter().filter(|b| every_kind.contains(b.operation));
+    let showing = lists_showing(&app, &world, budgets, &hidden).await;
+    assert_eq!(showing, every_kind);
+}
+
+/// The list routes that name one of `items` to someone.
+async fn lists_showing<'a>(
+    app: &TestApp,
+    world: &World,
+    budgets: impl IntoIterator<Item = &'a Budget>,
+    items: &[String],
+) -> BTreeSet<&'static str> {
+    let mut showing = BTreeSet::new();
+    for budget in budgets {
+        for viewer in [As::Guest, As::Ana, As::Bob, As::Boss] {
+            let reply = app.get(&(budget.path)(world), &world.auth(viewer)).await;
+            let shown = reply.body.to_string();
+            if items.iter().any(|id| shown.contains(id)) {
+                showing.insert(budget.operation);
+            }
+        }
+    }
+    showing
 }
 
 /// A test app's node id is fixed in code. One that claimed it would run a
@@ -2748,6 +2979,8 @@ async fn hot_queries_use_indexes(pool: PgPool) {
     let g: i64 = world.group.parse().unwrap();
     let post: i64 = world.post.parse().unwrap();
     let agent: i64 = world.agent.parse().unwrap();
+    let channel: i64 = world.channel.parse().unwrap();
+    let thread: i64 = world.thread.parse().unwrap();
 
     // Negative self-check: prove the EXPLAIN gate catches an unindexed predicate.
     let unindexed = guardrails::explain_seq_scans(
@@ -2789,6 +3022,21 @@ async fn hot_queries_use_indexes(pool: PgPool) {
         guardrails::ExplainCheck {
             name: "message_search_fts",
             sql: "SELECT message_id FROM message_search WHERE document @@ websearch_to_tsquery('simple', 'hello') LIMIT 20".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "threads_newest",
+            sql: format!("SELECT id FROM thread_messages WHERE channel_id = {channel} AND parent_id IS NULL ORDER BY id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "threads_active",
+            sql: format!("SELECT id FROM thread_messages WHERE channel_id = {channel} AND parent_id IS NULL ORDER BY active_at DESC, id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "thread_replies",
+            sql: format!("SELECT id FROM thread_messages WHERE parent_id = {thread} ORDER BY id LIMIT 20"),
             allowed_seq_scans: &[],
         },
         guardrails::ExplainCheck {

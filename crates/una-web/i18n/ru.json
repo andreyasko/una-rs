@@ -281,6 +281,8 @@
     "web.notifications.kind.social.mentioned": "{actor}: вас упомянули",
     "web.notifications.kind.social.reacted": "{actor}: новая реакция на ваш контент — {reaction}",
     "web.notifications.kind.social.reply": "{actor}: новый ответ на ваш комментарий",
+    "web.notifications.kind.threads.reply": "{actor}: новый ответ в ветке, на которую вы подписаны",
+    "web.notifications.kind.threads.started": "{actor}: новая ветка в канале «{title}»",
     "web.notifications.kind.timeline.reposted": "{actor}: новый репост вашего контента",
     "web.notifications.older": "Показать более ранние",
     "web.notifications.read_all": "Отметить все как прочитанные",

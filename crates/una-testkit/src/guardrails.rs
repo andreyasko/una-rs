@@ -3458,6 +3458,16 @@ pub const PLATFORM_ERASURE: &[(&str, Erasure)] = &[
         Expires("social.prune_spam_fingerprints"),
     ),
     ("studio_bookmarks.account_id", By("admin.forget_bookmarks")),
+    (
+        "thread_channel_follows.profile_id",
+        By("threads.forget_profile"),
+    ),
+    (
+        "thread_channels.context_id",
+        Kept("a group's, which outlives the account that made it"),
+    ),
+    ("thread_follows.profile_id", By("threads.forget_profile")),
+    ("thread_revisions.edited_by", CONTENT),
     ("totp_credentials.account_id", DELETION),
     (
         "type_items.ref_slot_1",
@@ -3730,6 +3740,11 @@ pub const PLATFORM_EXPORT: &[(&str, Exported)] = &[
     ("spam_fingerprints.author_id", SPAM_CHECK),
     ("spam_log.account_id", SPAM_CHECK),
     ("studio_bookmarks.account_id", In("studio")),
+    ("thread_channel_follows.profile_id", In("threads")),
+    ("thread_channels.context_id", In("threads")),
+    ("thread_follows.profile_id", In("threads")),
+    ("thread_messages.content_id", In("threads")),
+    ("thread_revisions.edited_by", BY_STAFF),
     ("totp_credentials.account_id", In("account")),
     ("type_items.id", In("type_items")),
     ("type_items.ref_slot_1", ANOTHERS),

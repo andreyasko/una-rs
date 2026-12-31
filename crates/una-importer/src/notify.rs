@@ -1221,7 +1221,9 @@ mod tests {
                 "discussions.reply",
                 "invites.joined",
                 "payments.charge_failed",
-                "payments.renewal_ahead"
+                "payments.renewal_ahead",
+                "threads.reply",
+                "threads.started"
             ]
         );
         // A member of a group followed it on joining, so "a new member" came

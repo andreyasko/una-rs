@@ -1,5 +1,38 @@
 # Load results
 
+## 2026-12-31: channels of 300,000 messages
+
+A group with 50 channels and 300,000 messages, 200,000 of them in one
+channel and 20,000 under one message, 1 in 100 deleted; 430,000 follows,
+100,000 of them of that one thread. The same machine, Postgres alone, one
+request at a time; each figure is the statement of a page of 20 for a member
+of the group, the median of three runs. "First written" is the query before
+it was measured, which was never released.
+
+| Page | First written, ms | Now, ms |
+|---|---:|---:|
+| Newest threads of the busy channel | 787 | 1.1 |
+| The same, generic plan | | 0.7 |
+| The same, far down | | 0.8 |
+| Newest threads of a small channel | 6 | 0.9 |
+| Threads by their last reply | 677 | 0.6 |
+| Replies, 20,000 of them | 653 | 0.5 |
+| The same, generic plan | | 0.7 |
+| The same, last page | | 0.7 |
+| Replies, 9 of them | 0.5 | 0.3 |
+
+- The first version joined the channel's rule to every message and sorted
+  what was left. The rule is now asked once for each message of the page, and
+  the page is read in the order of its index (`thread_messages_started`,
+  `thread_messages_active`, `thread_messages_replies`).
+- "Now" has whether the viewer follows each message, looked up on the way
+  from it to the thread's first: 1.0 ms for a page of 20 messages 30 to 50
+  replies deep.
+- Whom to tell of a reply 50 deep in the thread 100,000 follow takes 75 ms,
+  in a job. Each job of 500 then reads its own in 18 ms.
+- Measured with `jit` off, as servers connect. With it on, the generic plan
+  of the replies took 50 to 90 ms, all of it compiling.
+
 ## 2026-12-27: timelines and feeds over a million activities
 
 The database of the entry below with a million feed posts, one every five

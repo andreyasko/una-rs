@@ -680,6 +680,16 @@ Deleting an item hid it and kept it, with its files, for good. From this release
 
 - **`http.redirect_hosts`** lists names such as `www.example.com` that point at una-rs beside the site's own address; requests to them are redirected there ([operations.md](operations.md#what-answers-what)). It is empty by default, so nothing changes until it is set.
 
+## From 0.6: items behind a gate
+
+`20261230000163_content_gate.sql` adds a column without a default and a check to `content`, which locks the table for a moment, and `20261230000164_content_gate_validate.sql` reads the table once without holding up reads or writes. No item has a gate until a module that uses one makes it, so a site has nothing to do.
+
+**A module outside this repository** passes the state, not its database, to `una_content::check`, `visible_ids`, `seen_by` and `audience_shows`, and gives `Ties` a `gate` (`una_content::Gates::opens`, or `false` for its own kinds). One that asks for items by id, whatever their kind, with `push_visible` uses `push_visible_by_id`.
+
+## From 0.6: threads
+
+`20261230000165_threads_channels_and_messages.sql` and `20261230000166_threads_follows.sql` make the tables of a new module, `threads` ([threads.md](threads.md)), and put two triggers on `content`, which waits for the writes under way and holds up new ones for a moment. No group has a channel until one of its admins makes one, so members see nothing new.
+
 ## From 0.6: mail passwords are not sent unencrypted
 
 `una.example.toml` said that `smtp://user:pass@host:587` uses STARTTLS. It didn't: such an address is never encrypted, so the mail server's password and every email crossed the network readable. A server or worker with `mail.transport = "smtp"` now refuses to start on an `smtp://` address that has a user name or password and no `tls=required`, unless its host is `localhost` or a loopback address. `tls=opportunistic` is refused the same way, since it goes on without encryption when it is offered none.
@@ -688,3 +698,17 @@ Deleting an item hid it and kept it, with its files, for good. From this release
 - **A site that used the old form changes its mail password**: the one it had was sent in the clear.
 - **A mail server inside a private network that has a password but no TLS** needs one of the two: TLS on it, or an address without credentials, for a relay that lets una-rs in by its network address.
 - An address without credentials, such as a local catcher's (`smtp://localhost:51025`, `smtp://mailpit:1025`), works as before.
+
+## From 0.6: an account for each agent
+
+Studio's agents each have a profile of their own, but shared one account that can't sign in, `services@una.invalid`. What the site decides by account (whose item it is, quotas, storage) it therefore decided for all of them together. From this release an agent has an account of its own, `service-<id>@una.invalid`, and is to another agent what one member is to another. Deleting the agent closes it.
+
+`20261230000162_identity_service_accounts.sql` moves the agents a site has, with their sessions, files and roles, and closes the shared account. What was granted to that account, each of theirs gets. It holds the shared account's row and its agents' while it runs, and does nothing on a site without agents.
+
+- **Each agent has its quotas to itself**, unused at the upgrade, so together agents may do more in an hour than before. Lower the quota of the permission (Studio, Permissions) if the shared one was what held them back.
+- **Studio lists and counts an account per agent**, where it had one for all.
+- **A new agent is a new account to the spam check**: for its first 3 days, what it writes with more than 2 links waits for a moderator (Studio's `spam` settings, `new_account_days` and `new_account_max_links`). Before, that held only for the first agent of a site. Give the agent's profile a role with `social.skip_spam_check` if it should not.
+
+**In a rolling upgrade** a server of the last release that is still running puts an agent made on it under a shared account again, and doesn't rename or delete the profile of one that was moved. Leave the agents alone until no old server is left; if one was made meanwhile, run the migration's statement again, which moves it and changes nothing else.
+
+**A module outside this repository** that calls `una_identity::create_service_profile` gets the same: an account for each profile, closed by `delete_service_profile`.

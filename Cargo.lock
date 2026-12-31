@@ -4523,6 +4523,7 @@ dependencies = [
  "una-acl",
  "una-admin",
  "una-api",
+ "una-content",
  "una-core",
  "una-db",
  "una-identity",
@@ -4532,6 +4533,7 @@ dependencies = [
  "una-notify",
  "una-realtime",
  "una-server",
+ "una-social",
  "una-testkit",
  "una-timeline",
  "zip",
@@ -4724,8 +4726,10 @@ dependencies = [
  "una-acl",
  "una-core",
  "una-db",
+ "una-graph",
  "una-identity",
  "una-kernel",
+ "una-testkit",
  "utoipa",
 ]
 
@@ -5491,6 +5495,7 @@ dependencies = [
  "una-realtime",
  "una-search",
  "una-social",
+ "una-threads",
  "una-timeline",
  "una-types",
  "una-web",
@@ -5606,6 +5611,36 @@ dependencies = [
  "una-kernel",
  "una-mail",
  "una-web",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
+name = "una-threads"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "futures",
+ "image",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "una-acl",
+ "una-content",
+ "una-core",
+ "una-db",
+ "una-graph",
+ "una-groups",
+ "una-identity",
+ "una-kernel",
+ "una-media",
+ "una-notify",
+ "una-realtime",
+ "una-social",
+ "una-testkit",
  "utoipa",
  "utoipa-axum",
 ]

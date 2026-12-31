@@ -40,6 +40,7 @@ use utoipa::OpenApi;
         (name = "events", description = "Events with dates, places and attendance."),
         (name = "files", description = "Shared files."),
         (name = "messages", description = "Direct and group conversations."),
+        (name = "threads", description = "Channels in a group, threads and replies at any depth, their revisions and following."),
         (name = "payments", description = "What the site sells, checkout through the payment provider, and orders."),
         (name = "photos", description = "Photos."),
         (name = "videos", description = "Videos, uploaded or embedded."),

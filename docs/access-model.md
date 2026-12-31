@@ -568,6 +568,9 @@ How A5 built it (22 November):
   hold a sensitive permission, so nobody else pays a query.
 - **The predicate has no staff clause.** `push_visible` is the audience
   rule and the author's own items, for everyone; `content.view_any` is gone.
+  An item behind a gate has the gate's rule in the audience's place
+  ([architecture.md](architecture.md#who-sees-what)), with no clause for
+  staff either: they open one by id in the ways below, audited the same.
   Lists, feeds, search and counts show staff what their audience shows
   them. By id (`una_content::visible`, one query as before) an item is also
   served: waiting, rejected, scheduled or processing to holders of

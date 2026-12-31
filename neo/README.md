@@ -2,7 +2,7 @@
 
 NEO is the web and native client for [UNA CMS](https://unacms.com). One codebase in `packages/app` runs as a Next.js site (`apps/next`) and as an Expo app for iOS and Android (`apps/expo`). UNA describes the pages and their blocks through its API, and NEO renders them on every platform.
 
-This is **una-rs NEO**, the copy of NEO that is the client for [una-rs](https://github.com/andreyasko/una-rs), the Rust rewrite of UNA's server. It was imported from UNA's `neo/` with its history and has been reshaped for una-rs's API since, so it is no longer the same code as NEO in UNA.
+This is **una-rs NEO**, the copy of NEO that is the client for [una-rs](https://github.com/unacms/una-rs), the Rust rewrite of UNA's server. It was imported from UNA's `neo/` with its history and has been reshaped for una-rs's API since, so it is no longer the same code as NEO in UNA.
 
 - **Contributing:** una-rs NEO is developed in the una-rs repository at `neo/`, the one place it is changed. Branch there and open a pull request against una-rs. Nothing from it goes to unacms/UNA or unacms/neo.
 - **Building a client project:** fork the mirror of una-rs NEO, change only `packages/app/customization/`, and sync your fork from the mirror to take updates. See [Forks of una-rs NEO](#forks-of-una-rs-neo); the mirror doesn't exist yet.
@@ -79,7 +79,7 @@ The native app resizes images through the optimizer at `config.native_app_images
 
 ### una-rs preview
 
-[una-rs](https://github.com/andreyasko/una-rs) is the Rust rewrite of UNA's server. With `NEO_BACKEND=una-rs`, the web app renders its pages from una-rs's `/api/v1/layout/resolve`. NEO keeps its own chrome (header, tab bar, columns, the site menus from una-rs's `main` and `account` menus), and each block is drawn by the component for its kind from typed data (`packages/app/components/una-rs`), with lists paged by una-rs's cursors. The data layer is `packages/app/lib/una-rs`. The browser reaches una-rs through `/api/v1/*` on NEO's own origin; `proxy.js` forwards it with the viewer's cookies.
+[una-rs](https://github.com/unacms/una-rs) is the Rust rewrite of UNA's server. With `NEO_BACKEND=una-rs`, the web app renders its pages from una-rs's `/api/v1/layout/resolve`. NEO keeps its own chrome (header, tab bar, columns, the site menus from una-rs's `main` and `account` menus), and each block is drawn by the component for its kind from typed data (`packages/app/components/una-rs`), with lists paged by una-rs's cursors. The data layer is `packages/app/lib/una-rs`. The browser reaches una-rs through `/api/v1/*` on NEO's own origin; `proxy.js` forwards it with the viewer's cookies.
 
 It covers pages, menus, feeds, lists of posts, discussions, groups, comments and notifications, post, discussion, profile and group pages, avatars, signing in and out, and the everyday actions: liking, saving, reposting, commenting and replying, posting to your timeline, following, joining groups and subscribing to discussions. Other forms, editing, uploads, messaging, realtime and the native app are next (see M11 in una-rs's `docs/rewrite-plan.md`). Other `api.php` calls return nothing in this mode.
 

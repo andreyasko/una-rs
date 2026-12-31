@@ -766,6 +766,28 @@ impl ContextProvider for GroupContexts {
             Ok(count.map_or(0, i64::from))
         })
     }
+
+    fn runs<'a>(
+        &'a self,
+        state: &'a AppState,
+        profile: Id,
+        context: Id,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            let mut conn = state.db().rw().acquire().await?;
+            let role = membership(&mut conn, context, profile)
+                .await?
+                .and_then(|m| m.active_role());
+            Ok(role.is_some_and(|r| r.at_least(Role::Admin)))
+        })
+    }
+
+    fn push_open(&self, query: &mut sqlx::QueryBuilder<sqlx::Postgres>, context: &str) {
+        query.push(format!(
+            "EXISTS (SELECT 1 FROM groups og JOIN profiles op ON op.id = og.id \
+             WHERE og.id = {context} AND og.visibility = 'public' AND op.status = 'active')"
+        ));
+    }
 }
 
 /// Content in a public group may be public or for members of the site;

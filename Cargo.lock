@@ -4523,6 +4523,7 @@ dependencies = [
  "una-acl",
  "una-admin",
  "una-api",
+ "una-content",
  "una-core",
  "una-db",
  "una-identity",
@@ -4532,6 +4533,7 @@ dependencies = [
  "una-notify",
  "una-realtime",
  "una-server",
+ "una-social",
  "una-testkit",
  "una-timeline",
  "zip",
@@ -4724,8 +4726,10 @@ dependencies = [
  "una-acl",
  "una-core",
  "una-db",
+ "una-graph",
  "una-identity",
  "una-kernel",
+ "una-testkit",
  "utoipa",
 ]
 

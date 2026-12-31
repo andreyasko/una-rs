@@ -15,7 +15,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Postgres, QueryBuilder};
 use una_acl::{Acl, RoleSet};
-use una_content::{Audience, ContentMeta, ContentState, Contexts, Moderation, Picks, ViewerCtx};
+use una_content::{
+    Audience, ContentMeta, ContentState, Contexts, Gates, Moderation, Picks, ViewerCtx,
+};
 use una_core::{Error, Id, Page, PageRequest, Result};
 use una_identity::{MaybeViewer, Profile, ProfileStatus, Viewer};
 use una_kernel::AppState;
@@ -440,7 +442,8 @@ pub async fn require_edit(
 /// That is asked of the profile that wrote it too, or acting as another of
 /// one's profiles would get around it. Nor may someone who left the item's
 /// group or was banned from it: they must still be allowed to post there, as
-/// a member, and as an admin where only admins post.
+/// a member, and as an admin where only admins post. Of an item behind a gate
+/// the gate is asked ([`Gates::check_author`]).
 pub async fn check_author(
     state: &AppState,
     viewer: &Viewer,
@@ -448,6 +451,9 @@ pub async fn check_author(
     item: &ContentMeta,
 ) -> Result<()> {
     check_standing(state, viewer, item.author_id, spec.create).await?;
+    if item.gate.is_some() {
+        return state.ext::<Gates>().check_author(state, item).await;
+    }
     if let Some(context) = item.context_id {
         state
             .ext::<Contexts>()
@@ -507,7 +513,7 @@ pub async fn require_delete(
     if ctx.owns(item.author_id) {
         return Ok(());
     }
-    if let Some(context) = item.context_id
+    if let Some(context) = state.ext::<Gates>().context_of(state, item).await?
         && state
             .ext::<Contexts>()
             .moderates(state, viewer, context)
@@ -550,7 +556,8 @@ pub async fn audit_staff_change_in(
     if ctx.owns(item.author_id) {
         return Ok(());
     }
-    let by = if item.context_id.is_some_and(|c| ctx.moderates.contains(&c)) {
+    let context = state.ext::<Gates>().context_in(&mut *conn, item).await?;
+    let by = if context.is_some_and(|c| ctx.moderates.contains(&c)) {
         "group_moderator"
     } else {
         "permission"
@@ -567,7 +574,7 @@ pub async fn audit_staff_change_in(
             StaffChange::Unresolve => "moderation.unresolve",
         },
         target: item.id.to_string(),
-        details: serde_json::json!({ "kind": item.kind, "by": by, "context": item.context_id }),
+        details: serde_json::json!({ "kind": item.kind, "by": by, "context": context }),
         account: Some(viewer.account_id),
         profile: viewer.profile_id,
         ip,
@@ -874,6 +881,8 @@ pub fn excerpt(text: &str, length: usize) -> String {
 pub struct Subject {
     pub id: Id,
     pub author_id: Id,
+    /// The group it is in, whose moderators may delete it. An item behind a
+    /// gate has none of its own: its module gives the one the gate says.
     pub context_id: Option<Id>,
     pub audience: Audience,
 }

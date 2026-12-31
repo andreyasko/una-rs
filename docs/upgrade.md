@@ -680,6 +680,12 @@ Deleting an item hid it and kept it, with its files, for good. From this release
 
 - **`http.redirect_hosts`** lists names such as `www.example.com` that point at una-rs beside the site's own address; requests to them are redirected there ([operations.md](operations.md#what-answers-what)). It is empty by default, so nothing changes until it is set.
 
+## From 0.6: items behind a gate
+
+`20261230000163_content_gate.sql` adds a column without a default and a check to `content`, which locks the table for a moment, and `20261230000164_content_gate_validate.sql` reads the table once without holding up reads or writes. No item has a gate until a module that uses one makes it, so a site has nothing to do.
+
+**A module outside this repository** passes the state, not its database, to `una_content::check`, `visible_ids`, `seen_by` and `audience_shows`, and gives `Ties` a `gate` (`una_content::Gates::opens`, or `false` for its own kinds). One that asks for items by id, whatever their kind, with `push_visible` uses `push_visible_by_id`.
+
 ## From 0.6: mail passwords are not sent unencrypted
 
 `una.example.toml` said that `smtp://user:pass@host:587` uses STARTTLS. It didn't: such an address is never encrypted, so the mail server's password and every email crossed the network readable. A server or worker with `mail.transport = "smtp"` now refuses to start on an `smtp://` address that has a user name or password and no `tls=required`, unless its host is `localhost` or a loopback address. `tls=opportunistic` is refused the same way, since it goes on without encryption when it is offered none.

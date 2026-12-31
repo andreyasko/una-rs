@@ -15,6 +15,7 @@ pub mod html;
 mod cards;
 mod contexts;
 mod events;
+mod gates;
 mod visibility;
 
 use std::collections::HashSet;
@@ -24,10 +25,11 @@ pub use contexts::{
     Administers, ContextProvider, Contexts, Membership, PageToChange, page_to_change,
 };
 pub use events::{ItemPublished, PicksAdded};
+pub use gates::{Gate, Gates};
 use visibility::ViewerContexts;
 pub use visibility::{
     Ties, VIEWER_COLUMNS, VIEWERS_CHANGED, ViewerCtx, ViewerValues, can_view, push_visible,
-    push_visible_as, viewer_row,
+    push_visible_as, push_visible_by_id, viewer_row,
 };
 
 use chrono::{DateTime, Utc};
@@ -111,6 +113,7 @@ impl Module for ContentModule {
             });
         }
         r.extension(|_state: AppState| async { Ok(Contexts::default()) });
+        r.extension(|_state: AppState| async { Ok(Gates::default()) });
         r.extension(|state: AppState| async move { Ok(Cards::new(state.config().cache.items())) });
         r.extension(|state: AppState| async move {
             Ok(ViewerContexts(una_kernel::IdCache::new(
@@ -227,13 +230,16 @@ pub struct ContentMeta {
     /// With audience `selected`, roles whose holders see it; empty
     /// otherwise. The picked profiles are in `content_picks`.
     pub selected_roles: Vec<String>,
+    /// Behind a gate ([`Gate`]), which says who may read it in place of its
+    /// audience, `private` then.
+    pub gate: Option<String>,
     pub published_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
 
 const META_COLUMNS: &str = "c.id, c.kind, c.author_id, c.anonymous, c.context_id, c.audience, c.state, \
-                            c.moderation, c.comments_enabled, c.allowed_roles, c.selected_roles, c.published_at, \
-                            c.created_at";
+                            c.moderation, c.comments_enabled, c.allowed_roles, c.selected_roles, c.gate, \
+                            c.published_at, c.created_at";
 
 #[derive(sqlx::FromRow)]
 struct MetaRow {
@@ -248,6 +254,7 @@ struct MetaRow {
     comments_enabled: bool,
     allowed_roles: Option<Vec<String>>,
     selected_roles: Vec<String>,
+    gate: Option<String>,
     published_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
 }
@@ -266,6 +273,7 @@ impl From<MetaRow> for ContentMeta {
             comments_enabled: r.comments_enabled,
             allowed_roles: r.allowed_roles,
             selected_roles: r.selected_roles,
+            gate: r.gate,
             published_at: r.published_at,
             created_at: r.created_at,
         }
@@ -283,7 +291,8 @@ struct CheckedRow {
 
 /// An item `viewer` may see, or `NotFound` (never `Forbidden`, which would
 /// confirm that something hidden exists). Opened by id, it is seen as
-/// lists show it ([`push_visible`]) and also:
+/// lists show it ([`push_visible_by_id`], which asks the gate of one behind
+/// a gate) and also:
 ///
 /// - waiting for review, rejected, scheduled or processing, by holders of
 ///   `content.view_unpublished`, as its audience would see it published;
@@ -321,7 +330,7 @@ pub async fn opened(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<Open
         seen,
         unpublished,
         reported,
-    } = check(state.db(), viewer, id).await?.ok_or_else(hidden)?;
+    } = check(state, viewer, id).await?.ok_or_else(hidden)?;
     if seen || unpublished {
         return Ok(Opened {
             item,
@@ -375,7 +384,7 @@ pub async fn opened(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<Open
 
 /// An item `viewer` may take part in: react to, vote on, favorite, comment
 /// on, answer, subscribe to, repost or report, or count a view of. Only
-/// what lists would show them ([`push_visible`], their own items
+/// what lists would show them ([`push_visible_by_id`], their own items
 /// included): `content.view_unpublished`, report access and an elevation
 /// open items for reading, never for taking part, so staff reading a
 /// private item can't comment on it or notify its author. `NotFound`
@@ -390,7 +399,8 @@ pub async fn visible_to_take_part(
         "SELECT {META_COLUMNS} FROM content c WHERE c.id = "
     ));
     query.push_bind(id.get()).push(" AND ");
-    push_visible(&mut query, "c", viewer);
+    let gates = state.ext::<Gates>();
+    push_visible_by_id(&mut query, "c", ViewerValues::Bound(viewer), &gates);
     let row: Option<MetaRow> = query
         .build_query_as()
         .fetch_optional(state.db().ro())
@@ -403,7 +413,7 @@ pub async fn visible_to_take_part(
 #[derive(Debug, Clone)]
 pub struct Checked {
     pub item: ContentMeta,
-    /// As lists show it ([`push_visible`]).
+    /// As lists show it, or its gate ([`push_visible_by_id`]).
     pub seen: bool,
     /// Unpublished, and seen by `content.view_unpublished`.
     pub unpublished: bool,
@@ -414,9 +424,10 @@ pub struct Checked {
 /// The item `id` with [`Checked`]'s answers, in one query; `None` when
 /// there is no such row. Reads nothing else and audits nothing:
 /// [`visible`] does.
-pub async fn check(db: &Db, viewer: &ViewerCtx, id: Id) -> Result<Option<Checked>> {
+pub async fn check(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<Option<Checked>> {
+    let gates = state.ext::<Gates>();
     let mut query = QueryBuilder::new(format!("SELECT {META_COLUMNS}, "));
-    push_visible(&mut query, "c", viewer);
+    push_visible_by_id(&mut query, "c", ViewerValues::Bound(viewer), &gates);
     query.push(" AS seen, ");
     if viewer.view_unpublished {
         visibility::push_rule(
@@ -424,6 +435,7 @@ pub async fn check(db: &Db, viewer: &ViewerCtx, id: Id) -> Result<Option<Checked
             "c",
             ViewerValues::Bound(viewer),
             visibility::Shown::Unpublished,
+            Some(&gates),
         );
     } else {
         query.push("FALSE");
@@ -445,9 +457,9 @@ pub async fn check(db: &Db, viewer: &ViewerCtx, id: Id) -> Result<Option<Checked
     // moment ago, still open on a lagging standby, opens nothing. Only
     // moderators pay for it.
     let pool = if viewer.reports && viewer.reader.is_some() {
-        db.rw()
+        state.db().rw()
     } else {
-        db.ro()
+        state.db().ro()
     };
     let row: Option<CheckedRow> = query.build_query_as().fetch_optional(pool).await?;
     Ok(row.map(|row| Checked {
@@ -458,21 +470,25 @@ pub async fn check(db: &Db, viewer: &ViewerCtx, id: Id) -> Result<Option<Checked
     }))
 }
 
-/// Ids among `ids` that `viewer` may see.
-pub async fn visible_ids(db: &Db, viewer: &ViewerCtx, ids: &[Id]) -> Result<Vec<Id>> {
+/// Ids among `ids` that `viewer` may see, items behind a gate too.
+pub async fn visible_ids(state: &AppState, viewer: &ViewerCtx, ids: &[Id]) -> Result<Vec<Id>> {
     let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
     let mut query = QueryBuilder::new("SELECT c.id FROM content c WHERE c.id = ANY(");
     query.push_bind(ids).push(") AND ");
-    push_visible(&mut query, "c", viewer);
-    let rows: Vec<i64> = query.build_query_scalar().fetch_all(db.ro()).await?;
+    let gates = state.ext::<Gates>();
+    push_visible_by_id(&mut query, "c", ViewerValues::Bound(viewer), &gates);
+    let rows: Vec<i64> = query
+        .build_query_scalar()
+        .fetch_all(state.db().ro())
+        .await?;
     Ok(rows.into_iter().map(Id::from_raw).collect())
 }
 
 /// Which of `viewers`, by the profile each acts as, may see the item `id`
-/// as lists show it ([`push_visible`]), in one query however many they are:
-/// for telling many profiles of one item. Nothing past the audience is
-/// looked at, and nothing is audited.
-pub async fn seen_by(db: &Db, id: Id, viewers: &[&ViewerCtx]) -> Result<HashSet<Id>> {
+/// as lists show it, or its gate ([`push_visible_by_id`]), in one query
+/// however many they are: for telling many profiles of one item. Nothing past
+/// the audience is looked at, and nothing is audited.
+pub async fn seen_by(state: &AppState, id: Id, viewers: &[&ViewerCtx]) -> Result<HashSet<Id>> {
     let rows: Vec<serde_json::Value> = viewers.iter().map(|v| viewer_row(v).into()).collect();
     let mut query = QueryBuilder::new("SELECT v.acting FROM jsonb_to_recordset(");
     query
@@ -482,16 +498,20 @@ pub async fn seen_by(db: &Db, id: Id, viewers: &[&ViewerCtx]) -> Result<HashSet<
         ))
         .push_bind(id.get())
         .push(" WHERE v.acting IS NOT NULL AND ");
-    push_visible_as(&mut query, "c", ViewerValues::Columns("v"));
-    let seen: Vec<i64> = query.build_query_scalar().fetch_all(db.ro()).await?;
+    let gates = state.ext::<Gates>();
+    push_visible_by_id(&mut query, "c", ViewerValues::Columns("v"), &gates);
+    let seen: Vec<i64> = query
+        .build_query_scalar()
+        .fetch_all(state.db().ro())
+        .await?;
     Ok(seen.into_iter().map(Id::from_raw).collect())
 }
 
 /// Ids among `ids` that `viewer`'s audience would show them once
-/// published: their own, or shown to them by audience, roles and blocks
-/// whatever the item's state or moderation. A moderator's queue reads the
+/// published: their own, or shown to them by audience (or gate), roles and
+/// blocks whatever the item's state or moderation. A moderator's queue reads the
 /// others' bodies only with a record (`moderation.read`).
-pub async fn audience_shows(db: &Db, viewer: &ViewerCtx, ids: &[Id]) -> Result<Vec<Id>> {
+pub async fn audience_shows(state: &AppState, viewer: &ViewerCtx, ids: &[Id]) -> Result<Vec<Id>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -503,8 +523,12 @@ pub async fn audience_shows(db: &Db, viewer: &ViewerCtx, ids: &[Id]) -> Result<V
         "c",
         ViewerValues::Bound(viewer),
         visibility::Shown::Unpublished,
+        Some(&state.ext::<Gates>()),
     );
-    let rows: Vec<i64> = query.build_query_scalar().fetch_all(db.ro()).await?;
+    let rows: Vec<i64> = query
+        .build_query_scalar()
+        .fetch_all(state.db().ro())
+        .await?;
     Ok(rows.into_iter().map(Id::from_raw).collect())
 }
 
@@ -598,13 +622,46 @@ pub async fn insert(conn: &mut PgConnection, id: Id, new: &NewContent) -> Result
     )
     .execute(&mut *conn)
     .await?;
+    insert_stats(conn, id).await
+}
+
+async fn insert_stats(conn: &mut PgConnection, id: Id) -> Result<()> {
     sqlx::query!(
         "INSERT INTO content_stats (content_id) VALUES ($1)",
         id.get()
     )
-    .execute(&mut *conn)
+    .execute(conn)
     .await?;
     Ok(())
+}
+
+/// A new item behind a gate ([`Gate`]).
+#[derive(Debug, Clone)]
+pub struct NewGated {
+    pub kind: &'static str,
+    pub author_id: Id,
+    /// The name of the gate that says who may read it.
+    pub gate: &'static str,
+    pub moderation: Moderation,
+}
+
+/// [`insert`] for an item behind a gate, published at once: its audience is
+/// `private`, in no context and without comments, as the database holds it
+/// to, and it isn't announced ([`announce`]) for feeds to show.
+pub async fn insert_gated(conn: &mut PgConnection, id: Id, new: &NewGated) -> Result<()> {
+    sqlx::query!(
+        "INSERT INTO content (id, kind, author_id, audience, state, moderation, published_at,
+                              comments_enabled, gate)
+         VALUES ($1, $2, $3, 'private', 'published', $4, now(), FALSE, $5)",
+        id.get(),
+        new.kind,
+        new.author_id.get(),
+        new.moderation as Moderation,
+        new.gate,
+    )
+    .execute(&mut *conn)
+    .await?;
+    insert_stats(conn, id).await
 }
 
 /// Limits who may see items to `roles` (on top of their audience), or

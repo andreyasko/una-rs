@@ -4690,6 +4690,7 @@ dependencies = [
  "una-realtime",
  "una-search",
  "una-social",
+ "una-threads",
  "una-timeline",
  "una-types",
  "una-web",
@@ -4747,6 +4748,30 @@ dependencies = [
  "una-kernel",
  "una-mail",
  "una-web",
+]
+
+[[package]]
+name = "una-threads"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "futures",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "una-acl",
+ "una-content",
+ "una-core",
+ "una-groups",
+ "una-identity",
+ "una-kernel",
+ "una-media",
+ "una-notify",
+ "una-social",
+ "utoipa",
+ "utoipa-axum",
 ]
 
 [[package]]

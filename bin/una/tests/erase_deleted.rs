@@ -12,7 +12,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use una_testkit::{Member, TestApp};
 
@@ -340,6 +340,54 @@ async fn earlier_deletions_are_kept_as_long(pool: PgPool) {
     assert_eq!(left(&pool, &[&earlier, &back]).await, [true, true]);
     pass(&app, 22 * DAY).await;
     assert_eq!(left(&pool, &[&earlier, &back]).await, [false, true]);
+}
+
+/// A deleted message in a thread goes with its uploads and all it ever
+/// said, and its place stays for the reply under it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn deleted_messages_go_and_their_places_stay(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let group = app.group_by(&ana).create().await.id;
+    let channel = json!({ "context_id": group, "slug": "general", "name": "General" });
+    let said = async |path: String, body: Value| {
+        let reply = app.post(&format!("/api/v1/{path}"), &ana.auth, body).await;
+        reply.assert_status(StatusCode::CREATED);
+        reply.body["id"].as_str().unwrap().to_owned()
+    };
+    let channel = said("threads/channels".into(), channel).await;
+    let picture = app.media(&ana).await.id;
+    let first = said(
+        format!("threads/channels/{channel}/messages"),
+        json!({ "body_html": "<p>first</p>", "media_ids": [picture] }),
+    )
+    .await;
+    let answer = said(
+        format!("threads/messages/{first}/replies"),
+        json!({ "body_html": "<p>answer</p>" }),
+    )
+    .await;
+    delete(&app, &ana, &format!("threads/messages/{first}")).await;
+    pass(&app, 31 * DAY).await;
+    assert_eq!(left(&pool, &[&first, &answer]).await, [false, true]);
+    assert_eq!(uploads(&pool, &ana).await, 0);
+    let words: Vec<String> = sqlx::query_scalar("SELECT body_text FROM thread_revisions")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(words, ["answer"]);
+    let list = app
+        .get(
+            &format!("/api/v1/threads/channels/{channel}/messages"),
+            &ana.auth,
+        )
+        .await;
+    let place = &list.assert_page_len(1)[0];
+    assert_eq!(place["id"], json!(first));
+    assert_eq!(
+        (&place["message"], &place["replies"]),
+        (&Value::Null, &json!(1))
+    );
 }
 
 /// The storage limit doesn't count what is on its way out, once, and counts

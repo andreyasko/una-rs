@@ -40,7 +40,7 @@ A crate uses only crates above it in this table; modules may also use each other
 
 `una-sync-core`, `una-sync-sqlite`, `una-sync-wasm`, `una-sync-ffi` and `una-sync-host` are the clients' offline store ([web-offline.md](web-offline.md)). The server doesn't use them.
 
-The modules are posts, groups, discussions, timeline, events, albums, invites, contact, messages, agents, payments, and files, whose crate has three: photos, videos and files.
+The modules are posts, groups, discussions, timeline, events, albums, invites, contact, messages, threads, agents, payments, and files, whose crate has three: photos, videos and files.
 
 ## Modules
 
@@ -79,7 +79,7 @@ The OpenAPI 3.1 document is generated from the handlers and committed as [openap
 
 **Relations.** `follows`, `friend_requests`, `friendships`, `blocks` and `mutes`, between profiles.
 
-**Content.** Every item is a row in `content`, whatever its kind: author, context (the group it is in), audience, state, moderation, dates. Its kind's table shares the id: `posts`, `discussions`, `events`, `file_items`, `albums`, `feed_posts`, `comments`, `type_items`. So comments, reactions, votes, favorites and tags reference one table with real foreign keys, whatever the kind, and a comment takes reactions like any item. A report names its subject by type and id instead, since people, groups and messages can be reported too.
+**Content.** Every item is a row in `content`, whatever its kind: author, context (the group it is in), audience, state, moderation, dates. Its kind's table shares the id: `posts`, `discussions`, `events`, `file_items`, `albums`, `feed_posts`, `comments`, `type_items`, `thread_messages`. So comments, reactions, votes, favorites and tags reference one table with real foreign keys, whatever the kind, and a comment takes reactions like any item. A report names its subject by type and id instead, since people, groups and messages can be reported too.
 
 - `state` (draft, scheduled, processing, published, hidden, deleted) and `moderation` (approved, pending, rejected) are separate.
 - Counters are in `content_stats`, so counting doesn't rewrite the item. Search text is in `content_search`.

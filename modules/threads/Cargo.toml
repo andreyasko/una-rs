@@ -1,0 +1,40 @@
+[package]
+name = "una-threads"
+description = "Threads: channels in a group, with messages whose replies head threads of their own, and the history of every edit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+una-acl = { workspace = true }
+una-content = { workspace = true }
+una-core = { workspace = true }
+una-groups = { workspace = true }
+una-identity = { workspace = true }
+una-kernel = { workspace = true }
+una-media = { workspace = true }
+una-notify = { workspace = true }
+una-social = { workspace = true }
+
+anyhow = { workspace = true }
+axum = { workspace = true }
+chrono = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+
+[dev-dependencies]
+una-db = { workspace = true }
+una-graph = { workspace = true }
+una-realtime = { workspace = true }
+una-testkit = { workspace = true }
+image = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

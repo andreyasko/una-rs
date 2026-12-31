@@ -79,6 +79,9 @@ export const KINDS: { [K in Kind]: (n: Of<K>) => Line } = {
     'social.reacted': (n) => ({ key: key(n.kind), args: { reaction: n.data.kind }, worded: { reaction: `reaction.${n.data.kind}` }, href: item(n) }),
     'social.mentioned': (n) => ({ key: key(n.kind), href: item(n) }),
     'timeline.reposted': (n) => ({ key: key(n.kind), href: item(n) }),
+    'threads.reply': (n) => ({ key: key(n.kind), href: item(n) }),
+    // The channel by the name it had when the thread was started.
+    'threads.started': (n) => ({ key: key(n.kind), args: { title: n.data.channel }, href: item(n) }),
     // The site's own, about the reader's subscription: where it is, with its next charge and Cancel.
     'payments.charge_failed': (n) => ({ key: key(n.kind), args: { title: n.data.title }, href: PAYMENTS, icon: 'credit-card' }),
     'payments.renewal_ahead': (n) => ({ key: key(n.kind), args: { title: n.data.title }, href: PAYMENTS, icon: 'credit-card' }),

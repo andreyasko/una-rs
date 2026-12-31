@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id AS \"id: Id\", left(r.body_text, 280) AS \"text!\"\n                   FROM thread_messages m\n                   JOIN thread_revisions r ON r.message_id = m.content_id AND r.revision = m.revision\n                   WHERE m.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "thread_messages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "text!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "5834da95601234c2c7712fe6f3a8544ae7b7f28d413b3e4185ba44bff33f324a"
+}

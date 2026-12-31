@@ -443,6 +443,49 @@ const BUDGETS: &[Budget] = &[
         warm: 4,
         cold: 6,
     },
+    // Channels: what the viewer may do in the group, then the page.
+    Budget {
+        operation: "listThreadChannels",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/threads/channels?context_id={}", w.group),
+        warm: 5,
+        cold: 8,
+    },
+    // Messages: the viewer's groups, the channel, the page with what each
+    // says, then authors, uploads, links and the viewer's marks.
+    Budget {
+        operation: "listThreadMessages",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/threads/channels/{}/messages", w.channel),
+        warm: 4,
+        cold: 10,
+    },
+    Budget {
+        operation: "listThreadMessages",
+        viewer: As::Guest,
+        path: |w| {
+            format!(
+                "/api/v1/threads/channels/{}/messages?sort=active",
+                w.channel
+            )
+        },
+        warm: 2,
+        cold: 5,
+    },
+    Budget {
+        operation: "listThreadReplies",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/threads/messages/{}/replies", w.thread),
+        warm: 5,
+        cold: 11,
+    },
+    Budget {
+        operation: "listThreadRevisions",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/threads/messages/{}/revisions", w.thread),
+        warm: 2,
+        cold: 7,
+    },
     Budget {
         operation: "listMyInvites",
         viewer: As::Ana,
@@ -770,6 +813,10 @@ struct World {
     first_message: String,
     /// A group conversation of three: Ana's, with Bob and Cyd.
     group_conversation: String,
+    /// A channel of the group, open to everyone.
+    channel: String,
+    /// The message that started a thread in it, edited and answered.
+    thread: String,
 }
 
 impl World {
@@ -1870,6 +1917,8 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         .await;
     }
 
+    let (channel, thread) = seed_channels(app, &groups[0], [&ana, &bob]).await;
+
     World {
         ana_profile: ana.profile_id,
         ana,
@@ -1884,7 +1933,45 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         conversation: direct,
         first_message,
         group_conversation: group_conversations[0].clone(),
+        channel,
+        thread,
     }
+}
+
+/// Three channels in ana's `group`, and in the first, which everyone reads,
+/// three threads of hers and bob's: one edited twice, with three replies.
+/// Each message has a picture and mentions somebody.
+async fn seed_channels(app: &TestApp, group: &str, people: [&Member; 2]) -> (String, String) {
+    let [ana, bob] = people;
+    let mut channels = Vec::new();
+    for slug in ["news", "plans", "help"] {
+        let body =
+            json!({ "context_id": group, "slug": slug, "name": slug, "readers": "everyone" });
+        let made = app.post("/api/v1/threads/channels", &ana.auth, body).await;
+        channels.push(id(&ok(app, made, "channel").await));
+    }
+    let say = async |who: &Member, path: String, shade: u8| {
+        let picture = upload(app, who, "said.jpg", &jpeg(shade)).await;
+        let body =
+            json!({ "body_html": format!("<p>@bob, words {shade}</p>"), "media_ids": [picture] });
+        let said = app.post(&path, &who.auth, body).await;
+        id(&ok(app, said, "message").await)
+    };
+    let mut threads = Vec::new();
+    for (who, shade) in [(ana, 201), (bob, 202), (ana, 203)] {
+        let path = format!("/api/v1/threads/channels/{}/messages", channels[0]);
+        threads.push(say(who, path, shade).await);
+    }
+    for (who, shade) in [(bob, 204), (ana, 205), (bob, 206)] {
+        let path = format!("/api/v1/threads/messages/{}/replies", threads[0]);
+        say(who, path, shade).await;
+    }
+    for revision in 1..=2 {
+        let body = json!({ "expected_revision": revision, "body_html": format!("<p>Said {revision}</p>") });
+        let path = format!("/api/v1/threads/messages/{}", threads[0]);
+        ok(app, app.patch(&path, &ana.auth, body).await, "edit").await;
+    }
+    (channels.swap_remove(0), threads.swap_remove(0))
 }
 
 /// Checks every budget with the caches as `config` leaves them. `warm`
@@ -2890,6 +2977,8 @@ async fn hot_queries_use_indexes(pool: PgPool) {
     let g: i64 = world.group.parse().unwrap();
     let post: i64 = world.post.parse().unwrap();
     let agent: i64 = world.agent.parse().unwrap();
+    let channel: i64 = world.channel.parse().unwrap();
+    let thread: i64 = world.thread.parse().unwrap();
 
     // Negative self-check: prove the EXPLAIN gate catches an unindexed predicate.
     let unindexed = guardrails::explain_seq_scans(
@@ -2931,6 +3020,21 @@ async fn hot_queries_use_indexes(pool: PgPool) {
         guardrails::ExplainCheck {
             name: "message_search_fts",
             sql: "SELECT message_id FROM message_search WHERE document @@ websearch_to_tsquery('simple', 'hello') LIMIT 20".into(),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "threads_newest",
+            sql: format!("SELECT id FROM thread_messages WHERE channel_id = {channel} AND parent_id IS NULL ORDER BY id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "threads_active",
+            sql: format!("SELECT id FROM thread_messages WHERE channel_id = {channel} AND parent_id IS NULL ORDER BY active_at DESC, id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "thread_replies",
+            sql: format!("SELECT id FROM thread_messages WHERE parent_id = {thread} ORDER BY id LIMIT 20"),
             allowed_seq_scans: &[],
         },
         guardrails::ExplainCheck {

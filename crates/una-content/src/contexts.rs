@@ -6,7 +6,7 @@ use std::net::IpAddr;
 use std::sync::{Arc, RwLock};
 
 use futures::future::BoxFuture;
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Postgres, QueryBuilder};
 use una_core::{Error, Id, Result};
 use una_identity::{Profile, Viewer, load_profile, profile_to_edit};
 use una_kernel::AppState;
@@ -98,6 +98,26 @@ pub trait ContextProvider: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<Vec<Id>>>;
 
     fn member_count<'a>(&'a self, state: &'a AppState, context: Id) -> BoxFuture<'a, Result<i64>>;
+
+    /// Whether `profile` runs `context` by a role of its own there: its
+    /// owner or an admin. Nobody does unless a provider says so.
+    fn runs<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _profile: Id,
+        _context: Id,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async { Ok(false) })
+    }
+
+    /// Appends the condition under which anyone may read what is posted in
+    /// the context whose id is the SQL expression `context`, as one boolean
+    /// expression: a public group that is still there. For what a context
+    /// holds that isn't an item with an audience of its own. No context is
+    /// open unless a provider says so.
+    fn push_open(&self, query: &mut QueryBuilder<Postgres>, _context: &str) {
+        query.push("FALSE");
+    }
 }
 
 /// Where content modules ask about contexts (groups). Until a module
@@ -209,6 +229,36 @@ impl Contexts {
             Some(provider) => provider.member_count(state, context).await,
             None => Ok(0),
         }
+    }
+
+    /// [`ContextProvider::runs`].
+    pub async fn runs(&self, state: &AppState, profile: Id, context: Id) -> Result<bool> {
+        match self.provider() {
+            Some(provider) => provider.runs(state, profile, context).await,
+            None => Ok(false),
+        }
+    }
+
+    /// [`ContextProvider::push_open`].
+    pub fn push_open(&self, query: &mut QueryBuilder<Postgres>, context: &str) {
+        match self.provider() {
+            Some(provider) => provider.push_open(query, context),
+            None => {
+                query.push("FALSE");
+            }
+        }
+    }
+
+    /// Whether anyone may read what is posted in `context`
+    /// ([`ContextProvider::push_open`]).
+    pub async fn is_open(&self, conn: &mut PgConnection, context: Id) -> Result<bool> {
+        let mut query = QueryBuilder::new("SELECT COALESCE((");
+        self.push_open(&mut query, "x.id");
+        query
+            .push("), FALSE) FROM (SELECT ")
+            .push_bind(context.get())
+            .push(" AS id) x");
+        Ok(query.build_query_scalar().fetch_one(conn).await?)
     }
 }
 

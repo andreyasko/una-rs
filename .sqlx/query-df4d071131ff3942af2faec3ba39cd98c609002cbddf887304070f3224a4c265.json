@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT thread_message_shown($1, true)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "thread_message_shown",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "df4d071131ff3942af2faec3ba39cd98c609002cbddf887304070f3224a4c265"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.context_id AS \"context_id: Id\"\n                   FROM thread_messages m JOIN thread_channels c ON c.id = m.channel_id\n                   WHERE m.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "context_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "thread_channels",
+            "name": "context_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "78cdb46e63d67136b47df0ab726674789848c87bb2fe5a63b5b9606742bccb3a"
+}

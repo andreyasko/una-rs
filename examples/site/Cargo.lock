@@ -3958,7 +3958,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "una-acl"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -3976,7 +3976,7 @@ dependencies = [
 
 [[package]]
 name = "una-admin"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4001,7 +4001,7 @@ dependencies = [
 
 [[package]]
 name = "una-agents"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4031,7 +4031,7 @@ dependencies = [
 
 [[package]]
 name = "una-albums"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "chrono",
@@ -4053,7 +4053,7 @@ dependencies = [
 
 [[package]]
 name = "una-api"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "metrics",
@@ -4074,7 +4074,7 @@ dependencies = [
 
 [[package]]
 name = "una-contact"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4094,7 +4094,7 @@ dependencies = [
 
 [[package]]
 name = "una-content"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "ammonia",
  "chrono",
@@ -4112,7 +4112,7 @@ dependencies = [
 
 [[package]]
 name = "una-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -4126,7 +4126,7 @@ dependencies = [
 
 [[package]]
 name = "una-db"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4137,7 +4137,7 @@ dependencies = [
 
 [[package]]
 name = "una-discussions"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4161,7 +4161,7 @@ dependencies = [
 
 [[package]]
 name = "una-events"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4184,7 +4184,7 @@ dependencies = [
 
 [[package]]
 name = "una-export"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4216,7 +4216,7 @@ dependencies = [
 
 [[package]]
 name = "una-fields"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4242,7 +4242,7 @@ dependencies = [
 
 [[package]]
 name = "una-files"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4264,7 +4264,7 @@ dependencies = [
 
 [[package]]
 name = "una-graph"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4284,7 +4284,7 @@ dependencies = [
 
 [[package]]
 name = "una-groups"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4312,7 +4312,7 @@ dependencies = [
 
 [[package]]
 name = "una-identity"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4347,7 +4347,7 @@ dependencies = [
 
 [[package]]
 name = "una-invites"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4374,7 +4374,7 @@ dependencies = [
 
 [[package]]
 name = "una-kernel"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4410,7 +4410,7 @@ dependencies = [
 
 [[package]]
 name = "una-layout"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4439,7 +4439,7 @@ dependencies = [
 
 [[package]]
 name = "una-mail"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -4460,7 +4460,7 @@ dependencies = [
 
 [[package]]
 name = "una-media"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4493,7 +4493,7 @@ dependencies = [
 
 [[package]]
 name = "una-messages"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4520,7 +4520,7 @@ dependencies = [
 
 [[package]]
 name = "una-notify"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4552,7 +4552,7 @@ dependencies = [
 
 [[package]]
 name = "una-payments"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4579,7 +4579,7 @@ dependencies = [
 
 [[package]]
 name = "una-posts"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4602,7 +4602,7 @@ dependencies = [
 
 [[package]]
 name = "una-realtime"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4628,7 +4628,7 @@ dependencies = [
 
 [[package]]
 name = "una-search"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "chrono",
@@ -4645,7 +4645,7 @@ dependencies = [
 
 [[package]]
 name = "una-server"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4698,7 +4698,7 @@ dependencies = [
 
 [[package]]
 name = "una-social"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4724,7 +4724,7 @@ dependencies = [
 
 [[package]]
 name = "una-testkit"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -4752,7 +4752,7 @@ dependencies = [
 
 [[package]]
 name = "una-threads"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4776,7 +4776,7 @@ dependencies = [
 
 [[package]]
 name = "una-timeline"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4804,7 +4804,7 @@ dependencies = [
 
 [[package]]
 name = "una-types"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4829,7 +4829,7 @@ dependencies = [
 
 [[package]]
 name = "una-web"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",

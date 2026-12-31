@@ -13,7 +13,7 @@ follow the policy.
 Each release was checked by comparing `openapi.json` at its tag with the one
 before, and by reading the commits between them.
 
-## Unreleased
+## 0.7.0 (31 December 2026)
 
 - New: threads. A group's admins make channels (`listThreadChannels`,
   `createThreadChannel`), a message starts a thread in one

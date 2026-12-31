@@ -4306,7 +4306,7 @@ dependencies = [
 
 [[package]]
 name = "una-sync-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4314,7 +4314,7 @@ dependencies = [
 
 [[package]]
 name = "una-sync-host"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde_json",
  "una-sync-core",
@@ -4323,7 +4323,7 @@ dependencies = [
 
 [[package]]
 name = "una-sync-sqlite"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "rusqlite",
  "una-sync-core",

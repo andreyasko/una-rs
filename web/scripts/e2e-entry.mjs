@@ -1,9 +1,10 @@
 // A guest's way into a workspace (pages/entry.tsx, pages/email-code.tsx; docs/workspaces.md, "Coming in without a
 // password"), run with the sign-up checks by scripts/e2e.mjs, with its tools (`t`). With codes by email switched on
-// for the while: an invitation's link opens a page that says who asks, into which workspace and group, and asks no
-// password; a wrong code is refused in words about the mail; the mailed one asks somebody new their name and lands
-// them in the group, each step a view transition; the used link says it ended and signs the guest in again, back in
-// their group; somebody signed in is offered to join by one press; and with codes off the link is the sign-up form.
+// for the while: an invitation's link opens a page that says who asks, into which workspace and group, beside the form
+// or, on a phone, above it, and asks no password; a wrong code is refused in words about the mail; the mailed one asks
+// somebody new their name and lands them in the group, each step a view transition; the used link says it ended and
+// signs the guest in again, back in their group; somebody signed in is offered to join by one press; and with codes off
+// the link is the sign-up form.
 //
 // The mail is the server's log, as for scripts/e2e-sign-up.mjs, and each new account comes from an address of its own.
 
@@ -11,7 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 export async function entryChecks(t) {
-    const { media, go, js, until, key, typeText, check, ui, send, sleep, clearSession, words, fill, register, verifyEmail, admin, confirmed, api, tag } = t;
+    const { media, viewport, go, js, until, key, typeText, check, ui, send, sleep, clearSession, words, fill, register, verifyEmail, admin, confirmed, api, tag } = t;
     const s = 'sign-up';
     const email = `web-e2e-guest-${tag}@example.test`;
     const settings = async (name) => (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === name).value;
@@ -62,6 +63,13 @@ export async function entryChecks(t) {
         const asks = await js(`({ title: document.querySelector('main h1').textContent.trim(), says: ${ui('entry-asks')}?.textContent.trim(), guest: !!${ui('entry-guest')}, password: !!document.querySelector('main [type=password]'), tab: document.title })`);
         check(s, 'the link says who asks, into what and as what, and asks no password', asks.title === fill('web.entry.title', { workspace: `Northwind ${tag}` }) && asks.says === fill('web.entry.asks_room', { inviter: 'Olga Petrova', room: 'Spring launch' }) && asks.guest && !asks.password && asks.tab.startsWith(asks.title), asks);
 
+        const sides = () => js(`(() => { const [asked, form] = [...${ui('entry-open')}.children].map((e) => e.getBoundingClientRect()); return { beside: form.left >= asked.right - 1 && Math.abs(form.top + form.height / 2 - asked.top - asked.height / 2) < 2, below: form.top >= asked.bottom - 1, fits: document.documentElement.scrollWidth <= innerWidth }; })()`);
+        const wide = await sides();
+        await viewport(390, 844, true);
+        const narrow = await sides();
+        await viewport(1280, 800);
+        check(s, 'what one is asked into stands beside the form, and above it on a phone', wide.beside && wide.fits && narrow.below && narrow.fits, { wide, narrow });
+
         const counted = () => js(`(() => { const run = document.startViewTransition?.bind(document); window.__vt = { from: [], broke: [] }; if (run) document.startViewTransition = (u) => { window.__vt.from.push(document.querySelector('[data-ui="email-code"]')?.dataset.step ?? location.pathname); const vt = run(u); vt.ready.catch((e) => e.name === 'InvalidStateError' && window.__vt.broke.push(String(e))); return vt; }; })()`);
         await counted();
         await type('email', email);
@@ -101,6 +109,7 @@ export async function entryChecks(t) {
         check(s, 'somebody signed in joins with one press, under their name', joins === fill('web.entry.join_as', { name: 'Maya Lind' }), joins);
     } finally {
         await media();
+        await viewport(1280, 800);
         await send('Network.setExtraHTTPHeaders', { headers: {} });
         await api('PUT', '/admin/settings/sign_in', were.sign_in, admin.token);
         await api('PUT', '/admin/settings/workspaces', were.workspaces, admin.token);

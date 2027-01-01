@@ -46,7 +46,7 @@ A site may sign people in with codes sent by email: the setting `sign_in.email_c
 - **An account whose address nobody had confirmed** loses its password, its sessions and the ways in that never proved the address. Whoever made it may not be whoever reads the mail.
 - **Two-factor is still asked**, and where passwords are off an account whose provider vouches for its address is told to sign in there.
 
-In the web app an invitation's link (`/sign-up?invite=ws_…`) is `web/src/pages/entry.tsx` and the code `email-code.tsx`, which the sign-in page's "Email me a code" also shows. With the setting off, the link is the sign-up form, with a password. NEO has no page for codes yet: it shows the form.
+In the web app an invitation's link (`/sign-up?invite=ws_…`) is `web/src/pages/entry.tsx` and the code `email-code.tsx`, which the sign-in page's "Email me a code" also shows. What one is asked into (the workspace, who asks, the group) stands beside the form, and above it where the page is narrow. With the setting off, the link is the sign-up form, with a password. NEO has no page for codes yet: it shows the form.
 
 ## Leaving, and what it used
 

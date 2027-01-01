@@ -14,3 +14,13 @@
 .auth [data-ui='mailed-code']::placeholder { text-transform: none; }
 .auth .ways-back { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2) var(--space-4); margin: var(--space-3) 0 0; }
 .auth .button + [data-ui='email-code-start'] { margin-block-start: var(--space-2); }
+/* An invitation (pages/entry.tsx): what one is asked into on one side, the form on the other; one above the other where it is narrow. */
+.auth .card.beside { inline-size: min(840px, 100%); padding: 0; overflow: hidden; display: grid; gap: 0; }
+.auth .beside > * { padding: var(--space-5); }
+.auth .beside > header { background: var(--accent-soft); }
+.auth .beside > header > .avatar { margin-block-end: var(--space-4); }
+.auth .beside > .stack { align-self: center; }
+@media (min-width: 760px) {
+    .auth .card.beside { grid-template-columns: 1fr 1fr; min-block-size: 380px; }
+    .auth .beside > * { padding: var(--space-6); }
+}

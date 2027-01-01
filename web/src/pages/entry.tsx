@@ -8,8 +8,9 @@
  * Somebody signed in joins with one press, under the name they have here. An
  * account that was there already signs in and then takes the invitation; one
  * made here took it with its sign-up. An invitation that has ended says so,
- * and lets whoever came in by it before sign in again. A lazy route, drawn
- * by pages/sign-up.tsx.
+ * and lets whoever came in by it before sign in again. What one is asked
+ * into stands beside the form, and above it where the page is narrow. A lazy
+ * route, drawn by pages/sign-up.tsx.
  */
 import { createSignal, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -18,6 +19,7 @@ import { backToWorkspace, checkInvitation, joinWorkspace, landing, switchProfile
 import { t } from '../app/i18n';
 import { useNavigate } from '../app/router';
 import { activeProfile, me } from '../app/session';
+import { Avatar } from '../frame/frame';
 import { useTitle } from '../frame/title';
 import { EmailCode } from './email-code';
 import { Alert } from './sign-in-parts';
@@ -80,10 +82,14 @@ export function Entry(props: { invite: string }): JSX.Element {
     };
 
     const Ended = () => (
-        <div class="card stack" data-ui="entry-ended">
-            <h1>{t('web.entry.ended')}</h1>
-            <p class="say muted">{t('web.entry.ended.text')}</p>
-            <EmailCode done={async () => navigate(await landing(), { replace: true })} />
+        <div class="card beside" data-ui="entry-ended">
+            <header>
+                <h1>{t('web.entry.ended')}</h1>
+                <p class="say muted">{t('web.entry.ended.text')}</p>
+            </header>
+            <div class="stack">
+                <EmailCode done={async () => navigate(await landing(), { replace: true })} />
+            </div>
         </div>
     );
     return (
@@ -103,8 +109,9 @@ export function Entry(props: { invite: string }): JSX.Element {
                 }
             >
                 <Show when={invitation()!.valid} fallback={<Ended />}>
-                    <div class="card stack" data-ui="entry-open">
+                    <div class="card beside" data-ui="entry-open">
                         <header>
+                            <Avatar name={invitation()!.workspace ?? ''} large />
                             <h1>{title()}</h1>
                             <p class="say" data-ui="entry-asks">
                                 {asks()}
@@ -115,17 +122,19 @@ export function Entry(props: { invite: string }): JSX.Element {
                                 </p>
                             </Show>
                         </header>
-                        <Show when={me() && !other()} fallback={<EmailCode invite={props.invite} only={invitation()!.email} done={(made) => (made ? arrive() : press())} />}>
-                            <Alert error={error()} />
-                            <button type="button" class="button primary wide" data-ui="entry-join" aria-disabled={busy() ? 'true' : undefined} onClick={() => void press()}>
-                                {t('web.entry.join_as', { name: activeProfile()?.display_name ?? '' })}
-                            </button>
-                            <p class="muted small center">
-                                <button type="button" class="button link" onClick={() => setOther(true)}>
-                                    {t('web.entry.someone_else')}
+                        <div class="stack">
+                            <Show when={me() && !other()} fallback={<EmailCode invite={props.invite} only={invitation()!.email} done={(made) => (made ? arrive() : press())} />}>
+                                <Alert error={error()} />
+                                <button type="button" class="button primary wide" data-ui="entry-join" aria-disabled={busy() ? 'true' : undefined} onClick={() => void press()}>
+                                    {t('web.entry.join_as', { name: activeProfile()?.display_name ?? '' })}
                                 </button>
-                            </p>
-                        </Show>
+                                <p class="muted small center">
+                                    <button type="button" class="button link" onClick={() => setOther(true)}>
+                                        {t('web.entry.someone_else')}
+                                    </button>
+                                </p>
+                            </Show>
+                        </div>
                     </div>
                 </Show>
             </Show>

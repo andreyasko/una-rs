@@ -15,7 +15,7 @@ import { createSignal, lazy, Loading, Show } from 'solid-js';
 import { useNavigate, useSearchParams } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
-import { signIn, verifyTwoFactor, ways, type Ways } from '../app/auth';
+import { landing, signIn, verifyTwoFactor, ways, type Ways } from '../app/auth';
 import { safeNext } from '../app/external';
 import { me } from '../app/session';
 import { swap } from '../app/transition';
@@ -48,6 +48,8 @@ export function SignIn(): JSX.Element {
     void ways().then((w) => setHow((known = w)));
 
     const done = () => navigate(safeNext(params.next), { replace: true });
+    /** By a mailed code, as a workspace's guest does, who has nothing at the site's home. */
+    const back = async () => navigate(params.next ? safeNext(params.next) : await landing(), { replace: true });
 
     const submit = async (e: SubmitEvent) => {
         e.preventDefault();
@@ -100,7 +102,7 @@ export function SignIn(): JSX.Element {
         <div class="card stack" data-ui="sign-in-code">
             <Heading />
             <Loading fallback={<p class="say muted" role="status">{t('web.pending')}</p>}>
-                <EmailCode done={done} />
+                <EmailCode done={back} />
             </Loading>
             <p class="muted small center">
                 <button type="button" class="button link" onClick={() => turn(false)}>

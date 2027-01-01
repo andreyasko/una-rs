@@ -75,6 +75,13 @@ export async function backToWorkspace(name: string): Promise<void> {
     if (there) await switchProfile(there.profile_id);
 }
 
+/** Where somebody signed in without an address to go back to lands: a workspace's guest in the group they are in, anybody else at home. */
+export async function landing(): Promise<string> {
+    if (!me()?.roles.includes('workspace_guest')) return '/';
+    const groups = await get<Schemas['Group'][]>('/me/groups').catch(() => []);
+    return groups.length === 1 ? `/groups/${groups[0].id}` : '/groups';
+}
+
 /** How people sign in to this site (`sign_in` of `GET /system/discovery`): with a password, through which providers. */
 export type Ways = Schemas['SignIn'];
 export type Provider = Schemas['SignInProvider'];

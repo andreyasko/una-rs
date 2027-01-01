@@ -14,7 +14,7 @@
 import { createSignal, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Problem, type Schemas } from '../app/api';
-import { backToWorkspace, checkInvitation, joinWorkspace, switchProfile } from '../app/auth';
+import { backToWorkspace, checkInvitation, joinWorkspace, landing, switchProfile } from '../app/auth';
 import { t } from '../app/i18n';
 import { useNavigate } from '../app/router';
 import { activeProfile, me } from '../app/session';
@@ -57,9 +57,11 @@ export function Entry(props: { invite: string }): JSX.Element {
         }
         arrive();
     };
+    /** The join, its problems said on this page: signing in has put the form away by now. */
     const press = async () => {
         if (busy()) return;
         setBusy(true);
+        setOther(false);
         setError(null);
         try {
             await join();
@@ -81,7 +83,7 @@ export function Entry(props: { invite: string }): JSX.Element {
         <div class="card stack" data-ui="entry-ended">
             <h1>{t('web.entry.ended')}</h1>
             <p class="say muted">{t('web.entry.ended.text')}</p>
-            <EmailCode done={() => navigate('/', { replace: true })} />
+            <EmailCode done={async () => navigate(await landing(), { replace: true })} />
         </div>
     );
     return (
@@ -113,7 +115,7 @@ export function Entry(props: { invite: string }): JSX.Element {
                                 </p>
                             </Show>
                         </header>
-                        <Show when={me() && !other()} fallback={<EmailCode invite={props.invite} only={invitation()!.email} done={(made) => (made ? arrive() : join())} />}>
+                        <Show when={me() && !other()} fallback={<EmailCode invite={props.invite} only={invitation()!.email} done={(made) => (made ? arrive() : press())} />}>
                             <Alert error={error()} />
                             <button type="button" class="button primary wide" data-ui="entry-join" aria-disabled={busy() ? 'true' : undefined} onClick={() => void press()}>
                                 {t('web.entry.join_as', { name: activeProfile()?.display_name ?? '' })}

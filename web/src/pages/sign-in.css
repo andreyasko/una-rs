@@ -12,4 +12,4 @@
 /* A mailed code (pages/email-code.tsx): read letter by letter; the two ways back side by side, wrapping where they don't fit. */
 .auth [data-ui='mailed-code'] { font-variant-numeric: tabular-nums; letter-spacing: .08em; text-transform: uppercase; }
 .auth [data-ui='mailed-code']::placeholder { text-transform: none; }
-.auth .ways-back { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2) var(--space-4); margin: 0; }
+.auth .ways-back { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2) var(--space-4); margin: var(--space-3) 0 0; }

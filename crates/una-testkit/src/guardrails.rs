@@ -3785,6 +3785,10 @@ pub const PLATFORM_WORKSPACES: &[(&str, Belongs)] = &[
     ("seed_runs", IMPORT),
     ("sessions", Account),
     ("settings", SERVER),
+    (
+        "sign_in_codes",
+        Site("codes mailed to sign in with, for minutes and never shown"),
+    ),
     ("site_images", LAYOUT),
     (
         "spam_email_domains",

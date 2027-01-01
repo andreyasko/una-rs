@@ -236,7 +236,10 @@ async fn a_guest_hears_of_nothing_outside_their_groups(pool: PgPool) {
         app.kernel.run_pending().await.unwrap();
         let list = call(&app, Method::GET, "/notifications", &who.auth, None).await;
         let items = list.body["items"].as_array().unwrap();
-        items.iter().filter(|n| n["kind"] == "mentioned").count()
+        items
+            .iter()
+            .filter(|n| n["kind"] == "social.mentioned")
+            .count()
     };
     let words = |group: Option<&str>| json!({ "title": "Words", "body_html": "<p>Ask @gil or @mel</p>", "context_id": group });
     let (status, _) = post(&app, &s.owner.member, words(None)).await;

@@ -31,6 +31,7 @@ pub async fn closed(pool: &PgPool) -> TestApp {
             Arc::new(una_groups::GroupsModule),
             Arc::new(una_posts::PostsModule),
             Arc::new(una_messages::MessagesModule),
+            Arc::new(una_threads::ThreadsModule),
             Arc::new(una_workspaces::WorkspacesModule),
         ],
     )

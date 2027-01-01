@@ -405,10 +405,11 @@ export function Frame(props: { children?: JSX.Element }): JSX.Element {
         },
     );
 
-    // Each menu is the viewer's (`visible_to`): asked again when who is signed in, or as whom, changes.
+    // Each menu is the viewer's (`visible_to`): asked again when who is signed in, as whom, or what they
+    // hold changes: an address confirmed in another tab makes a member of them.
     let viewer: string | undefined;
     createEffect(
-        () => (me() === undefined ? undefined : `${me()?.account.id ?? ''}/${me()?.active_profile_id ?? ''}`),
+        () => (me() === undefined ? undefined : `${me()?.account.id ?? ''}/${me()?.active_profile_id ?? ''}/${me()?.roles.join() ?? ''}`),
         (who) => {
             if (who !== undefined && viewer !== undefined && who !== viewer) void reloadNavigation();
             if (who !== undefined) viewer = who;

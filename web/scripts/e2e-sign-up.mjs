@@ -359,6 +359,9 @@ export async function signUpChecks(t) {
     // is, without a reload, as a transition. The link mailed first stopped working when Resend sent another.
     if (again?.token) {
         await js('window.__stayed = true');
+        // What the menu shows members alone: Feed, Messages.
+        const forMembers = `['/feed', '/messages'].map((path) => !!document.querySelector('nav a[href="' + path + '"]'))`;
+        const menuBefore = await js(forMembers);
         const b = await browserClient(CDP_PORT);
         let opened = null;
         const left = await standingLeaves(t, async () => {
@@ -392,6 +395,14 @@ export async function signUpChecks(t) {
             "confirmed in another tab, the notice leaves this one without a reload, and the composer here opens",
             left && stayed && confirmed.state === null && confirmed.compose === null && confirmed.composeWhy === null && after?.standing?.state === null && after?.account.email_verified === true,
             { left, stayed, confirmed, after: after?.standing },
+        );
+        await until(`${forMembers}.every(Boolean)`, 5000);
+        const menuAfter = await js(forMembers);
+        check(
+            s,
+            "the menu here takes what only members see, without a reload",
+            !menuBefore.some(Boolean) && menuAfter.every(Boolean) && (await js('window.__stayed === true')),
+            { menuBefore, menuAfter },
         );
 
         await go(`/verify-email?token=${again.token}`);

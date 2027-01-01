@@ -11,13 +11,14 @@
  * Where the site takes no new accounts (`registration` of
  * `GET /system/discovery`) the page says so; where passwords are off it
  * offers only the providers. `?invite=` is an invitation's code, sent with
- * the sign-up and with a provider's. A problem with a field is said under
+ * the sign-up and with a provider's; one to a workspace, where the site
+ * signs people in with emailed codes, is pages/entry.tsx. A problem with a field is said under
  * it, and focus goes to the first such field. A lazy route.
  */
-import { createSignal, flush, For, Show } from 'solid-js';
+import { createSignal, flush, For, lazy, Loading, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get } from '../app/api';
-import { register, ways, type Ways } from '../app/auth';
+import { register, toWorkspace, ways, type Ways } from '../app/auth';
 import { registerBody, safeNext, signInPath, type Hint } from '../app/external';
 import { t } from '../app/i18n';
 import { notify } from '../app/notify';
@@ -28,8 +29,28 @@ import { FormField, FormNotice, Linked, propertyOf, requiredOf, unread, UNSHOWN,
 import { Alert, Providers } from './sign-in-parts';
 
 const FORM = 'identity.register';
+const Entry = lazy(() => import('./entry').then((m) => ({ default: m.Entry })));
 
+/** An invitation to a workspace is taken without a password where the site allows it; anything else is the form. */
 export function SignUp(): JSX.Element {
+    const [params] = useSearchParams();
+    const [how, setHow] = createSignal<Ways>();
+    if (!toWorkspace(params.invite)) return <Register />;
+    void ways().then(setHow);
+    return (
+        <Show when={how()} fallback={<div class="page auth" aria-busy="true" />}>
+            {(w) => (
+                <Show when={w().email_code} fallback={<Register />}>
+                    <Loading fallback={<div class="page auth" aria-busy="true" />}>
+                        <Entry invite={params.invite!} />
+                    </Loading>
+                </Show>
+            )}
+        </Show>
+    );
+}
+
+function Register(): JSX.Element {
     const navigate = useNavigate();
     const [params] = useSearchParams();
     const next = safeNext(params.next);

@@ -7,19 +7,24 @@
  * alone, as before there were any. Where passwords are off the page has
  * only the providers and the way back in by mail (pages/recover.tsx).
  * `?next=` is where to go afterwards, a path on this site only; `?invite=`
- * is an invitation's code, for a sign-up through a provider. A lazy route.
+ * is an invitation's code, for a sign-up through a provider. Where the site
+ * mails codes to sign in with, a button asks for one (pages/email-code.tsx).
+ * A lazy route.
  */
-import { createSignal, Show } from 'solid-js';
+import { createSignal, lazy, Loading, Show } from 'solid-js';
 import { useNavigate, useSearchParams } from '../app/router';
 import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { signIn, verifyTwoFactor, ways, type Ways } from '../app/auth';
 import { safeNext } from '../app/external';
 import { me } from '../app/session';
+import { swap } from '../app/transition';
 import { useTitle } from '../frame/title';
 import { Alert, CodeForm, Providers } from './sign-in-parts';
 
 export { safeNext };
+
+const EmailCode = lazy(() => import('./email-code').then((m) => ({ default: m.EmailCode })));
 
 /** What discovery said last, shown at once on the next visit while it is asked again. */
 let known: Ways | undefined;
@@ -37,6 +42,7 @@ export function SignIn(): JSX.Element {
     const [challenge, setChallenge] = createSignal<string | null>(null);
     const [error, setError] = createSignal<unknown>(null);
     const [busy, setBusy] = createSignal(false);
+    const [mailed, setMailed] = createSignal(false);
     const [how, setHow] = createSignal<Ways | undefined>(known);
     useTitle(() => t('page.sign_in'));
     void ways().then((w) => setHow((known = w)));
@@ -78,11 +84,38 @@ export function SignIn(): JSX.Element {
         <Providers providers={props.ways.providers} next={safeNext(params.next)} invite={params.invite} divider={props.divider} failed={setError} />
     );
 
+    const turn = (on: boolean) => {
+        setError(null);
+        void swap(() => setMailed(on), 'section', undefined, on ? 'forward' : 'back');
+    };
+    /** Between the two ways in: a mailed code and the page's first. */
+    const MailedCode = () => (
+        <Show when={how()?.email_code}>
+            <button type="button" class="button wide" data-ui="email-code-start" onClick={() => turn(true)}>
+                {t('web.email_code.start')}
+            </button>
+        </Show>
+    );
+    const ByCode = () => (
+        <div class="card stack" data-ui="sign-in-code">
+            <Heading />
+            <Loading fallback={<p class="say muted" role="status">{t('web.pending')}</p>}>
+                <EmailCode done={done} />
+            </Loading>
+            <p class="muted small center">
+                <button type="button" class="button link" onClick={() => turn(false)}>
+                    {t('web.email_code.other_way')}
+                </button>
+            </p>
+        </div>
+    );
+
     return (
         <div class="page auth" data-ui="sign-in" aria-busy={how() ? undefined : 'true'}>
             <Show
                 when={challenge()}
                 fallback={
+                    <Show when={!mailed()} fallback={<ByCode />}>
                     <Show
                         when={how()?.password !== false}
                         fallback={
@@ -90,6 +123,7 @@ export function SignIn(): JSX.Element {
                                 <Heading />
                                 <Alert error={error()} />
                                 <Services ways={how()!} divider={false} />
+                                <MailedCode />
                                 <p class="muted small center">
                                     <a href="/recover-account" data-ui="recover-link">
                                         {t('web.sign_in.recover')}
@@ -115,6 +149,7 @@ export function SignIn(): JSX.Element {
                                         <button type="submit" class="button primary wide" aria-disabled={busy() ? 'true' : undefined}>
                                             {t('menu.sign_in')}
                                         </button>
+                                        <MailedCode />
                                         <Services ways={w()} divider={true} />
                                         <p class="muted small center">
                                             <a href="/forgot-password">{t('page.forgot_password')}</a> · <a href="/sign-up">{t('menu.sign_up')}</a>
@@ -123,6 +158,7 @@ export function SignIn(): JSX.Element {
                                 )}
                             </Show>
                         </form>
+                    </Show>
                     </Show>
                 }
             >

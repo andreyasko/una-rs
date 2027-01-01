@@ -9,3 +9,7 @@
 .auth .notice { margin-block-start: var(--space-3); }
 .auth fieldset.ui-field { border: 0; padding: 0; min-inline-size: 0; }
 .auth .choice { display: flex; gap: var(--space-2); align-items: baseline; font-weight: 400; }
+/* A mailed code (pages/email-code.tsx): read letter by letter; the two ways back side by side, wrapping where they don't fit. */
+.auth [data-ui='mailed-code'] { font-variant-numeric: tabular-nums; letter-spacing: .08em; text-transform: uppercase; }
+.auth [data-ui='mailed-code']::placeholder { text-transform: none; }
+.auth .ways-back { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2) var(--space-4); margin: 0; }

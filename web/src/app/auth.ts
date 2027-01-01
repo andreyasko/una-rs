@@ -49,12 +49,38 @@ export async function register(body: Record<string, unknown>): Promise<SignIn> {
     return started(r.session);
 }
 
+/** Mails a code to sign in with; the secret it works with (`POST /auth/email-code`). */
+export const sendCode = (email: string, invite?: string): Promise<Schemas['EmailCodeSent']> =>
+    send('POST', '/auth/email-code', { email, ...(invite ? { invite } : {}), ...(document.documentElement.lang ? { locale: document.documentElement.lang } : {}) });
+
+/** Signs in with a mailed code; `made` when the account is new, which took the invitation with it. */
+export async function signInWithCode(body: { flow: string; code: string; display_name?: string; invite?: string }): Promise<{ status: 'signed_in'; made: boolean } | { status: 'two_factor_required'; challenge: string }> {
+    const r = await send<Schemas['EmailCodeResult']>('POST', '/auth/email-code/verify', {
+        ...body,
+        client: 'web',
+        ...(document.documentElement.lang ? { locale: document.documentElement.lang } : {}),
+    });
+    if (r.status === 'two_factor_required') return { status: 'two_factor_required', challenge: r.challenge };
+    await started(r.session);
+    return { status: 'signed_in', made: r.new_account };
+}
+
+/** An invitation to a workspace (`/sign-up?invite=ws_…`), told from one to the site by how its code starts. */
+export const toWorkspace = (invite: string | undefined): invite is string => !!invite?.startsWith('ws_');
+export const checkInvitation = (code: string): Promise<Schemas['WorkspaceInvitationCheck']> => send('POST', '/workspaces/invitations/check', { code });
+export const joinWorkspace = (code: string, name: string): Promise<Schemas['Workspace']> => send('POST', '/workspaces/invitations/accept', { code, display_name: name });
+/** Acts in the workspace called `name` the account is in already, when it is in one. */
+export async function backToWorkspace(name: string): Promise<void> {
+    const there = (await get<Schemas['Workspace'][]>('/workspaces')).find((w) => w.name === name && !w.left);
+    if (there) await switchProfile(there.profile_id);
+}
+
 /** How people sign in to this site (`sign_in` of `GET /system/discovery`): with a password, through which providers. */
 export type Ways = Schemas['SignIn'];
 export type Provider = Schemas['SignInProvider'];
 
 /** What the page shows when discovery doesn't answer: the password form, as before there were providers. */
-const PASSWORD_ONLY: Ways = { password: true, registration: true, providers: [] };
+const PASSWORD_ONLY: Ways = { password: true, registration: true, email_code: false, providers: [] };
 
 export const ways = (signal?: AbortSignal): Promise<Ways> =>
     get<Schemas['Discovery']>('/system/discovery', signal).then(

@@ -570,6 +570,12 @@ rate_limited`):
 | Verification links sent again | `verify:account:<id>` | 3 an hour |
 | Codes tried to finish turning two-factor on | `totp-confirm:<id>` | 10 in 10 minutes |
 
+Somebody signing in with a mailed code (`sign_in.email_code`) has no account
+yet to count by: codes are sent 20 an hour to one client, 5 in 15 minutes for
+one address from one client, and 15 an hour for one address; and a client may
+try 30 in 10 minutes. The mail goes to addresses without an account too, as it
+is how one is made, unless the site takes no new accounts.
+
 A mailed confirmation code also takes five wrong tries before it stops
 working, whatever the account's count says.
 

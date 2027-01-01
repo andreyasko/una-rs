@@ -914,7 +914,7 @@ const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, t
 
 /** Sign-up, the address confirmed, a password reset (scripts/e2e-sign-up.mjs), and a guest's way into a workspace (scripts/e2e-entry.mjs). They start from no session and end with none. */
 const signUpScenarios = async () => {
-    const tools = { go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, admin, confirmed, api, tag, siteName: originalName };
+    const tools = { media, go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, admin, confirmed, api, tag, siteName: originalName };
     await signUpChecks(tools);
     await entryChecks(tools);
 };

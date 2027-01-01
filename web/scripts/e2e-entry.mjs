@@ -11,7 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 export async function entryChecks(t) {
-    const { go, js, until, key, typeText, check, ui, send, sleep, clearSession, words, fill, member, admin, confirmed, api, tag } = t;
+    const { media, go, js, until, key, typeText, check, ui, send, sleep, clearSession, words, fill, member, admin, confirmed, api, tag } = t;
     const s = 'sign-up';
     const email = `web-e2e-guest-${tag}@example.test`;
     const settings = async (name) => (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === name).value;
@@ -59,7 +59,8 @@ export async function entryChecks(t) {
         const asks = await js(`({ title: document.querySelector('main h1').textContent.trim(), says: ${ui('entry-asks')}?.textContent.trim(), guest: !!${ui('entry-guest')}, password: !!document.querySelector('main [type=password]'), tab: document.title })`);
         check(s, 'the link says who asks, into what and as what, and asks no password', asks.title === fill('web.entry.title', { workspace: `Northwind ${tag}` }) && asks.says === fill('web.entry.asks_room', { inviter: 'Olga Petrova', room: 'Spring launch' }) && asks.guest && !asks.password && asks.tab.startsWith(asks.title), asks);
 
-        await js(`(() => { const run = document.startViewTransition?.bind(document); window.__vt = { from: [], broke: [] }; if (run) document.startViewTransition = (u) => { window.__vt.from.push(document.querySelector('[data-ui="email-code"]')?.dataset.step ?? location.pathname); const vt = run(u); vt.ready.catch((e) => e.name === 'InvalidStateError' && window.__vt.broke.push(String(e))); return vt; }; })()`);
+        const counted = () => js(`(() => { const run = document.startViewTransition?.bind(document); window.__vt = { from: [], broke: [] }; if (run) document.startViewTransition = (u) => { window.__vt.from.push(document.querySelector('[data-ui="email-code"]')?.dataset.step ?? location.pathname); const vt = run(u); vt.ready.catch((e) => e.name === 'InvalidStateError' && window.__vt.broke.push(String(e))); return vt; }; })()`);
+        await counted();
         await type('email', email);
         const asked = await step('code');
         const mail = await mailed(email);
@@ -77,11 +78,15 @@ export async function entryChecks(t) {
         check(s, 'each step is a view transition that runs, with no name held twice', ['email', 'code'].every((from) => steps.from.filter((f) => f === from).length === 1) && steps.broke.length === 0, steps);
 
         await clearSession();
+        await media({ reduce: true });
         await go(link);
         await step('email');
+        await counted();
         check(s, 'a used link says the invitation ended', (await js(`document.querySelector('main h1').textContent.trim()`)) === words['web.entry.ended'], await js('document.title'));
         await type('email', email);
         await step('code');
+        const still = await js('window.__vt');
+        check(s, 'under reduced motion the steps change with no transition', still.from.length === 0, still);
         await type('code', (await mailed(email, mail.count)).code);
         const again = await until(`location.pathname === '/groups/${room.id}'`, 10000);
         check(s, 'and signs its guest in again by a code, back in their group', again, await js('location.pathname'));
@@ -92,6 +97,7 @@ export async function entryChecks(t) {
         const joins = await js(`${ui('entry-join')}.textContent.trim()`);
         check(s, 'somebody signed in joins with one press, under their name', joins === fill('web.entry.join_as', { name: 'Maya Lind' }), joins);
     } finally {
+        await media();
         await send('Network.setExtraHTTPHeaders', { headers: {} });
         await api('PUT', '/me/active-profile', { profile_id: home }, member.token);
         await api('PUT', '/admin/settings/sign_in', were.sign_in, admin.token);

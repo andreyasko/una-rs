@@ -157,7 +157,10 @@ async fn an_emailed_invitation_sends_its_code_to_its_address_alone(pool: PgPool)
         (StatusCode::FORBIDDEN, Some("invitation_other_address"))
     );
     let gus = come_in(&app, "gus@example.com", Some(&invite)).await;
-    assert_eq!(place(&app, &session(&gus)).await.1, [room.id.clone()]);
+    assert_eq!(
+        place(&app, &session(&gus)).await.1,
+        std::slice::from_ref(&room.id)
+    );
 
     let ended = ask(&app, "gus@example.com", Some(&invite)).await;
     assert_eq!(ended.code(), Some("invitation_ended"));

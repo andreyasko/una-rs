@@ -11,7 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 export async function entryChecks(t) {
-    const { media, go, js, until, key, typeText, check, ui, send, sleep, clearSession, words, fill, member, admin, confirmed, api, tag } = t;
+    const { media, go, js, until, key, typeText, check, ui, send, sleep, clearSession, words, fill, register, verifyEmail, admin, confirmed, api, tag } = t;
     const s = 'sign-up';
     const email = `web-e2e-guest-${tag}@example.test`;
     const settings = async (name) => (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === name).value;
@@ -38,13 +38,16 @@ export async function entryChecks(t) {
 
     await confirmed(admin);
     const were = { sign_in: await settings('sign_in'), workspaces: await settings('workspaces') };
-    const home = (await api('GET', '/me', undefined, member.token)).active_profile_id;
+    // The workspace's owner is an account of this check's own: a workspace leaves its maker with another profile, which
+    // the checks of the shared member's profiles would count.
+    const owner = await register('Olga Petrova', 'olga', '10.20.30.40');
+    verifyEmail(owner.email);
     try {
         await api('PUT', '/admin/settings/workspaces', { ...were.workspaces, enabled: true }, admin.token);
-        const workspace = await api('POST', '/workspaces', { name: `Northwind ${tag}`, display_name: 'Olga Petrova' }, member.token);
-        await api('PUT', '/me/active-profile', { profile_id: workspace.profile_id }, member.token);
-        const room = await api('POST', '/groups', { display_name: 'Spring launch', visibility: 'secret', join_policy: 'invite' }, member.token);
-        const invite = async () => (await api('POST', `/workspaces/${workspace.id}/invitations`, { role: 'guest', group_ids: [room.id] }, member.token)).link;
+        const workspace = await api('POST', '/workspaces', { name: `Northwind ${tag}`, display_name: 'Olga Petrova' }, owner.token);
+        await api('PUT', '/me/active-profile', { profile_id: workspace.profile_id }, owner.token);
+        const room = await api('POST', '/groups', { display_name: 'Spring launch', visibility: 'secret', join_policy: 'invite' }, owner.token);
+        const invite = async () => (await api('POST', `/workspaces/${workspace.id}/invitations`, { role: 'guest', group_ids: [room.id] }, owner.token)).link;
         const link = path(await invite());
 
         await clearSession();
@@ -99,7 +102,6 @@ export async function entryChecks(t) {
     } finally {
         await media();
         await send('Network.setExtraHTTPHeaders', { headers: {} });
-        await api('PUT', '/me/active-profile', { profile_id: home }, member.token);
         await api('PUT', '/admin/settings/sign_in', were.sign_in, admin.token);
         await api('PUT', '/admin/settings/workspaces', were.workspaces, admin.token);
         await clearSession();

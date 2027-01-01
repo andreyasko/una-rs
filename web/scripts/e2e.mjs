@@ -109,8 +109,8 @@ const UI_CHUNKS = Object.entries(manifest)
 // ---------- Accounts, through the API ----------
 const password = () => randomBytes(18).toString('base64url');
 const tag = randomBytes(4).toString('hex');
-async function api(method, path, body, token) {
-    const headers = { accept: 'application/json' };
+async function api(method, path, body, token, more = {}) {
+    const headers = { accept: 'application/json', ...more };
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (token) headers.authorization = `Bearer ${token}`;
     const res = await fetch(API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -119,9 +119,10 @@ async function api(method, path, body, token) {
     if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${json?.code ?? ''}`);
     return json;
 }
-async function register(name, handle) {
+/** A new account; `from` an address of its own where the run's ten sign-ups an hour from one are spoken for. */
+async function register(name, handle, from) {
     const account = { email: `web-e2e-${handle}-${tag}@example.test`, password: password(), name };
-    const r = await api('POST', '/auth/register', { email: account.email, password: account.password, display_name: name, handle: `${handle}${tag}`, client: 'native' });
+    const r = await api('POST', '/auth/register', { email: account.email, password: account.password, display_name: name, handle: `${handle}${tag}`, client: 'native' }, undefined, from ? { 'x-forwarded-for': from } : {});
     account.token = r.session.token;
     return account;
 }
@@ -914,7 +915,7 @@ const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, t
 
 /** Sign-up, the address confirmed, a password reset (scripts/e2e-sign-up.mjs), and a guest's way into a workspace (scripts/e2e-entry.mjs). They start from no session and end with none. */
 const signUpScenarios = async () => {
-    const tools = { media, go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, admin, confirmed, api, tag, siteName: originalName };
+    const tools = { media, register, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, admin, confirmed, api, tag, siteName: originalName };
     await signUpChecks(tools);
     await entryChecks(tools);
 };

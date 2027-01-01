@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.follower_id AS \"id: Id\", f.created_at FROM follows f JOIN profiles p ON p.id = f.follower_id\n           WHERE f.followee_id = $1 AND p.status = 'active'\n             AND ($6::bigint IS NULL OR workspace_guest_sees($6, p.id))\n             AND (f.created_at, f.follower_id) < (COALESCE($2::timestamptz, 'infinity'), $3)\n             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.follower_id)\n                                                    OR (b.blocker_id = f.follower_id AND b.blocked_id = $5))\n           ORDER BY f.created_at DESC, f.follower_id DESC LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "follows",
+            "name": "follower_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "follows",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "fc01eb5315b7c98cf13702c1d3da84a02cf85f08ca3a59c68ba1b51a255432ad"
+}

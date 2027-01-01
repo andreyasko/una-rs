@@ -818,6 +818,7 @@ const WORKSPACE_BUDGETS: &[Budget] = &[
 
 /// Ana, the owner of a workspace with three people and three invitations.
 async fn seed_workspace(app: &TestApp, pool: &PgPool, world: &World) {
+    open_to_all(app, world).await;
     sqlx::query("DELETE FROM rate_limits")
         .execute(pool)
         .await
@@ -2824,7 +2825,7 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/una-kernel/src/permission.rs",
-        13,
+        17,
         "defines the roles and the lists of them that declarations grant to",
     ),
     (
@@ -2856,6 +2857,11 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
         "modules/agents/src/lib.rs",
         1,
         "depends on the admin module, not a role",
+    ),
+    (
+        "modules/workspaces/src/name.rs",
+        1,
+        "`admin` is a reserved address, not a role",
     ),
     (
         "modules/invites/src/lib.rs",
@@ -3193,6 +3199,18 @@ fn pages_of(world: &World) -> Vec<String> {
     .to_vec()
 }
 
+/// Lets people sign up without an invitation.
+async fn open_to_all(app: &TestApp, world: &World) {
+    let open = json!({ "invite_only": false });
+    let path = "/api/v1/admin/settings/invites";
+    ok(
+        app,
+        app.put(path, &world.boss.auth, open).await,
+        "open to all",
+    )
+    .await;
+}
+
 /// The seeded world in the site's own workspace, and two people in another:
 /// one who holds nothing, and one with every power a role gives here, an
 /// admin's and a moderator's.
@@ -3203,14 +3221,7 @@ async fn two_workspaces(pool: &PgPool) -> (TestApp, World, isolation::Holdings, 
     let theirs =
         isolation::Holdings::of_everything(pool, &[], &["ana", "@bob", "rust"], &pages_of(&world))
             .await;
-    let open = json!({ "invite_only": false });
-    let path = "/api/v1/admin/settings/invites";
-    ok(
-        &app,
-        app.put(path, &world.boss.auth, open).await,
-        "open to all",
-    )
-    .await;
+    open_to_all(&app, &world).await;
     // Sign-ups from one address are limited.
     sqlx::query("DELETE FROM rate_limits")
         .execute(pool)
@@ -3338,7 +3349,7 @@ async fn one_account_changes_one_workspace_at_a_time(pool: PgPool) {
     let (profiles, others): (Vec<&String>, Vec<&String>) =
         added.partition(|row| row.starts_with("profiles: "));
     assert!(
-        profiles.iter().all(|row| row.ends_with(",2)")),
+        profiles.iter().all(|row| row.ends_with(",2,member,)")),
         "{profiles:#?}"
     );
     for row in others {
@@ -3346,6 +3357,61 @@ async fn one_account_changes_one_workspace_at_a_time(pool: PgPool) {
         let made = row.starts_with("outbox: ") && row.contains(",identity.profile_created,");
         assert!(counted || made, "{row}");
     }
+}
+
+/// Everything of the site's own workspace is in the second, and the other way
+/// round. An app that runs already has the old places in its caches.
+async fn swap_workspaces(pool: &PgPool) {
+    // Nothing else moves a profile: its trigger refuses, and is off here.
+    let mut tx = pool.begin().await.unwrap();
+    for sql in [
+        "SET LOCAL session_replication_role = replica",
+        "DROP INDEX profiles_one_in_a_workspace",
+        "UPDATE profiles SET workspace_id = 3 - workspace_id",
+        "UPDATE content SET workspace_id = 3 - workspace_id",
+    ] {
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+/// A guest of the workspace everything seeded is in, whose one group there is
+/// somebody's who has nothing else.
+async fn guest_of_everything(pool: &PgPool) -> (TestApp, isolation::Holdings, Member) {
+    let (app, _, theirs, _) = two_workspaces(pool).await;
+    let [wanda, xenia] = [app.member("wanda").await, app.member("xenia").await];
+    let named = json!({ "display_name": "Lobby" });
+    let made = app.post("/api/v1/groups", &xenia.auth, named).await;
+    let lobby = ok(&app, made, "group").await["id"].clone();
+    let path = format!("/api/v1/groups/{}/membership", lobby.as_str().unwrap());
+    let joined = app.post(&path, &wanda.auth, json!({})).await;
+    ok(&app, joined, "membership").await;
+    drop(app);
+    swap_workspaces(pool).await;
+    sqlx::query("UPDATE profiles SET workspace_role = 'guest' WHERE id = $1")
+        .bind(wanda.profile_id.get())
+        .execute(pool)
+        .await
+        .unwrap();
+    let app = TestApp::with_modules(pool, modules::all(), |_| {}).await;
+    (app, theirs, wanda)
+}
+
+/// A workspace's guest is told nothing of it but the group they are in.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_workspaces_guest_reads_nothing_uninvited(pool: PgPool) {
+    let (app, theirs, wanda) = guest_of_everything(&pool).await;
+    Guardrails::new(&modules::all())
+        .workspaces_are_apart(&app, &pool, &theirs, &wanda.auth, false)
+        .await;
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_workspaces_guest_changes_nothing_uninvited(pool: PgPool) {
+    let (app, theirs, wanda) = guest_of_everything(&pool).await;
+    Guardrails::new(&modules::all())
+        .workspaces_are_apart(&app, &pool, &theirs, &wanda.auth, true)
+        .await;
 }
 
 /// A guest is in the site's own workspace and is told of no other, which a
@@ -3361,16 +3427,7 @@ async fn guests_are_in_the_sites_own_workspace(pool: PgPool) {
     };
     assert!(reached(&app).await.len() > 20);
     drop(app);
-    // Nothing else moves a profile: its trigger refuses, and is off here.
-    let mut tx = pool.begin().await.unwrap();
-    for sql in [
-        "SET LOCAL session_replication_role = replica",
-        "UPDATE profiles SET workspace_id = 3 - workspace_id",
-        "UPDATE content SET workspace_id = 3 - workspace_id",
-    ] {
-        sqlx::query(sql).execute(&mut *tx).await.unwrap();
-    }
-    tx.commit().await.unwrap();
+    swap_workspaces(&pool).await;
     let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
     let told = reached(&app).await;
     assert!(told.is_empty(), "{told:#?}");

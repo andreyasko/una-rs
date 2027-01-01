@@ -368,9 +368,10 @@ impl Reportable for ProfileReports {
             let profile = sqlx::query!(
                 r#"SELECT account_id AS "account: Id" FROM profiles
                    WHERE id = $1 AND kind IN ('person', 'organization') AND status = 'active'
-                     AND workspace_id = $2"#,
+                     AND workspace_id = $2 AND ($3::bigint IS NULL OR workspace_guest_sees($3, id))"#,
                 id.get(),
                 viewer.workspace_id.get(),
+                viewer.place().guest.map(Id::get),
             )
             .fetch_optional(state.db().ro())
             .await?

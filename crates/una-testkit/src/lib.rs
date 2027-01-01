@@ -729,12 +729,12 @@ impl TestApp {
     }
 
     /// Gives `member` a profile called `name` in the second workspace, which
-    /// their sessions act as from now on. No route makes either yet.
+    /// their sessions act as from now on.
     pub async fn act_elsewhere(&self, member: &Member, name: &str) -> Id {
         let db = self.state().db().rw();
         let profile = self.state().new_id().unwrap();
         sqlx::query(
-            "INSERT INTO workspaces (id, name) VALUES (2, 'Second') ON CONFLICT DO NOTHING",
+            "INSERT INTO workspaces (id, name, slug) VALUES (2, 'Second', 'second') ON CONFLICT DO NOTHING",
         )
         .execute(db)
         .await

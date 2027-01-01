@@ -103,31 +103,7 @@ pub(crate) async fn create_profile(
     };
 
     let mut tx = state.db().rw().begin().await?;
-    // Serializes concurrent creations by one account, so the limit holds,
-    // and with the account's deletion, which must leave no profile behind.
-    let gone = sqlx::query_scalar!(
-        r#"SELECT status = 'deleted' AS "gone!" FROM accounts WHERE id = $1 FOR UPDATE"#,
-        viewer.account_id.get()
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if gone {
-        return Err(Error::not_found("account").into());
-    }
-    let owned = sqlx::query_scalar!(
-        r#"SELECT count(*) AS "count!" FROM profiles
-           WHERE account_id = $1 AND workspace_id = $2 AND kind <> 'group' AND status NOT IN ('deleted', 'left')"#,
-        viewer.account_id.get(),
-        viewer.workspace_id.get(),
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if owned == 0 && state.ext::<crate::SignupPlaces>().makes(&state) {
-        return Err(Error::forbidden("workspace_required").into());
-    }
-    if owned >= i64::from(settings.max_profiles_per_account) {
-        return Err(Error::conflict("profile_limit").into());
-    }
+    check_room(&mut tx, &state, &viewer, &settings).await?;
     acl.consume_in(
         &mut tx,
         viewer.account_id,
@@ -167,6 +143,42 @@ pub(crate) async fn create_profile(
     Ok((StatusCode::CREATED, Json(profile)))
 }
 
+/// Refuses a profile the account may not add: one past the site's limit, or
+/// any where people are in workspaces and it has none here to add to.
+async fn check_room(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    viewer: &Viewer,
+    settings: &IdentitySettings,
+) -> una_core::Result<()> {
+    // Serializes concurrent creations by one account, so the limit holds,
+    // and with the account's deletion, which must leave no profile behind.
+    let gone = sqlx::query_scalar!(
+        r#"SELECT status = 'deleted' AS "gone!" FROM accounts WHERE id = $1 FOR UPDATE"#,
+        viewer.account_id.get()
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if gone {
+        return Err(Error::not_found("account"));
+    }
+    let owned = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM profiles
+           WHERE account_id = $1 AND workspace_id = $2 AND kind <> 'group' AND status NOT IN ('deleted', 'left')"#,
+        viewer.account_id.get(),
+        viewer.workspace_id.get(),
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if owned == 0 && state.ext::<crate::SignupPlaces>().makes(state) {
+        return Err(Error::forbidden("workspace_required"));
+    }
+    if owned >= i64::from(settings.max_profiles_per_account) {
+        return Err(Error::conflict("profile_limit"));
+    }
+    Ok(())
+}
+
 /// A person or organization profile. Pending and suspended profiles are
 /// visible only to their owner and staff.
 ///
@@ -197,7 +209,7 @@ pub(crate) async fn get_profile(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Profile>> {
     let acting = viewer.0.as_ref().and_then(|v| v.profile_id);
-    let found = service::load_profile_facing(state.db(), viewer.workspace_id(), id, acting).await?;
+    let found = service::load_profile_facing(state.db(), viewer.place(), id, acting).await?;
     Ok(Json(answered(&state, &viewer, found).await?))
 }
 
@@ -257,8 +269,7 @@ pub(crate) async fn get_profile_by_handle(
 ) -> ApiResult<Json<Profile>> {
     let acting = viewer.0.as_ref().and_then(|v| v.profile_id);
     let found = if handle.len() <= 30 {
-        service::load_profile_by_handle_facing(state.db(), viewer.workspace_id(), &handle, acting)
-            .await?
+        service::load_profile_by_handle_facing(state.db(), viewer.place(), &handle, acting).await?
     } else {
         None
     };
@@ -692,7 +703,7 @@ pub async fn profile_to_edit(
     viewer: &Viewer,
     id: Id,
 ) -> una_core::Result<Profile> {
-    let profile = service::load_profile(state.db(), viewer.workspace_id, id)
+    let profile = service::load_profile(state.db(), viewer.place(), id)
         .await?
         .filter(|p| p.kind != ProfileKind::Group)
         .ok_or(Error::not_found("profile"))?;
@@ -893,6 +904,7 @@ pub(crate) async fn list_people(
         class,
         account,
         workspace: viewer.workspace_id().get(),
+        guest: viewer.place().guest.map(Id::get),
         hide_dismissed,
         scan,
         fetch_limit: request.fetch_limit(),
@@ -936,6 +948,9 @@ struct PeopleScan<'a> {
     account: Option<i64>,
     /// The viewer's: nobody of another is listed.
     workspace: i64,
+    /// The viewer where they are a guest of it: only whom they share a group
+    /// or a conversation with is listed.
+    guest: Option<i64>,
     hide_dismissed: bool,
     /// Profiles a page may walk.
     scan: i64,
@@ -952,6 +967,7 @@ async fn featured_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
         class,
         account,
         workspace,
+        guest,
         hide_dismissed,
         scan,
         fetch_limit,
@@ -999,6 +1015,7 @@ async fn featured_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
                           row_number() OVER (ORDER BY p.featured_at DESC, p.id DESC) = $16 AS edge
                    FROM profiles p
                    WHERE p.kind = 'person' AND p.featured_at IS NOT NULL AND p.workspace_id = $23
+                     AND ($24::bigint IS NULL OR workspace_guest_sees($24, p.id))
                      AND (p.featured_at, p.id) < (COALESCE($1::timestamptz, 'infinity'), $2)
                    ORDER BY p.featured_at DESC, p.id DESC LIMIT $16
                ) x
@@ -1027,6 +1044,7 @@ async fn featured_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
             hide_dismissed,
             named,
             workspace,
+            guest,
         )
         .fetch_all(db)
         .await?
@@ -1047,6 +1065,7 @@ async fn named_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Resul
         class,
         account,
         workspace,
+        guest,
         hide_dismissed,
         fetch_limit,
         ..
@@ -1061,6 +1080,7 @@ async fn named_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Resul
                       p.contactable_by AS "contactable_by: FieldAudience"
                FROM profiles p
                WHERE p.kind = 'person' AND p.status = 'active' AND p.id < $1 AND p.workspace_id = $21
+                 AND ($22::bigint IS NULL OR workspace_guest_sees($22, p.id))
                  AND (p.display_name ILIKE '%' || $19::text || '%' OR p.handle::text ILIKE $19 || '%')
                  AND (p.visible_to = 'public' OR ($4::int2 >= 1 AND p.visible_to <> 'private')
                       OR $4 = 2 OR p.account_id = $5::int8)
@@ -1109,6 +1129,7 @@ async fn named_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Resul
             named,
             &f.cond_last,
             workspace,
+            guest,
         )
         .fetch_all(db)
         .await?
@@ -1160,6 +1181,7 @@ async fn visible_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Res
         class,
         account,
         workspace,
+        guest,
         hide_dismissed,
         fetch_limit,
         ..
@@ -1173,6 +1195,7 @@ async fn visible_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Res
                       contactable_by AS "contactable_by: FieldAudience"
                FROM profiles
                WHERE kind = 'person' AND status = 'active' AND id < $1 AND workspace_id = $7
+                 AND ($8::bigint IS NULL OR workspace_guest_sees($8, profiles.id))
                  AND (visible_to = 'public' OR ($4::int2 >= 1 AND visible_to <> 'private')
                       OR $4 = 2 OR account_id = $5::int8)
                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = profiles.id AND b.blocked_id = $3)
@@ -1187,6 +1210,7 @@ async fn visible_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Res
             account,
             hide_dismissed,
             workspace,
+            guest,
         )
         .fetch_all(db)
         .await?
@@ -1202,6 +1226,7 @@ async fn filtered_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
         acting,
         class,
         workspace,
+        guest,
         hide_dismissed,
         scan,
         fetch_limit,
@@ -1271,6 +1296,7 @@ async fn filtered_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
                     CROSS JOIN LATERAL (SELECT * FROM profiles p WHERE p.id = c.profile_id) p
                     WHERE EXISTS (SELECT 1 FROM pick WHERE pick.n <= $16)
                       AND p.kind = 'person' AND p.status = 'active' AND p.workspace_id = $24
+                      AND ($25::bigint IS NULL OR workspace_guest_sees($25, p.id))
                       AND (p.visible_to = 'public' OR ($22::int2 >= 1 AND p.visible_to = 'members')
                            OR $22 = 2)
                       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)
@@ -1328,6 +1354,7 @@ async fn filtered_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
                                row_number() OVER (ORDER BY p.id DESC) = $17 AS edge
                         FROM profiles p
                         WHERE NOT EXISTS (SELECT 1 FROM pick WHERE pick.n <= $16) AND p.id < $1 AND p.workspace_id = $24
+                          AND ($25::bigint IS NULL OR workspace_guest_sees($25, p.id))
                         ORDER BY p.id DESC LIMIT $17
                     ) w
                     WHERE w.ok OR w.edge
@@ -1358,6 +1385,7 @@ async fn filtered_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
             class,
             hide_dismissed,
             workspace,
+            guest,
         )
         .fetch_all(db)
         .await?
@@ -1572,9 +1600,11 @@ pub(crate) async fn dismiss_profile(
     let acting = viewer.require_profile()?;
     let target = sqlx::query!(
         r#"SELECT account_id AS "account_id: Id" FROM profiles
-           WHERE id = $1 AND kind = 'person' AND workspace_id = $2"#,
+           WHERE id = $1 AND kind = 'person' AND workspace_id = $2
+             AND ($3::bigint IS NULL OR workspace_guest_sees($3, id))"#,
         id.get(),
         viewer.workspace_id.get(),
+        viewer.place().guest.map(Id::get),
     )
     .fetch_optional(state.db().rw())
     .await?

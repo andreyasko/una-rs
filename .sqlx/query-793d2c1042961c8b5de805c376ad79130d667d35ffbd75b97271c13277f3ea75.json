@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT account_id AS \"account_id: Id\" FROM profiles\n           WHERE id = $1 AND kind = 'person' AND workspace_id = $2",
+  "query": "SELECT account_id AS \"account: Id\" FROM profiles\n                   WHERE id = $1 AND kind IN ('person', 'organization') AND status = 'active'\n                     AND workspace_id = $2 AND ($3::bigint IS NULL OR workspace_guest_sees($3, id))",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "account_id: Id",
+        "name": "account: Id",
         "type_info": "Int8",
         "origin": {
           "Table": {
@@ -18,6 +18,7 @@
     "parameters": {
       "Left": [
         "Int8",
+        "Int8",
         "Int8"
       ]
     },
@@ -25,5 +26,5 @@
       false
     ]
   },
-  "hash": "28cf4bbc145b49bc2866ce531756cf35e96a4c56deb87f38845c780a3d0802d8"
+  "hash": "793d2c1042961c8b5de805c376ad79130d667d35ffbd75b97271c13277f3ea75"
 }

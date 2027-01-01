@@ -348,8 +348,11 @@ async fn viewed_profile(
         .await?
         .into_iter()
         .next()
-        .filter(|p| p.kind != ProfileKind::Group && p.workspace_id == viewer.workspace_id())
+        .filter(|p| p.kind != ProfileKind::Group)
         .ok_or(Error::not_found("profile"))?;
+    if !viewer.place().holds(state.db().ro(), &profile).await? {
+        return Err(Error::not_found("profile").into());
+    }
     // Their own they see whatever their standing, as the profile itself.
     let owner = viewer.account_id() == Some(profile.account_id) && !profile.status.over();
     if !owner {

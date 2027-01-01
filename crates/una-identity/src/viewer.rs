@@ -59,6 +59,11 @@ impl Viewer {
         self.profile_id.ok_or(Error::forbidden("profile_required"))
     }
 
+    /// Whose profiles the request may know of.
+    pub fn place(&self) -> crate::Place {
+        crate::Place::of(self)
+    }
+
     /// The Studio permissions the viewer's account holds through its
     /// Studio roles: which parts of Studio it may open.
     pub fn studio_permissions(&self, state: &AppState) -> std::collections::BTreeSet<&'static str> {
@@ -86,6 +91,17 @@ impl MaybeViewer {
     /// The workspace the request sees: a guest's is the site's own.
     pub fn workspace_id(&self) -> Id {
         self.0.as_ref().map_or(HOME_WORKSPACE, |v| v.workspace_id)
+    }
+
+    /// Whose profiles the request may know of.
+    pub fn place(&self) -> crate::Place {
+        self.0.as_ref().map_or(
+            crate::Place {
+                workspace: HOME_WORKSPACE,
+                guest: None,
+            },
+            Viewer::place,
+        )
     }
 }
 

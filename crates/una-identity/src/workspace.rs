@@ -144,6 +144,68 @@ impl SignupPlaces {
     }
 }
 
+/// Whose profiles a request may know of, groups with them: a workspace's, and
+/// for a guest of it only those they share a group or a conversation with
+/// (`workspace_guest_sees` in the database). Everything that names a profile
+/// by what a client sent, or lists profiles, takes one and applies both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    pub workspace: Id,
+    /// The acting profile, of a guest of the workspace.
+    pub guest: Option<Id>,
+}
+
+impl Place {
+    pub(crate) fn of(viewer: &crate::Viewer) -> Self {
+        Self {
+            workspace: viewer.workspace_id,
+            guest: viewer
+                .profile_id
+                .filter(|_| viewer.workspace_role == WorkspaceRole::Guest),
+        }
+    }
+
+    /// Whose profiles `profile` may know of, for what isn't a request of its
+    /// own.
+    pub async fn of_profile(db: impl PgExecutor<'_>, profile: Id) -> Result<Option<Self>> {
+        let row = sqlx::query!(
+            r#"SELECT workspace_id AS "workspace: Id", workspace_role = 'guest' AS "guest!"
+               FROM profiles WHERE id = $1"#,
+            profile.get(),
+        )
+        .fetch_optional(db)
+        .await?;
+        Ok(row.map(|r| Self {
+            workspace: r.workspace,
+            guest: r.guest.then_some(profile),
+        }))
+    }
+
+    /// Whether a profile already at hand is in it: no query but for a guest.
+    pub async fn holds(self, db: impl PgExecutor<'_>, profile: &crate::Profile) -> Result<bool> {
+        if profile.workspace_id != self.workspace {
+            return Ok(false);
+        }
+        match self.guest {
+            Some(_) => self.has(db, profile.id).await,
+            None => Ok(true),
+        }
+    }
+
+    /// Whether the profile `id` is in it.
+    pub async fn has(self, db: impl PgExecutor<'_>, id: Id) -> Result<bool> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM profiles WHERE id = $1 AND workspace_id = $2
+                 AND ($3::bigint IS NULL OR workspace_guest_sees($3, id))) AS "has!""#,
+            id.get(),
+            self.workspace.get(),
+            self.guest.map(Id::get),
+        )
+        .fetch_one(db)
+        .await?)
+    }
+}
+
 impl Placed {
     /// Whether being asked in was the approval a new profile may need.
     pub(crate) fn approved(&self) -> bool {

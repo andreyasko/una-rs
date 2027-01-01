@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.account_id AS \"account_id: Id\", p.kind AS \"kind: ProfileKind\",\n                  ARRAY(SELECT r.role FROM account_roles r\n                        WHERE r.account_id = p.account_id\n                          AND (r.expires_at IS NULL OR r.expires_at > now())\n                        UNION\n                        SELECT r.role FROM profile_roles r\n                        WHERE r.profile_id = p.id\n                          AND (r.expires_at IS NULL OR r.expires_at > now())) AS \"roles!\"\n           FROM profiles p WHERE p.id = $1 AND p.workspace_id = $2",
+  "query": "SELECT p.account_id AS \"account_id: Id\", p.kind AS \"kind: ProfileKind\",\n                  ARRAY(SELECT r.role FROM account_roles r\n                        WHERE r.account_id = p.account_id\n                          AND (r.expires_at IS NULL OR r.expires_at > now())\n                        UNION\n                        SELECT r.role FROM profile_roles r\n                        WHERE r.profile_id = p.id\n                          AND (r.expires_at IS NULL OR r.expires_at > now())) AS \"roles!\"\n           FROM profiles p WHERE p.id = $1 AND p.workspace_id = $2\n             AND ($3::bigint IS NULL OR workspace_guest_sees($3, p.id))",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,7 @@
     "parameters": {
       "Left": [
         "Int8",
+        "Int8",
         "Int8"
       ]
     },
@@ -55,5 +56,5 @@
       null
     ]
   },
-  "hash": "940e863c05c054dc3e3b2e3db435106d17f12989ba9c0da61af80c273ea7e54a"
+  "hash": "d4b032554be1810150dd201c166a6d220fabffc01847084f2957f683bd2d0ad0"
 }

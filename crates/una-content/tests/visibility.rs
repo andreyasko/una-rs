@@ -185,7 +185,7 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
             .await
             .unwrap();
     }
-    sqlx::query("INSERT INTO workspaces (id, name) VALUES (2, 'Second')")
+    sqlx::query("INSERT INTO workspaces (id, name, slug) VALUES (2, 'Second', 'second')")
         .execute(&pool)
         .await
         .unwrap();
@@ -378,6 +378,8 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
                 .collect();
             viewers.push(ViewerCtx {
                 workspace: Some(Id::from_raw(workspace(me))),
+                // One of them is there for their contexts alone.
+                guest: me == 5,
                 signed_in: true,
                 acting: Some(Id::from_raw(me)),
                 owned,

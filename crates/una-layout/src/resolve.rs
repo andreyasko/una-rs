@@ -955,7 +955,11 @@ async fn profile_page(
     let profile = una_identity::load_profiles_by_ids(state, &[id])
         .await?
         .into_iter()
-        .find(|p| p.id == id && p.workspace_id == viewer.workspace_id() && !p.status.over());
+        .find(|p| p.id == id && !p.status.over());
+    let profile = match profile {
+        Some(p) if viewer.place().holds(state.db().ro(), &p).await? => Some(p),
+        _ => None,
+    };
     Ok(profile
         .and_then(|p| types.of_kind(p.kind.as_str()))
         .map(|ty| (vec![ty.segment.to_owned(), id.to_string()], None)))

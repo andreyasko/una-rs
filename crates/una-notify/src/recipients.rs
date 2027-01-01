@@ -31,6 +31,7 @@ async fn contexts(state: &AppState, profiles: &[Id]) -> Result<Vec<ViewerCtx>> {
             let memberships = memberships.remove(&profile).unwrap_or_default();
             ViewerCtx {
                 workspace: Some(beside.workspace),
+                guest: beside.guest,
                 signed_in: true,
                 acting: Some(profile),
                 owned: beside.owned,

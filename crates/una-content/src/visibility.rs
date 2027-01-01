@@ -42,6 +42,9 @@ pub struct ViewerCtx {
     pub private: Option<una_acl::Elevation>,
     /// The open elevation of `content.view_picks`, whose reads are audited.
     pub picks: Option<una_acl::Elevation>,
+    /// The acting profile is a guest of its workspace: nothing outside
+    /// `contexts` is there for it but its own.
+    pub guest: bool,
     /// Contexts the acting profile is an active member of.
     pub contexts: Vec<Id>,
     /// Those of `contexts` whose content it moderates: none while its
@@ -107,6 +110,7 @@ impl ViewerCtx {
         };
         Ok(Self {
             workspace: Some(viewer.workspace_id),
+            guest: viewer.place().guest.is_some(),
             signed_in: true,
             acting: viewer.profile_id,
             owned: standing.owned,
@@ -133,6 +137,15 @@ impl ViewerCtx {
 
     pub fn owns(&self, author: Id) -> bool {
         self.owned.contains(&author)
+    }
+
+    /// Whether an item is where the viewer is let in, whatever its audience:
+    /// everything in their workspace, or for a guest of it what is in their
+    /// contexts. A gate answers for what is behind it.
+    fn reaches(&self, item: &ContentMeta) -> bool {
+        !self.guest
+            || item.gate.is_some()
+            || item.context_id.is_some_and(|c| self.contexts.contains(&c))
     }
 }
 
@@ -214,6 +227,9 @@ pub fn can_view(viewer: &ViewerCtx, item: &ContentMeta, ties: &Ties) -> bool {
     if viewer.owns(item.author_id) {
         return true;
     }
+    if !viewer.reaches(item) {
+        return false;
+    }
     if item.state != ContentState::Published || item.moderation != Moderation::Approved {
         return false;
     }
@@ -281,13 +297,14 @@ pub enum ViewerValues<'a> {
 
 /// The record columns [`ViewerValues::Columns`] reads, for
 /// `jsonb_to_recordset(...) AS v(<these>, ...)`.
-pub const VIEWER_COLUMNS: &str = "workspace bigint, signed_in boolean, acting bigint, owned bigint[], contexts bigint[], roles text[]";
+pub const VIEWER_COLUMNS: &str = "workspace bigint, guest boolean, signed_in boolean, acting bigint, owned bigint[], contexts bigint[], roles text[]";
 
 /// One viewer as a row for [`VIEWER_COLUMNS`]; add your own keys to it.
 pub fn viewer_row(viewer: &ViewerCtx) -> serde_json::Map<String, serde_json::Value> {
     let ids = |ids: &[Id]| ids.iter().map(|id| id.get()).collect::<Vec<_>>();
     let mut row = serde_json::Map::new();
     row.insert("workspace".into(), viewer.workspace.map(Id::get).into());
+    row.insert("guest".into(), viewer.guest.into());
     row.insert("signed_in".into(), viewer.signed_in.into());
     row.insert("acting".into(), viewer.acting.map(Id::get).into());
     row.insert("owned".into(), ids(&viewer.owned).into());
@@ -313,6 +330,20 @@ impl ViewerValues<'_> {
             }
             Self::Columns(v) => {
                 query.push(format!("{}.workspace", safe_alias(v)));
+            }
+        }
+    }
+
+    /// Whether the viewer is a guest of the workspace, who reaches nothing
+    /// outside their contexts, as a `boolean`. A gate asks it where it lets
+    /// in more than members.
+    pub fn push_guest(self, query: &mut QueryBuilder<Postgres>) {
+        match self {
+            Self::Bound(v) => {
+                query.push(if v.guest { "TRUE" } else { "FALSE" });
+            }
+            Self::Columns(v) => {
+                query.push(format!("{}.guest", safe_alias(v)));
             }
         }
     }
@@ -442,6 +473,16 @@ pub(crate) fn push_rule(
             format!(" OR ({c}.state IN ('published', 'scheduled', 'processing')")
         }
     });
+    if !matches!(viewer, ViewerValues::Bound(v) if !v.guest) {
+        query.push(" AND (NOT ");
+        viewer.push_guest(query);
+        // No context is a no, and not null, which would be no answer.
+        query.push(format!(
+            " OR {c}.gate IS NOT NULL OR ({c}.context_id IS NOT NULL AND {c}.context_id = ANY("
+        ));
+        viewer.push_ids(query, "contexts", |v| &v.contexts);
+        query.push(")))");
+    }
     query.push(format!(
         " AND ({c}.anonymous OR NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = "
     ));

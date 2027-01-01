@@ -698,13 +698,15 @@ impl ContextProvider for GroupContexts {
             let current = membership(&mut conn, context, profile).await?;
             let Some(role) = current.and_then(|m| m.active_role()) else {
                 // Outsiders can't learn that a secret group exists, nor one
-                // of another workspace, where nobody of this one is invited.
+                // of another workspace, where nobody of this one is invited,
+                // nor a workspace's guest that any does.
                 let invited = current.is_some_and(|m| m.status == Status::Invited);
-                if !invited
-                    && (group.visibility == Seen::Secret
-                        || una_identity::workspace_of(&mut *conn, profile).await?
-                            != una_identity::workspace_of(&mut *conn, context).await?)
-                {
+                let place = una_identity::Place::of_profile(&mut *conn, profile).await?;
+                let Some(place) = place.filter(|_| group.visibility != Seen::Secret || invited)
+                else {
+                    return Err(Error::not_found("group"));
+                };
+                if !place.has(&mut *conn, context).await? {
                     return Err(Error::not_found("group"));
                 }
                 return Err(Error::forbidden("not_a_member"));

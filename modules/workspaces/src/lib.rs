@@ -56,6 +56,7 @@ impl Module for WorkspacesModule {
         r.requires::<una_acl::Acl>();
         r.requires::<SignupChecks>();
         r.requires::<SignupPlaces>();
+        r.requires::<una_identity::deletion::ProfileDeletionChecks>();
         r.settings::<WorkspacesSettings>();
         r.install(|state: AppState| async move {
             state

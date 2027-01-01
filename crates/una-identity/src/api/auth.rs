@@ -348,6 +348,16 @@ pub(crate) async fn create_account(
         )
         .await?;
     }
+    announce_account(conn, state, account_id, profile_id).await?;
+    Ok((account_id, profile))
+}
+
+async fn announce_account(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account_id: Id,
+    profile_id: Id,
+) -> una_core::Result<()> {
     publish(
         &mut *conn,
         state.ids(),
@@ -367,7 +377,7 @@ pub(crate) async fn create_account(
         },
     )
     .await?;
-    Ok((account_id, profile))
+    Ok(())
 }
 
 /// A profile to add to an account.

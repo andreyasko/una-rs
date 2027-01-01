@@ -131,7 +131,7 @@ async fn create_invite(
     let token = new_token()?;
     let id = state.new_id()?;
     let name = match &email {
-        Some(_) => una_identity::load_profile(state.db(), viewer.workspace_id, inviter)
+        Some(_) => una_identity::load_profile(state.db(), viewer.place(), inviter)
             .await?
             .map(|p| p.display_name)
             .unwrap_or_default(),

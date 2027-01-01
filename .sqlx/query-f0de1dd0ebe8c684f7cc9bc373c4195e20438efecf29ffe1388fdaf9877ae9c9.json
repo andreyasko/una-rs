@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", workspace_id AS \"workspace_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at,\n                  featured_at IS NOT NULL AS \"featured!\",\n                  visible_to AS \"visible_to: FieldAudience\",\n                  contactable_by AS \"contactable_by: FieldAudience\",\n                  EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $2 AND blocked_id = p.id) AS \"blocks!\",\n                  EXISTS (SELECT 1 FROM blocks WHERE blocker_id = p.id AND blocked_id = $2) AS \"blocked_by!\"\n           FROM profiles p WHERE id = $1 AND workspace_id = $3",
+  "query": "SELECT id AS \"id: Id\", account_id AS \"account_id: Id\", workspace_id AS \"workspace_id: Id\", kind AS \"kind: ProfileKind\",\n                  handle::text AS handle, display_name, about, status AS \"status: ProfileStatus\",\n                  avatar_media_id AS \"avatar: ImagePath\", cover_media_id AS \"cover: ImagePath\", created_at, featured_at IS NOT NULL AS \"featured!\",\n                  visible_to AS \"visible_to: FieldAudience\", false AS \"restricted!\",\n                  contactable_by AS \"contactable_by: FieldAudience\"\n           FROM profiles WHERE id = $1 AND workspace_id = $2\n             AND ($3::bigint IS NULL OR workspace_guest_sees($3, id))",
   "describe": {
     "columns": [
       {
@@ -177,6 +177,12 @@
       },
       {
         "ordinal": 13,
+        "name": "restricted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
         "name": "contactable_by: FieldAudience",
         "type_info": {
           "Custom": {
@@ -200,18 +206,6 @@
             "name": "contactable_by"
           }
         }
-      },
-      {
-        "ordinal": 14,
-        "name": "blocks!",
-        "type_info": "Bool",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 15,
-        "name": "blocked_by!",
-        "type_info": "Bool",
-        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -235,10 +229,9 @@
       false,
       null,
       false,
-      false,
       null,
-      null
+      false
     ]
   },
-  "hash": "af926f8affd200d8468d334577c8118ad2721caf8dcd98b9eb302d040d658a9b"
+  "hash": "f0de1dd0ebe8c684f7cc9bc373c4195e20438efecf29ffe1388fdaf9877ae9c9"
 }

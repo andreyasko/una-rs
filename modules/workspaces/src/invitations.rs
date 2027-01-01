@@ -496,6 +496,7 @@ pub struct WorkspaceInvitationCheck {
 /// Whether an invitation can still be taken, and what it is to.
 #[utoipa::path(
     post, path = "/workspaces/invitations/check", tag = "workspaces", operation_id = "checkWorkspaceInvitation",
+    extensions(("x-una-secret" = json!(true))),
     security((), ("session" = []), ("bearer" = [])), request_body = CheckWorkspaceInvitation,
     responses((status = 200, body = WorkspaceInvitationCheck), (status = 429, body = Problem, content_type = "application/problem+json")),
 )]
@@ -567,6 +568,7 @@ impl Validate for AcceptWorkspaceInvitation {
 /// as it did: `PUT /me/active-profile` goes there.
 #[utoipa::path(
     post, path = "/workspaces/invitations/accept", tag = "workspaces", operation_id = "acceptWorkspaceInvitation",
+    extensions(("x-una-secret" = json!(true))),
     request_body = AcceptWorkspaceInvitation,
     responses(
         (status = 200, body = Workspace),

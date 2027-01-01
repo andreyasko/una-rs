@@ -2,6 +2,7 @@
 -- and its people a role there: these are apart from the site's roles.
 ALTER TABLE workspaces ADD COLUMN slug text UNIQUE
     CHECK (slug ~ '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])$');
+ALTER TABLE workspaces ADD CONSTRAINT workspaces_have_an_address CHECK (id = 1 OR slug IS NOT NULL);
 
 CREATE TYPE workspace_role AS ENUM ('owner', 'admin', 'member', 'guest');
 

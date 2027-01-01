@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id AS \"id: Id\", p.account_id AS \"account_id: Id\",\n                  p.contactable_by AS \"contactable_by: FieldAudience\"\n           FROM profiles p JOIN accounts a ON a.id = p.account_id\n           WHERE p.id = ANY($1) AND p.status = 'active' AND p.kind <> 'group' AND a.status = 'active'\n             AND p.workspace_id = $2",
+  "query": "SELECT p.id AS \"id: Id\", p.account_id AS \"account_id: Id\",\n                  p.contactable_by AS \"contactable_by: FieldAudience\"\n           FROM profiles p JOIN accounts a ON a.id = p.account_id\n           WHERE p.id = ANY($1) AND p.status = 'active' AND p.kind <> 'group' AND a.status = 'active'\n             AND p.workspace_id = $2 AND ($3::bigint IS NULL OR workspace_guest_sees($3, p.id))",
   "describe": {
     "columns": [
       {
@@ -55,6 +55,7 @@
     "parameters": {
       "Left": [
         "Int8Array",
+        "Int8",
         "Int8"
       ]
     },
@@ -64,5 +65,5 @@
       false
     ]
   },
-  "hash": "be1d28dd39f17e24e3a758bce329541060dc58d9b5b0de6f2fb1a3cd00064e72"
+  "hash": "f6fc4de1cff0ca48a19eb1233a9027e5f0cc33fa69fae4df5eeb42b0ebf38fc6"
 }

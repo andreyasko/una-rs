@@ -411,6 +411,7 @@ async fn matching(
                   similarity(p.display_name, $2) AS "alike!"
            FROM profiles p
            WHERE p.status = 'active' AND p.kind <> 'group' AND p.workspace_id = $24
+             AND ($25::bigint IS NULL OR workspace_guest_sees($25, p.id))
              AND ($5::text IS NULL OR p.kind::text = $5)
              AND (p.visible_to = 'public' OR ($18::int2 >= 1 AND p.visible_to <> 'private')
                   OR $18 = 2 OR p.account_id = $19::int8)
@@ -465,6 +466,7 @@ async fn matching(
         after.map(|Rank(_, alike, _)| alike),
         after.map(|Rank(_, _, id)| id.get()),
         viewer.workspace_id().get(),
+        viewer.place().guest.map(Id::get),
     )
     .fetch_all(state.db().ro())
     .await

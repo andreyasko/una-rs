@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id AS \"id: Id\", p.account_id AS \"account_id: Id\", p.workspace_id AS \"workspace_id: Id\", p.kind AS \"kind: ProfileKind\",\n                      p.handle::text AS handle, p.display_name, p.about, p.status AS \"status: ProfileStatus\",\n                      p.avatar_media_id AS \"avatar: ImagePath\", p.cover_media_id AS \"cover: ImagePath\", p.created_at,\n                      p.featured_at IS NOT NULL AS \"featured!\",\n                      p.visible_to AS \"visible_to: FieldAudience\", false AS \"restricted!\",\n                      p.contactable_by AS \"contactable_by: FieldAudience\"\n               FROM profiles p\n               WHERE p.kind = 'person' AND p.status = 'active' AND p.id < $1 AND p.workspace_id = $21\n                 AND (p.display_name ILIKE '%' || $19::text || '%' OR p.handle::text ILIKE $19 || '%')\n                 AND (p.visible_to = 'public' OR ($4::int2 >= 1 AND p.visible_to <> 'private')\n                      OR $4 = 2 OR p.account_id = $5::int8)\n                 AND ($7::int4 = 0 OR p.visible_to = 'public'\n                      OR ($4 >= 1 AND p.visible_to = 'members') OR $4 = 2)\n                 AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)\n                                                        OR (b.blocker_id = $3 AND b.blocked_id = p.id))\n                 AND NOT ($6::bool AND EXISTS (SELECT 1 FROM dismissed_profiles d\n                                               WHERE d.profile_id = $3 AND d.dismissed_id = p.id))\n                 AND NOT EXISTS (\n                     SELECT 1 FROM UNNEST($16::int8[], $17::int2[], $18::int4[], $20::int4[]) AS q(f, r, s, e)\n                     WHERE NOT EXISTS (\n                         SELECT 1 FROM profile_field_values v\n                         WHERE v.profile_id = p.id AND v.field_id = q.f\n                           AND (q.r = 3 OR (q.r >= 1 AND v.audience = 'public') OR (q.r = 2 AND v.audience = 'members'))\n                           AND EXISTS (\n                               SELECT 1\n                               FROM UNNEST(($8::text[])[q.s:q.e], ($9::float8[])[q.s:q.e], ($10::float8[])[q.s:q.e],\n                                           ($11::date[])[q.s:q.e], ($12::date[])[q.s:q.e], ($13::timestamptz[])[q.s:q.e],\n                                           ($14::timestamptz[])[q.s:q.e], ($15::bool[])[q.s:q.e])\n                                    AS c(t, nl, nh, dl, dh, sl, sh, b)\n                               WHERE (c.t IS NULL OR v.t = c.t)\n                                 AND (c.nl IS NULL OR v.n >= c.nl) AND (c.nh IS NULL OR v.n <= c.nh)\n                                 AND (c.dl IS NULL OR v.d >= c.dl) AND (c.dh IS NULL OR v.d <= c.dh)\n                                 AND (c.sl IS NULL OR v.ts >= c.sl) AND (c.sh IS NULL OR v.ts <= c.sh)\n                                 AND (c.b IS NULL OR v.b = c.b))))\n               ORDER BY p.id DESC LIMIT $2",
+  "query": "SELECT p.id AS \"id: Id\", p.account_id AS \"account_id: Id\", p.workspace_id AS \"workspace_id: Id\", p.kind AS \"kind: ProfileKind\",\n                  p.handle::text AS handle, p.display_name, p.about, p.status AS \"status: ProfileStatus\",\n                  p.avatar_media_id AS \"avatar: ImagePath\", p.cover_media_id AS \"cover: ImagePath\", p.created_at,\n                  p.featured_at IS NOT NULL AS \"featured!\",\n                  p.visible_to AS \"visible_to: FieldAudience\", false AS \"restricted!\",\n                  p.contactable_by AS \"contactable_by: FieldAudience\",\n                  COALESCE(p.handle::text = lower($2), false) AS \"exact!\",\n                  similarity(p.display_name, $2) AS \"alike!\"\n           FROM profiles p\n           WHERE p.status = 'active' AND p.kind <> 'group' AND p.workspace_id = $24\n             AND ($25::bigint IS NULL OR workspace_guest_sees($25, p.id))\n             AND ($5::text IS NULL OR p.kind::text = $5)\n             AND (p.visible_to = 'public' OR ($18::int2 >= 1 AND p.visible_to <> 'private')\n                  OR $18 = 2 OR p.account_id = $19::int8)\n             AND ($20::int4 = 0 OR p.visible_to = 'public'\n                  OR ($18 >= 1 AND p.visible_to = 'members') OR $18 = 2)\n             AND (p.display_name ILIKE '%' || $1 || '%' OR p.handle::text ILIKE $1 || '%' OR p.display_name % $2)\n             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)\n                                                    OR (b.blocker_id = $3 AND b.blocked_id = p.id))\n             AND NOT EXISTS (\n                 SELECT 1 FROM UNNEST($14::int8[], $15::int2[], $16::int4[], $17::int4[]) AS q(f, r, s, e)\n                 WHERE NOT EXISTS (\n                     SELECT 1 FROM profile_field_values v\n                     WHERE v.profile_id = p.id AND v.field_id = q.f\n                       AND (q.r = 3 OR (q.r >= 1 AND v.audience = 'public') OR (q.r = 2 AND v.audience = 'members'))\n                       AND EXISTS (\n                           SELECT 1\n                           FROM UNNEST(($6::text[])[q.s:q.e], ($7::float8[])[q.s:q.e], ($8::float8[])[q.s:q.e],\n                                       ($9::date[])[q.s:q.e], ($10::date[])[q.s:q.e], ($11::timestamptz[])[q.s:q.e],\n                                       ($12::timestamptz[])[q.s:q.e], ($13::bool[])[q.s:q.e])\n                                AS c(t, nl, nh, dl, dh, sl, sh, b)\n                           WHERE (c.t IS NULL OR v.t = c.t)\n                             AND (c.nl IS NULL OR v.n >= c.nl) AND (c.nh IS NULL OR v.n <= c.nh)\n                             AND (c.dl IS NULL OR v.d >= c.dl) AND (c.dh IS NULL OR v.d <= c.dh)\n                             AND (c.sl IS NULL OR v.ts >= c.sl) AND (c.sh IS NULL OR v.ts <= c.sh)\n                             AND (c.b IS NULL OR v.b = c.b))))\n             AND ($21::bool IS NULL\n                  OR (COALESCE(p.handle::text = lower($2), false), similarity(p.display_name, $2), -p.id)\n                     < ($21, $22::float4, -$23::int8))\n           ORDER BY COALESCE(p.handle::text = lower($2), false) DESC, similarity(p.display_name, $2) DESC, p.id\n           LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -206,17 +206,27 @@
             "name": "contactable_by"
           }
         }
+      },
+      {
+        "ordinal": 15,
+        "name": "exact!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "alike!",
+        "type_info": "Float4",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
+        "Text",
+        "Text",
         "Int8",
         "Int8",
-        "Int8",
-        "Int2",
-        "Int8",
-        "Bool",
-        "Int4",
+        "Text",
         "TextArray",
         "Float8Array",
         "Float8Array",
@@ -228,8 +238,14 @@
         "Int8Array",
         "Int2Array",
         "Int4Array",
-        "Text",
         "Int4Array",
+        "Int2",
+        "Int8",
+        "Int4",
+        "Bool",
+        "Float4",
+        "Int8",
+        "Int8",
         "Int8"
       ]
     },
@@ -248,8 +264,10 @@
       null,
       false,
       null,
-      false
+      false,
+      null,
+      null
     ]
   },
-  "hash": "e9b8dd99331fd8f1de0bfb233fb73d8330b2b21ea0e0deb1a98411b8b3f1e32e"
+  "hash": "1753ebe78b6bc2b07585e640ae4193cd69ab62a4922887ee7bec8eac275300db"
 }

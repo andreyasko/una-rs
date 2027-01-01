@@ -130,6 +130,10 @@ pub async fn resolve_audience(
     requested: Option<Audience>,
     picks: Requested<'_>,
 ) -> Result<Shared> {
+    if context.is_none() && is_guest(state, author).await? {
+        // A guest of a workspace is there for the groups they were asked into.
+        return Err(Error::forbidden("guests_post_in_groups"));
+    }
     let audience = match (context, requested) {
         // In a group the group decides, from what was asked for or from
         // `public`, as before a profile had a default.
@@ -158,6 +162,11 @@ pub async fn resolve_audience(
     };
     let picks = check_picks(state, author, audience, picks, &Picks::default()).await?;
     Ok(Shared { audience, picks })
+}
+
+async fn is_guest(state: &AppState, profile: Id) -> Result<bool> {
+    let place = una_identity::Place::of_profile(state.db().rw(), profile).await?;
+    Ok(place.is_some_and(|place| place.guest.is_some()))
 }
 
 /// The audience and picks an edit of `item` gives it, with what the item has

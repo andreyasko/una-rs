@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT g.id AS \"id: Id\", g.member_count FROM groups g JOIN profiles p ON p.id = g.id\n           WHERE g.visibility <> 'secret' AND p.status = 'active' AND p.workspace_id = $6\n             AND (NOT $4 OR p.featured_at IS NOT NULL)\n             AND ($5::text IS NULL OR p.display_name ILIKE '%' || $5 || '%' OR p.handle::text ILIKE $5 || '%')\n             AND (g.member_count, g.id) < (COALESCE($1::int, 2147483647), $2)\n           ORDER BY g.member_count DESC, g.id DESC LIMIT $3",
+  "query": "SELECT g.id AS \"id: Id\", g.member_count FROM groups g JOIN profiles p ON p.id = g.id\n           WHERE g.visibility <> 'secret' AND p.status = 'active' AND p.workspace_id = $6\n             AND ($7::bigint IS NULL OR workspace_guest_sees($7, g.id))\n             AND (NOT $4 OR p.featured_at IS NOT NULL)\n             AND ($5::text IS NULL OR p.display_name ILIKE '%' || $5 || '%' OR p.handle::text ILIKE $5 || '%')\n             AND (g.member_count, g.id) < (COALESCE($1::int, 2147483647), $2)\n           ORDER BY g.member_count DESC, g.id DESC LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -33,6 +33,7 @@
         "Int8",
         "Bool",
         "Text",
+        "Int8",
         "Int8"
       ]
     },
@@ -41,5 +42,5 @@
       false
     ]
   },
-  "hash": "d0f62b165e226d66e6811c3b32048b58e242d31320669e9ffb7874144cc3c352"
+  "hash": "3f45cc41f8558bfe442b0b04fa14d229bc71ea7f5dec36b41d72874126a5dec9"
 }

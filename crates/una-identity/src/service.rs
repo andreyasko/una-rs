@@ -11,6 +11,7 @@ use una_db::Db;
 use una_kernel::{AppState, publish};
 use utoipa::ToSchema;
 
+use crate::Place;
 use crate::crypto;
 use crate::fields::FieldAudience;
 use crate::model::{AccountStatus, ProfileKind, ProfileStatus, SessionKind, TokenPurpose};
@@ -125,8 +126,8 @@ pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
 
 /// A profile as it is, `about` and `cover` included whatever `visible_to`
 /// says: for its owner, for writes, and for reads that go on to check who
-/// asks ([`crate::may_view`]). One of another workspace isn't there.
-pub async fn load_profile(db: &Db, workspace: Id, id: Id) -> Result<Option<Profile>> {
+/// asks ([`crate::may_view`]). One out of `place` isn't there.
+pub async fn load_profile(db: &Db, place: Place, id: Id) -> Result<Option<Profile>> {
     Ok(sqlx::query_as!(
         Profile,
         r#"SELECT id AS "id: Id", account_id AS "account_id: Id", workspace_id AS "workspace_id: Id", kind AS "kind: ProfileKind",
@@ -134,9 +135,11 @@ pub async fn load_profile(db: &Db, workspace: Id, id: Id) -> Result<Option<Profi
                   avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
                   visible_to AS "visible_to: FieldAudience", false AS "restricted!",
                   contactable_by AS "contactable_by: FieldAudience"
-           FROM profiles WHERE id = $1 AND workspace_id = $2"#,
+           FROM profiles WHERE id = $1 AND workspace_id = $2
+             AND ($3::bigint IS NULL OR workspace_guest_sees($3, id))"#,
         id.get(),
-        workspace.get(),
+        place.workspace.get(),
+        place.guest.map(Id::get),
     )
     .fetch_optional(db.ro())
     .await?)
@@ -208,7 +211,7 @@ impl FacingRow {
 /// in the same one query. No block is read for a guest (`None`).
 pub async fn load_profile_facing(
     db: &Db,
-    workspace: Id,
+    place: Place,
     id: Id,
     acting: Option<Id>,
 ) -> Result<Option<(Profile, Blocking)>> {
@@ -222,10 +225,12 @@ pub async fn load_profile_facing(
                   contactable_by AS "contactable_by: FieldAudience",
                   EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $2 AND blocked_id = p.id) AS "blocks!",
                   EXISTS (SELECT 1 FROM blocks WHERE blocker_id = p.id AND blocked_id = $2) AS "blocked_by!"
-           FROM profiles p WHERE id = $1 AND workspace_id = $3"#,
+           FROM profiles p WHERE id = $1 AND workspace_id = $3
+             AND ($4::bigint IS NULL OR workspace_guest_sees($4, p.id))"#,
         id.get(),
         acting.map(Id::get),
-        workspace.get(),
+        place.workspace.get(),
+        place.guest.map(Id::get),
     )
     .fetch_optional(db.ro())
     .await?
@@ -235,7 +240,7 @@ pub async fn load_profile_facing(
 /// [`load_profile_facing`] by handle.
 pub(crate) async fn load_profile_by_handle_facing(
     db: &Db,
-    workspace: Id,
+    place: Place,
     handle: &str,
     acting: Option<Id>,
 ) -> Result<Option<(Profile, Blocking)>> {
@@ -249,10 +254,12 @@ pub(crate) async fn load_profile_by_handle_facing(
                   contactable_by AS "contactable_by: FieldAudience",
                   EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $2 AND blocked_id = p.id) AS "blocks!",
                   EXISTS (SELECT 1 FROM blocks WHERE blocker_id = p.id AND blocked_id = $2) AS "blocked_by!"
-           FROM profiles p WHERE handle = ($1::text)::citext AND workspace_id = $3"#,
+           FROM profiles p WHERE handle = ($1::text)::citext AND workspace_id = $3
+             AND ($4::bigint IS NULL OR workspace_guest_sees($4, p.id))"#,
         handle,
         acting.map(Id::get),
-        workspace.get(),
+        place.workspace.get(),
+        place.guest.map(Id::get),
     )
     .fetch_optional(db.ro())
     .await?
@@ -861,6 +868,8 @@ pub async fn account_profile_ids(db: impl PgExecutor<'_>, account_id: Id) -> Res
 #[derive(Debug, Clone)]
 pub struct Beside {
     pub workspace: Id,
+    /// It is a guest of it.
+    pub guest: bool,
     pub owned: Vec<Id>,
 }
 
@@ -871,6 +880,7 @@ pub async fn owned_beside(db: &Db, profiles: &[Id]) -> Result<HashMap<Id, Beside
     let ids: Vec<i64> = profiles.iter().map(|id| id.get()).collect();
     let rows = sqlx::query!(
         r#"SELECT p.id AS "id: Id", p.workspace_id AS "workspace: Id",
+                  p.workspace_role = 'guest' AS "guest!",
                   ARRAY(SELECT o.id FROM profiles o
                         WHERE o.account_id = p.account_id AND o.workspace_id = p.workspace_id
                           AND o.kind <> 'group' AND o.status NOT IN ('deleted', 'left'))
@@ -884,8 +894,12 @@ pub async fn owned_beside(db: &Db, profiles: &[Id]) -> Result<HashMap<Id, Beside
         .into_iter()
         .map(|r| {
             let owned = r.owned.into_iter().map(Id::from_raw).collect();
-            let workspace = r.workspace;
-            (r.id, Beside { workspace, owned })
+            let beside = Beside {
+                workspace: r.workspace,
+                guest: r.guest,
+                owned,
+            };
+            (r.id, beside)
         })
         .collect())
 }

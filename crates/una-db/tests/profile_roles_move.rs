@@ -153,7 +153,9 @@ async fn account_roles_move_to_profiles(pool: PgPool) {
             "member",
             "premium",
             "moderator",
-            "admin"
+            "admin",
+            "workspace_guest",
+            "workspace_admin",
         ]
     );
     let mut positions: Vec<i32> = order.iter().map(|(_, p)| *p).collect();

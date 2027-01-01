@@ -35,5 +35,5 @@ CREATE TRIGGER accounts_deleted_forget_workspace_invitations
     AFTER UPDATE OF status, email ON accounts
     FOR EACH ROW
     WHEN (NEW.status = 'deleted' AND OLD.email_verified_at IS NOT NULL
-          AND NEW.email IS DISTINCT FROM OLD.email)
+          AND lower(NEW.email::text) IS DISTINCT FROM lower(OLD.email::text))
     EXECUTE FUNCTION workspace_invitations_forget_address();

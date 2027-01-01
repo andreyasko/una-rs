@@ -281,7 +281,7 @@ pub async fn page_to_change(
     viewer: &Viewer,
     id: Id,
 ) -> Result<(sqlx::Transaction<'static, sqlx::Postgres>, PageToChange)> {
-    let profile = load_profile(state.db(), viewer.workspace_id, id)
+    let profile = load_profile(state.db(), viewer.place(), id)
         .await?
         .ok_or(Error::not_found("profile"))?;
     let posted_into = state

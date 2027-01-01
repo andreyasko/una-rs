@@ -484,7 +484,7 @@ async fn leaving_ends_it_and_coming_back_resumes(pool: PgPool) {
         .filter(|w| w["left"] == json!(true))
         .map(|w| text(w, "profile_id"))
         .collect();
-    assert_eq!(left, [profile.clone()]);
+    assert_eq!(left, std::slice::from_ref(&profile));
     assert_eq!(roles(&app, &ana.member, w).await.len(), 1);
 
     // Asked back, he has the profile he had.

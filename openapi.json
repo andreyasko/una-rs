@@ -10679,7 +10679,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "The site's member roles in display order, with how many accounts hold\neach (given to the account or to one of its profiles).",
+        "summary": "The site's member roles in display order, with how many accounts hold\neach (given to the account or to one of its profiles). The two that come\nwith a part in a workspace are left out while the site has only its own.",
         "operationId": "listRoles",
         "responses": {
           "200": {
@@ -38469,11 +38469,6 @@
                 }
               }
             },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            },
             "description": "OK."
           },
           "401": {
@@ -38487,11 +38482,6 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
             }
           },
           "409": {
@@ -38502,11 +38492,6 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
-            },
-            "headers": {
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
             }
           },
           "422": {
@@ -38516,11 +38501,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
               }
             }
           },
@@ -38554,11 +38534,7 @@
             "bearer": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ]
+        "x-una-secret": true
       }
     },
     "/workspaces/invitations/check": {
@@ -38585,11 +38561,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/WorkspaceInvitationCheck"
                 }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
               }
             },
             "description": "OK."
@@ -38625,11 +38596,7 @@
             "bearer": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ]
+        "x-una-secret": true
       }
     },
     "/workspaces/{id}": {
@@ -54134,6 +54101,7 @@
           "field_values_dont_fit",
           "gone",
           "group_limit",
+          "guests_post_in_groups",
           "handle_taken",
           "has_subcategories",
           "home_only",

@@ -13,6 +13,29 @@ follow the policy.
 Each release was checked by comparing `openapi.json` at its tag with the one
 before, and by reading the commits between them.
 
+## Unreleased
+
+- New: workspaces, where a site lets people make them
+  (`features.workspaces_enabled` in `getClientConfiguration`; off by
+  default). `createWorkspace`, `listMyWorkspaces`, `getWorkspace` and
+  `updateWorkspace`; its people with `listWorkspaceMembers`,
+  `setWorkspaceRole` and `removeWorkspaceMember`, which is also how one
+  leaves; `inviteToWorkspace`, `listWorkspaceInvitations` and
+  `revokeWorkspaceInvitation` for who runs it, `checkWorkspaceInvitation`
+  and `acceptWorkspaceInvitation` for who was asked; and
+  `getWorkspaceUsage`. A request sees the workspace its acting profile is
+  in, and `setActiveProfile` goes to another. Somebody without an account
+  gives `register` the invitation's code as `invite`. How it works is in
+  [workspaces.md](workspaces.md).
+- New: a profile's `status` may be `left`: its person is out of the
+  workspace, and what they wrote stays.
+- New: the problem codes `guests_post_in_groups`, `home_only`,
+  `invitation_ended`, `invitation_other_address`, `one_profile`,
+  `workspace_limit`, `workspace_required` and `workspaces_off`.
+- New: a workspace's guest sees the groups they are in, the people in them
+  and their own conversations; the rest of it answers as what doesn't
+  exist.
+
 ## 0.7.0 (31 December 2026)
 
 - New: threads. A group's admins make channels (`listThreadChannels`,

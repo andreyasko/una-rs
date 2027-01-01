@@ -24,7 +24,7 @@ export function Members(props: { children: JSX.Element }): JSX.Element {
             </Match>
             <Match when={me() === null}>
                 <NotFound mark="·" ui="members-only" title={t('web.members.sign_in.title')} text={t('web.members.sign_in.text')}>
-                    <a class="button primary" href={`/sign-in?next=${encodeURIComponent(location.pathname)}`} data-ui="members-sign-in">
+                    <a class="button primary" href={`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`} data-ui="members-sign-in">
                         {t('menu.sign_in')}
                     </a>
                 </NotFound>

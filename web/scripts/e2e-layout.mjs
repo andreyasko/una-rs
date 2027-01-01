@@ -21,6 +21,8 @@ export async function layoutChecks(ctx) {
     const profile = (await api('GET', '/me', undefined, me.token)).active_profile_id;
     const theirs = (await api('GET', '/me', undefined, other.token)).active_profile_id;
     const group = await api('POST', '/groups', { display_name: 'Group of the layout check' }, me.token);
+    const channel = await api('POST', '/threads/channels', { context_id: group.id, slug: 'general', name: 'General' }, me.token);
+    const message = await api('POST', `/threads/channels/${channel.id}/messages`, { body_html: '<p>A thread of the layout check</p>' }, me.token);
     const post = await api('POST', '/feed-posts', { body_html: '<p>A post of the layout check</p>' }, me.token);
     const pages = [
         { name: 'the home', path: '/', ready: `document.querySelectorAll('[data-ui="feed-card"]').length > 0 && !!${ui('member-home')}` },
@@ -29,6 +31,10 @@ export async function layoutChecks(ctx) {
         { name: 'a group', path: `/groups/${group.id}`, ready: `!!${ui('group-header')} && !!${ui('feed')}` },
         { name: 'an item', path: `/feed-posts/${post.object.id}`, ready: `!!${ui('item-view')}` },
         { name: 'the messenger', path: '/messages', ready: `!!${ui('messenger')}` },
+        { name: 'a group’s thread', path: `/groups/${group.id}/threads/${channel.id}/${message.id}`, ready: `document.querySelectorAll('[data-ui="thread-message"]').length === 2`, width: 1440 },
+        { name: 'a group’s channel on a phone', path: `/groups/${group.id}/threads/${channel.id}`, ready: `!!${ui('thread-message')}`, width: 390 },
+        { name: 'every group’s threads, one open', path: `/threads/${message.id}`, ready: `document.querySelectorAll('[data-ui="thread-message"]').length === 1 && !!${ui('thread-row')} && !!${ui('writer')}`, width: 1440 },
+        { name: 'every group’s threads on a phone', path: '/threads', ready: `!!${ui('thread-row')}`, width: 390 },
         { name: 'the home on a phone', path: '/', ready: `document.querySelectorAll('[data-ui="feed-card"]').length > 0`, width: 390 },
     ];
 

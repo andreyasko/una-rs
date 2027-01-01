@@ -63,6 +63,7 @@ import { searchChecks } from './e2e-search.mjs';
 import { settingsChecks } from './e2e-settings.mjs';
 import { signUpChecks } from './e2e-sign-up.mjs';
 import { syncChecks } from './e2e-sync.mjs';
+import { threadChecks } from './e2e-threads.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
 import { outboxChecks } from './e2e-outbox.mjs';
 import { paymentChecks } from './e2e-payments.mjs';
@@ -876,6 +877,8 @@ if (group('catalog')) {
 const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, sleep, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer, words });
 /** Stage 4h's scenarios (scripts/e2e-messages.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const messageScenarios = (me) => messagesChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed, stand });
+/** A group's threads (scripts/e2e-threads.mjs), as whoever the browser's session is (`me`); they stay in it. */
+const threadScenarios = (me) => threadChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, words, shot, tag, errors, me, other });
 /** Stage 4j's scenarios (scripts/e2e-search.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const searchScenarios = (me) => searchChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, tag, alone, BASE, me, other, writer });
 /** Layout shift on a member's pages (scripts/e2e-layout.mjs), as whoever the browser's session is (`me`); they stay in it. */
@@ -4371,6 +4374,12 @@ if (group('forms')) await formScenarios();
 if (group('messages')) {
     await as(admin);
     await messageScenarios(admin);
+}
+
+// ---------- A group's threads (scripts/e2e-threads.mjs), in the owner's session ----------
+if (group('threads')) {
+    await as(admin);
+    await threadScenarios(admin);
 }
 
 // ---------- Stage 4j: search (scripts/e2e-search.mjs), in the owner's session ----------

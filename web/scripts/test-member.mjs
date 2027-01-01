@@ -42,6 +42,7 @@ import { wrote } from '../src/app/clipboard.ts';
 import { closed, heldPages } from '../src/profiles/held.ts';
 import { screenAt as groupScreenAt } from '../src/groups/routes.ts';
 import { messagesAt } from '../src/messages/routes.ts';
+import { threadsAt } from '../src/threads/routes.ts';
 import { searchAt } from '../src/search/routes.ts';
 import { paymentsAt } from '../src/payments/routes.ts';
 import { NEW_PROFILE, SECTIONS, settingsAt } from '../src/settings/routes.ts';
@@ -68,6 +69,7 @@ test('every address the app draws without the layout is in the list una-rs answe
     const screens = {
         screenAt: [groupScreenAt, ['/groups/7/join']],
         messagesAt: [messagesAt, ['/messages', '/messages/new', '/messages/saved', '/messages/search', '/messages/7', '/messages/7/details']],
+        threadsAt: [threadsAt, ['/groups/7/threads', '/groups/7/threads/8', '/groups/7/threads/8/9', '/threads', '/threads/7']],
         searchAt: [searchAt, ['/search']],
         paymentsAt: [paymentsAt, ['/payments/roles', '/payments/orders/7']],
         settingsAt: [settingsAt, ['/confirm', '/settings', NEW_PROFILE, ...SECTIONS.map((s) => s.path)]],
@@ -81,10 +83,10 @@ test('every address the app draws without the layout is in the list una-rs answe
         for (const path of paths) {
             assert.ok(at(path), `${name} knows ${path}`);
             // Itself, not by a pattern's place: `may_draw` takes only a number there, so `/messages/{id}` isn't `/messages/new`.
-            assert.ok(routes.includes(path.replace('7', '{id}')), `${path} is in MEMBER_ROUTES`);
+            assert.ok(routes.includes(path.replace('7', '{id}').replace('8', '{channel}').replace('9', '{message}')), `${path} is in MEMBER_ROUTES`);
         }
         // `{id}` is a number in every one of them, which `may_draw` counts on.
-        for (const path of paths) if (path.includes('7')) assert.equal(at(path.replace('7', 'x')), null, `${name}: ${path} without a number`);
+        for (const path of paths) for (const n of ['7', '8', '9']) if (path.includes(n)) assert.equal(at(path.replace(n, 'x')), null, `${name}: ${path} without a number`);
     }
 });
 

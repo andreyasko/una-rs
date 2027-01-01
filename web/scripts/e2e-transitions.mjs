@@ -570,6 +570,55 @@ export async function transitionChecks(ctx) {
             check(S, 'side by side the inbox stays and the pane crossfades', wide.some((v) => v.ready === 'ok') && wide.every((v) => (v.ready === 'ok' || v.ready === 'AbortError') && has(v.old, 'vt-inbox', 'vt-pane') && unique(v.old) && (!v.new || unique(v.new))), wide.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old, new: v.new })));
         }
 
+        // ---------- Threads: side by side the channels, or every group's list, stay; on a phone each slides in ----------
+        {
+            const group = await api('POST', '/groups', { display_name: 'Threads of the transitions check' }, me.token);
+            const channel = await api('POST', '/threads/channels', { context_id: group.id, slug: 'general', name: 'General' }, me.token);
+            const message = await api('POST', `/threads/channels/${channel.id}/messages`, { body_html: '<p>A thread of the transitions check</p>' }, me.token);
+            const path = `/groups/${group.id}/threads`;
+            const open = `[data-ui="channel"] [data-id="${message.id}"] [data-ui="message-replies"]`;
+            await viewport(1440, 900);
+            await ready(`${path}/${channel.id}`, open);
+            await clickOn(open);
+            await until(`${ui('thread')}`, 8000);
+            await sleep(450);
+            const wide = await records();
+            check(S, 'side by side the channels stay and the thread crossfades in', wide.some((v) => v.ready === 'ok') && wide.every((v) => (v.ready === 'ok' || v.ready === 'AbortError') && has(v.old, 'vt-channels', 'vt-channel', 'vt-thread') && unique(v.old) && (!v.new || unique(v.new))), wide.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old })));
+            await viewport(390, 844);
+            await ready(path, `[data-ui="channel-link"][data-id="${channel.id}"]`);
+            await clickOn(`[data-ui="channel-link"][data-id="${channel.id}"]`);
+            await until(`document.querySelector('${open}')`, 8000);
+            await sleep(450);
+            const into = await records();
+            await js(`window.__vts.length = 0; history.back()`);
+            await until(`location.pathname === '${path}'`, 8000);
+            await sleep(450);
+            const out = await records();
+            const slide = (vts, way) => vts.some((v) => v.ready === 'ok') && vts.every((v) => v.vt === way && (v.ready === 'ok' || v.ready === 'AbortError') && !has(v.old, 'vt-channels') && !has(v.old, 'vt-channel'));
+            check(S, 'on a phone a channel slides in from the list and back, the page alone (no part named)', slide(into, 'forward') && slide(out, 'back'), { into: into.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old })), out: out.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old })) });
+
+            const row = `[data-ui="thread-row"][data-id="${message.id}"] a`;
+            await viewport(1440, 900);
+            await ready('/threads', row);
+            await clickOn(row);
+            await until(`${ui('thread')}`, 8000);
+            await sleep(450);
+            const beside = await records();
+            check(S, "every group's threads: the list stays and the thread crossfades in", beside.some((v) => v.ready === 'ok') && beside.every((v) => (v.ready === 'ok' || v.ready === 'AbortError') && has(v.old, 'vt-channels', 'vt-thread') && unique(v.old) && (!v.new || unique(v.new))), beside.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old })));
+            await viewport(390, 844);
+            await ready('/threads', row);
+            await clickOn(row);
+            await until(`${ui('thread')}`, 8000);
+            await sleep(450);
+            const opened = await records();
+            await js(`window.__vts.length = 0; history.back()`);
+            await until(`location.pathname === '/threads'`, 8000);
+            await sleep(450);
+            const closed = await records();
+            check(S, 'on a phone a thread slides in from the list and back', slide(opened, 'forward') && slide(closed, 'back'), { opened: opened.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old })), closed: closed.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old })) });
+            await viewport(1280, 800);
+        }
+
         // ---------- A post kept for later (docs/web-offline.md, "The outbox") ----------
         // Its first try gets no answer (dropped, as a network gone would): the composer closes and the pending card
         // fades in at the top, as a new post does (`same list`); once a later try is answered, the server's card takes

@@ -684,13 +684,16 @@ async fn an_address_the_app_has_is_never_a_404(pool: PgPool) {
     for route in una_web::MEMBER_ROUTES {
         // One about an item there isn't is the item's `404`.
         if route.contains('{')
-            && !["/messages/", "/payments/", "/join", "/edit"]
+            && !["/messages/", "/payments/", "/join", "/edit", "/threads"]
                 .iter()
                 .any(|own| route.contains(own))
         {
             continue;
         }
-        let path = route.replace("{id}", "1");
+        let path = route
+            .replace("{id}", "1")
+            .replace("{channel}", "2")
+            .replace("{message}", "3");
         for headers in [&[][..], &[("cookie", cookie.as_str())]] {
             let answer = send(&app, &path, headers).await;
             assert_ne!(answer.status, StatusCode::NOT_FOUND, "{path}");
@@ -2520,6 +2523,23 @@ async fn the_settings_addresses_are_a_members(pool: PgPool) {
         assert_eq!(answer.header("location"), Some(to), "{asked}");
         assert_eq!(answer.header("cache-control"), Some("private, no-store"));
         assert_eq!(answer.header("vary"), Some("cookie"));
+    }
+    // A group's threads and a message's own address, by the default list.
+    let threads = app_with(&pool, json!({})).await;
+    for (asked, to) in [
+        ("/groups/1/threads", "/sign-in?next=%2Fgroups%2F1%2Fthreads"),
+        (
+            "/groups/1/threads/2/3",
+            "/sign-in?next=%2Fgroups%2F1%2Fthreads%2F2%2F3",
+        ),
+        ("/threads", "/sign-in?next=%2Fthreads"),
+        ("/threads/3", "/sign-in?next=%2Fthreads%2F3"),
+    ] {
+        let answer = guest(&threads, asked).await;
+        assert_eq!(answer.status, StatusCode::FOUND, "{asked}");
+        assert_eq!(answer.header("location"), Some(to), "{asked}");
+        let answer = send(&threads, asked, &member).await;
+        assert_eq!(answer.status, StatusCode::OK, "{asked}");
     }
     for path in ["/settings", "/settings/security", "/confirm?token=abc"] {
         let answer = send(&app, path, &member).await;

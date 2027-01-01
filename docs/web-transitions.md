@@ -273,6 +273,17 @@ is the messenger's own container query, which names the panes only when
 they are side by side. A conversation whose history is still loading
 slides in with its header and composer, its messages after.
 
+### Threads
+
+The same, by the screen's own container query
+([web-member-threads.md](web-member-threads.md), "The columns"): one at a
+time, a channel and a thread come in and go back as pages do; side by side,
+the channels (`vt-channels`) stay, and the channel (`vt-channel`) and the
+thread (`vt-thread`) crossfade. Every group's threads (`/threads`) do the
+same with their list in the channels' place. A row that moves up when
+somebody answers, and a message that arrives, do so at once: the viewer
+didn't cause them.
+
 ### The detail pane
 
 In a window 1360 px wide or wider, and in the desktop app's window, a

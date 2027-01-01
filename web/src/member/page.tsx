@@ -56,6 +56,7 @@ import { Profiles } from '../blocks/profiles';
 import type { Group } from '../groups/model';
 import { groupSectionAt, screenAt } from '../groups/routes';
 import { messagesAt } from '../messages/routes';
+import { threadsAt } from '../threads/routes';
 import { searchAt } from '../search/routes';
 import { settingsAt } from '../settings/routes';
 import { paymentsAt } from '../payments/routes';
@@ -132,11 +133,12 @@ const messenger = () => import('../messages/messenger');
 const Messenger = lazy(patient(() => messenger().then((m) => ({ default: m.Messenger }))));
 
 /**
- * The chunk of the app's own screen at `at` that this page draws in a lazy component: the messenger's. A lazy component
- * whose own chunk came is drawn in the same task as what holds it, and one whose chunk is still asked for a task or more
- * later; a page drawn from the store asks for it first, so its list is drawn with the frame (app/offline.tsx's `firstView`).
+ * The chunk of the app's own screen at `at` that this page draws in a lazy component: the messenger's, or the threads'.
+ * A lazy component whose own chunk came is drawn in the same task as what holds it, and one whose chunk is still asked
+ * for a task or more later; a page drawn from the store asks for it first, so its list is drawn with the frame
+ * (app/offline.tsx's `firstView`).
  */
-export const preloadScreen = (at: string, search: string): Promise<unknown> | undefined => (messagesAt(at, search) ? Messenger.preload() : undefined);
+export const preloadScreen = (at: string, search: string): Promise<unknown> | undefined => (messagesAt(at, search) ? Messenger.preload() : threadsAt(at) ? ThreadsScreen.preload() : undefined);
 // Its chunk on intent (stage 4i): when the pointer or focus first reaches a link under /messages, as the rail's and
 // the phone bar's Messages are; once, by one listener on the document, so the frame's code doesn't change.
 const warmMessenger = (e: Event) => {
@@ -148,6 +150,19 @@ const warmMessenger = (e: Event) => {
 if (typeof document !== 'undefined') {
     document.addEventListener('pointerover', warmMessenger, { passive: true });
     document.addEventListener('focusin', warmMessenger);
+}
+// Threads (docs/web-member-threads.md): a chunk of their own, on intent too, from the menu's Threads and a group's.
+const threads = () => import('../threads/screen');
+const ThreadsScreen = lazy(patient(() => threads().then((m) => ({ default: m.ThreadsScreen }))));
+const warmThreads = (e: Event) => {
+    if (!(e.target instanceof Element) || !e.target.closest('a[href^="/groups/"][href$="/threads"], a[href^="/threads"]')) return;
+    document.removeEventListener('pointerover', warmThreads);
+    document.removeEventListener('focusin', warmThreads);
+    void threads().catch(() => {});
+};
+if (typeof document !== 'undefined') {
+    document.addEventListener('pointerover', warmThreads, { passive: true });
+    document.addEventListener('focusin', warmThreads);
 }
 
 // Stage 4k (docs/web-member-settings.md): /settings and its sections are the settings screen's, and /confirm (the mailed
@@ -275,6 +290,7 @@ export function MemberPage(props: { me: Me }): JSX.Element {
     // A group's sections, its invite link and a new group are the app's own pages, not the layout's; so is the messenger.
     const screen = createMemo(() => (here() ? screenAt(location.pathname) : null));
     const messages = createMemo(() => (here() ? messagesAt(location.pathname, location.search) : null));
+    const thread = createMemo(() => (here() ? threadsAt(location.pathname) : null));
     const search = createMemo(() => here() && searchAt(location.pathname) !== null);
     const payment = createMemo(() => (here() ? paymentsAt(location.pathname, location.search) : null), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
     const setting = createMemo(() => (here() ? settingsAt(location.pathname, location.search) : null), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
@@ -307,6 +323,14 @@ export function MemberPage(props: { me: Me }): JSX.Element {
                 }
             >
             <Show
+                when={!thread()}
+                fallback={
+                    <Loading fallback={<Wait class="page narrow" ui="threads-wait" />}>
+                        <ThreadsScreen screen={thread()!} me={props.me} />
+                    </Loading>
+                }
+            >
+            <Show
                 when={messages()}
                 fallback={
                     <Show when={screen()} fallback={<Answered me={props.me} />}>
@@ -323,6 +347,7 @@ export function MemberPage(props: { me: Me }): JSX.Element {
                         <Messenger screen={m()} me={props.me} />
                     </Loading>
                 )}
+            </Show>
             </Show>
             </Show>
             </Show>
@@ -349,7 +374,7 @@ const sameSection = (page: ResolvedPage | undefined, at: string): boolean => {
 const ours = (at: string): boolean => {
     const p = at.split('?')[0]!;
     if (outside(p)) return !ownScreen(p);
-    return !screenAt(p) && !messagesAt(p) && !searchAt(p) && !settingsAt(p) && !paymentsAt(p);
+    return !screenAt(p) && !messagesAt(p) && !threadsAt(p) && !searchAt(p) && !settingsAt(p) && !paymentsAt(p);
 };
 /** The entry whose `#fragment` was gone to: once for each, not when its page is drawn anew. */
 let aimed = '';

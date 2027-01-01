@@ -30,7 +30,7 @@ const NAMES = [
     'house', 'image', 'image-plus', 'images', 'info', 'key-round', 'log-in', 'log-out', 'mail', 'message-circle',
     'message-square-plus', 'messages-square', 'monitor-smartphone', 'rss', 'search', 'settings', 'shield', 'shield-check',
     'square-pen', 'trash', 'trending-up', 'user', 'user-plus', 'users', 'users-round', 'video', 'wrench',
-    'camera', 'film', 'flame', 'hash', 'key', 'x',
+    'camera', 'film', 'flame', 'hash', 'key', 'spool', 'x',
     // The frame's: More, the rail's toggle, Studio's areas and settings, the palette's actions, Wave 5 UI icons.
     'ellipsis', 'layout-grid', 'sliders-horizontal', 'arrow-left-right', 'sun-moon',
     'refresh-ccw-dot', 'circle-user-round', 'star', 'arrow-left', 'bookmark', 'chevron-right', 'eye', 'eye-off', 'folder', 'heart',
@@ -48,6 +48,7 @@ const NAMES = [
 const NAVIGATION = new Set([
     'ellipsis', 'wrench', 'house', 'info', 'message-circle', 'rss', 'user', 'users', 'compass', 'file-text', 'messages-square',
     'image', 'images', 'camera', 'video', 'film', 'file', 'calendar', 'bell', 'handshake', 'shield-check', 'circle-gauge',
+    'spool',
 ]);
 for (const name of NAVIGATION) if (!NAMES.includes(name)) throw new Error(`NAVIGATION has ${name}, which NAMES lacks`);
 // Older names menus may still carry, as Lucide renamed them.

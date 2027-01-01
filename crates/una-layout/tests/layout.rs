@@ -437,7 +437,13 @@ async fn pages_are_checked_when_saved(pool: PgPool) {
         Some("uri_taken")
     );
     // A path the server or the app answers itself is no page's.
-    for reserved in ["/api/v1/posts", "/messenger", "/messages", "/admin"] {
+    for reserved in [
+        "/api/v1/posts",
+        "/messenger",
+        "/messages",
+        "/threads",
+        "/admin",
+    ] {
         let mut over = page.clone();
         over["uri"] = reserved.into();
         let refused = app
@@ -3264,12 +3270,19 @@ async fn a_guests_kept_page_doesnt_outlive_a_profile_going_private(pool: PgPool)
     assert!(blocks(&again.body).len() > 1);
 }
 
-/// The seeded rail and phone bar lead members to the web app's messenger
-/// after Home, with the count of unread conversations when the messages
-/// module is on; guests don't see it.
+/// The seeded rail and phone bar lead members to the web app's messenger and
+/// their threads after Home, with the count of unread ones when the module
+/// is on; guests don't see them.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn members_find_messages_in_the_rail_and_the_bar(pool: PgPool) {
-    let app = app_with(&pool, vec![Arc::new(una_messages::MessagesModule)]).await;
+async fn members_find_messages_and_threads_in_the_rail_and_the_bar(pool: PgPool) {
+    let app = app_with(
+        &pool,
+        vec![
+            Arc::new(una_messages::MessagesModule),
+            Arc::new(una_threads::ThreadsModule),
+        ],
+    )
+    .await;
     let nav = app.get("/api/v1/layout/navigation", &Auth::None).await.body;
     assert_eq!(item_labels(&nav["rail"]), ["Home", "About", "Contact"]);
     assert_eq!(item_labels(&nav["bar"]), ["Home", "About"]);
@@ -3277,24 +3290,29 @@ async fn members_find_messages_in_the_rail_and_the_bar(pool: PgPool) {
     let ana = app.member("ana").await;
     let nav = app.get("/api/v1/layout/navigation", &ana.auth).await.body;
     assert_eq!(
-        item_labels(&nav["rail"])[..4],
-        ["Home", "Feed", "Messages", "People"]
+        item_labels(&nav["rail"])[..5],
+        ["Home", "Feed", "Messages", "Threads", "People"]
     );
     assert_eq!(
         item_labels(&nav["bar"]),
-        ["Home", "Feed", "Messages", "About"]
+        ["Home", "Feed", "Messages", "Threads", "About"]
     );
-    for menu in ["rail", "bar"] {
-        let item = &nav[menu]["items"][2];
-        assert_eq!(item["label_key"], "menu.messages", "{item}");
-        assert_eq!(item["icon"], "message-circle", "{item}");
+    for (menu, at, name, icon) in [
+        ("rail", 2, "messages", "message-circle"),
+        ("bar", 2, "messages", "message-circle"),
+        ("rail", 3, "threads", "spool"),
+        ("bar", 3, "threads", "spool"),
+    ] {
+        let item = &nav[menu]["items"][at];
+        assert_eq!(item["label_key"], format!("menu.{name}"), "{item}");
+        assert_eq!(item["icon"], icon, "{item}");
         assert_eq!(
             item["target"],
-            json!({ "type": "route", "path": "/messages" })
+            json!({ "type": "route", "path": format!("/{name}") })
         );
         assert_eq!(
             item["count"],
-            json!({ "source": "badge", "badge": "messages" }),
+            json!({ "source": "badge", "badge": name }),
             "{item}"
         );
     }

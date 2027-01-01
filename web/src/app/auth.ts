@@ -79,7 +79,7 @@ export async function backToWorkspace(name: string): Promise<void> {
 export async function landing(): Promise<string> {
     if (!me()?.roles.includes('workspace_guest')) return '/';
     const groups = await get<Schemas['Group'][]>('/me/groups').catch(() => []);
-    return groups.length === 1 ? `/groups/${groups[0].id}` : '/groups';
+    return groups.length === 1 ? `/groups/${groups[0].id}/threads` : '/groups';
 }
 
 /** How people sign in to this site (`sign_in` of `GET /system/discovery`): with a password, through which providers. */

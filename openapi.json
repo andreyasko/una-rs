@@ -35820,7 +35820,7 @@
         "tags": [
           "threads"
         ],
-        "summary": "The threads of the groups the viewer is in, the one last replied to\nfirst: all of them, those with something unread, or those the viewer\nfollows. A thread is unread to whoever was told of it, for following it\nor its channel, and hasn't read it since. Archived channels are left out.\nA page may have fewer than `limit` and still a cursor.",
+        "summary": "The threads of the groups the viewer is in, the one last replied to\nfirst: all of them, those with something unread, or those the viewer\nfollows. A thread is unread to whoever was told of it, for following it\nor its channel, and hasn't read it since. Archived channels are left out.\nWith `q`, those in which a message the viewer may read has the words. A\npage may have fewer than `limit` and still a cursor.",
         "operationId": "listThreads",
         "parameters": [
           {
@@ -35844,6 +35844,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Those with a message, the first or a reply, that has these words: 2\nto 200 characters, the last word matching as the start of one.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -36565,6 +36574,83 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/groups": {
+      "get": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "The groups the viewer is in that have channels, by name: whose threads\n`GET /threads` lists, and where they may start one. What they may do in a\nchannel is said with the group's channels (`GET /threads/channels`).",
+        "operationId": "listThreadGroups",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Profile"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
           }
         },
         "security": [
@@ -51880,6 +51966,29 @@
           }
         }
       },
+      "Page_Profile": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Profile"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
       "Page_ProfileRow": {
         "type": "object",
         "description": "A page of results.",
@@ -57231,7 +57340,8 @@
           "created_at",
           "version",
           "message",
-          "last_reply"
+          "last_reply",
+          "found"
         ],
         "properties": {
           "id": {
@@ -57261,6 +57371,17 @@
               {
                 "$ref": "#/components/schemas/ThreadExcerpt",
                 "description": "The last reply, however deep; `null` when there is none, or the\nviewer may not read it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "found": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadExcerpt",
+                "description": "With `q`, the newest reply that has the words, cut to what is around\nthem; `null` where the first message has them itself."
               },
               {
                 "type": "null"

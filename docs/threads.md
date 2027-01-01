@@ -17,7 +17,7 @@ Whoever reads its channel. The rule isn't copied onto messages: each is an item 
 
 Two people read a message without its channel: its author, after leaving the group, and a moderator it was reported to. They get the message, with `channel: null` and nothing of what is around it.
 
-No feed, search, hashtag page or profile lists messages, and staff have no way around the channel but those every item has: a report, or an elevation, both recorded.
+No feed, search page, hashtag page or profile lists messages (their own list finds them, below), and staff have no way around the channel but those every item has: a report, or an elevation, both recorded.
 
 ## A message and its place
 
@@ -37,7 +37,7 @@ A follower who no longer reads the channel, or who blocks the author, isn't told
 
 ## Every group's threads
 
-`GET /threads` lists the threads of all the viewer's groups, the last answered first, each with its first message and its last reply cut short, its group and channel, and whether it is unread. `filter=unread` and `filter=following` narrow it, `context_id` to one group. Only groups the viewer belongs to are in it: a channel everybody reads is found in its group.
+`GET /threads` lists the threads of all the viewer's groups, the last answered first, each with its first message and its last reply cut short, its group and channel, and whether it is unread. `filter=unread` and `filter=following` narrow it, `context_id` to one group, and `q` to the threads in which a message, the first or a reply, has the words, where the viewer may read it; a thread found by a reply names it (`found`). Only groups the viewer belongs to are in it: a channel everybody reads is found in its group. `GET /threads/groups` lists those groups, the ones that have a channel, by name.
 
 A thread is unread for whoever was told of something in it and hasn't read it: those who take part in it, follow it or a part of it, and, when it is new, those who follow its channel. For anyone else it is neither read nor unread, and nothing records that they opened it. `thread_marks` holds that, a row for each profile and thread, with when the profile was last told and how far it read. `PUT /threads/messages/{id}/read` moves the second on, and takes the thread's notifications with it; `POST /threads/read` does it for every thread. Marks that say nothing any more are removed daily (`threads.prune_marks`).
 

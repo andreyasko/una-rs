@@ -1,5 +1,42 @@
 # Load results
 
+## 2027-01-01: search in the threads of every group
+
+`GET /threads?q=` over the same site as below, its messages indexed for
+search beside 300,000 posts, measured the same way, the median of eight after
+the first. "Before" is the first version of the query, which was never
+released.
+
+| Words | Before, ms | After, ms |
+|---|---:|---:|
+| In 100 messages | 2,207 | 17 |
+| In 200 | 1,816 | 17 |
+| In 3,000 | | 44 |
+| In 3,000, all in the oldest threads | | 35 |
+| In 14,000 | | 207 |
+| In 200,000 (1 message of 5) | 3,384 | 93 |
+| In every message | 5,139 | 131 |
+| In 50 messages and 300,000 posts | | 219 |
+| In none | 66 | 6 |
+| In 100, one group's threads | 1,760 | 18 |
+| In 200,000, one group's threads | | 347 |
+| In 200,000, of the threads followed | | 58 |
+| In 200,000, a member of 10 groups | | 408 |
+| No search | 23 | 19 |
+
+- Asked for the threads with such a message, PostgreSQL read every message to
+  join them, and again for each thread of the page to say which it was.
+- Now the messages with the words are read first, each by its id, and up to
+  20,000 of those in the viewer's groups are kept. Where there are no more,
+  only their threads are looked into; where there are, the newest threads are,
+  until the page is full.
+- With a limit of 2,000, a word said 3,000 times and not for long took 2.6 s:
+  the newest threads were read for it one after another. A word said over
+  20,000 times in the viewer's groups and not for long still is the slowest
+  case, and isn't measured.
+- The index doesn't know a message's group, so a common word in few groups
+  costs the reading of every message that has it.
+
 ## 2026-12-31: threads of every group in one list
 
 `GET /threads` over 1,000 channels of 200 groups with 1,000,000 messages

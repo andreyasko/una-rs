@@ -14,6 +14,9 @@ use una_identity::{Viewer, viewer_for_session};
 use una_realtime::{Held, HeldAsk, SyncSource};
 use una_testkit::{Auth, Member, Reply};
 
+/// The thread with the words in 20,001 replies.
+const CROWD: &str = "Everybody at once";
+
 impl World {
     async fn all(&self, who: &Auth, query: &str) -> Reply {
         self.app.get(&format!("/api/v1/threads{query}"), who).await
@@ -27,6 +30,59 @@ impl World {
             .unwrap()
             .iter()
             .map(|t| t["message"]["text"].as_str().unwrap_or("-").to_owned())
+            .collect()
+    }
+
+    /// [`World::listed`] without [`CROWD`], the oldest and so the last.
+    async fn heard(&self, who: &Member, query: &str) -> Vec<String> {
+        let mut heard = self.listed(who, query).await;
+        if heard.last().is_some_and(|t| t == CROWD) {
+            heard.pop();
+        }
+        heard
+    }
+
+    /// 20,001 replies in `thread`, each with every word the searches look
+    /// for. Written as they are, with no triggers: through the API they
+    /// would take minutes.
+    async fn crowds(&self, pool: &PgPool, thread: &str) {
+        let mut tx = pool.begin().await.unwrap();
+        for sql in [
+            "SET LOCAL session_replication_role = replica",
+            "INSERT INTO content (id, kind, author_id, audience, state, moderation, published_at, comments_enabled, gate)
+             SELECT i, kind, author_id, audience, state, moderation, published_at, comments_enabled, gate
+             FROM content, generate_series(1, 20001) i WHERE id = $1",
+            "INSERT INTO thread_messages (id, content_id, channel_id, parent_id, ancestors, root_id, shown, posted_at, active_at)
+             SELECT i, i, channel_id, id, ARRAY[id], id, true, posted_at, active_at
+             FROM thread_messages, generate_series(1, 20001) i WHERE id = $1",
+            "INSERT INTO content_search (content_id, document)
+             SELECT i, to_tsvector('simple', 'meet meeting sunday breakfast noon moved gather marmalade')
+             FROM generate_series(1, 20001) i WHERE $1 > 0",
+        ] {
+            let query = sqlx::query(sql);
+            let query = if sql.contains("$1") {
+                query.bind(thread.parse::<i64>().unwrap())
+            } else {
+                query
+            };
+            query.execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+        self.app.sync().await;
+    }
+
+    async fn groups(&self, who: &Auth, query: &str) -> Reply {
+        let path = format!("/api/v1/threads/groups{query}");
+        self.app.get(&path, who).await
+    }
+
+    async fn ids(&self, who: &Member, query: &str) -> Vec<String> {
+        let list = self.groups(&who.auth, query).await;
+        list.assert_ok()["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(id_of)
             .collect()
     }
 
@@ -178,6 +234,58 @@ async fn the_threads_of_every_group_are_in_one_list(pool: PgPool) {
     w.all(&w.ann.auth, &format!("{cursor}&filter=unread"))
         .await
         .assert_problem(StatusCode::UNPROCESSABLE_ENTITY, "invalid_input");
+}
+
+/// The groups one may start a thread in are those one is in that have a
+/// channel, by name, page by page.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn the_groups_with_channels_are_listed(pool: PgPool) {
+    let w = world(&pool, "closed").await;
+    let (cooks, news) = w.another_group("Cooks", &[&w.ann]).await;
+    let (bakers, _) = w.another_group("Bakers", &[&w.ann]).await;
+    // One with no channel, which is where most groups start.
+    let quiet = json!({ "display_name": "Anglers", "visibility": "closed" });
+    let made = w.app.post("/api/v1/groups", &w.ann.auth, quiet).await;
+    made.assert_status(StatusCode::CREATED);
+    let groups = async |who: &Member| w.ids(who, "").await;
+    assert_eq!(
+        groups(&w.ann).await,
+        [bakers.clone(), cooks.clone(), w.group.clone()]
+    );
+    assert_eq!(groups(&w.ben).await, std::slice::from_ref(&w.group));
+
+    let mut seen = Vec::new();
+    let mut query = "?limit=1".to_owned();
+    loop {
+        let page = w.groups(&w.ann.auth, &query).await;
+        page.assert_page_len(1);
+        seen.push(id_of(&page.body["items"][0]));
+        let Some(next) = page.body["next_cursor"].as_str() else {
+            break;
+        };
+        query = format!("?limit=1&cursor={next}");
+    }
+    assert_eq!(seen, groups(&w.ann).await);
+
+    // Nobody else's, a guest's least of all: not of a group open to anyone
+    // either, which one reads without being in it.
+    assert!(groups(&w.outsider).await.is_empty());
+    w.change_group(json!({ "visibility": "public" })).await;
+    w.change(&w.owner, &w.channel, json!({ "readers": "everyone" }))
+        .await
+        .assert_ok();
+    assert!(groups(&w.outsider).await.is_empty());
+    w.groups(&Auth::None, "")
+        .await
+        .assert_problem(StatusCode::UNAUTHORIZED, "unauthenticated");
+
+    // With its one channel archived there is nowhere to start one, and who
+    // leaves a group has it no more.
+    w.change(&w.owner, &news, json!({ "archived": true }))
+        .await
+        .assert_ok();
+    w.leave(&w.ann).await;
+    assert_eq!(groups(&w.ann).await, [bakers]);
 }
 
 /// Whoever isn't in the group has none of its threads, in the list or by
@@ -409,6 +517,104 @@ async fn what_one_may_not_read_is_not_in_the_list(pool: PgPool) {
     w.delete(&w.ben, &told).await;
     w.delete(&w.ben, &root).await;
     assert_eq!(w.listed(&w.ann, "").await, ["from ann", "-"]);
+}
+
+/// With words, the list has the threads in which someone said them, where the
+/// viewer may read it: once each, and by the same order and filters.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn threads_are_found_by_what_is_said_in_them(pool: PgPool) {
+    let w = world(&pool, "closed").await;
+    finds_what_is_said(&w).await;
+}
+
+/// The same where the words are in more messages than are looked up at
+/// once, and the threads are read from the newest instead.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn threads_are_found_by_words_said_all_the_time(pool: PgPool) {
+    let w = world(&pool, "closed").await;
+    let crowd = w.says(&w.owner, CROWD).await;
+    w.crowds(&pool, &crowd).await;
+    assert_eq!(w.listed(&w.ann, "?q=meet").await, [CROWD]);
+    finds_what_is_said(&w).await;
+}
+
+async fn finds_what_is_said(w: &World) {
+    let first = w.says(&w.ann, "Where do we meet on Sunday?").await;
+    let second = w.says(&w.ann, "Lunch").await;
+    w.says(&w.ann, "Nothing of the kind").await;
+    let reply = w.replies(&w.ben, &second, "Meeting at noon").await;
+    w.replies(&w.ann, &reply, "The meeting point moved").await;
+    // The start of the last word, in a reply however deep; the thread once.
+    assert_eq!(
+        w.heard(&w.ann, "?q=meet").await,
+        ["Lunch", "Where do we meet on Sunday?"]
+    );
+    assert_eq!(w.heard(&w.ann, "?q=meeting").await, ["Lunch"]);
+    // Which reply it was, the newest of those, with what is around the word;
+    // nothing where the first message says it.
+    let found = w.all(&w.ann.auth, "?q=meet").await.body["items"].clone();
+    assert_eq!(found[0]["found"]["text"], "The meeting point moved");
+    assert_eq!(found[1]["found"], Value::Null);
+    assert_eq!(
+        w.heard(&w.ann, "?q=meet%20sun").await,
+        ["Where do we meet on Sunday?"]
+    );
+    assert_eq!(w.heard(&w.ann, "?q=breakfast").await, [""; 0]);
+    // Page by page, and with a filter and a group.
+    let page = w.all(&w.ann.auth, "?q=meet&limit=1").await;
+    let cursor = page.assert_ok()["next_cursor"].as_str().unwrap();
+    let rest = format!("?q=meet&limit=1&cursor={cursor}");
+    assert_eq!(
+        w.heard(&w.ann, &rest).await,
+        ["Where do we meet on Sunday?"]
+    );
+    w.app.kernel.run_pending().await.unwrap();
+    assert_eq!(w.heard(&w.ben, "?q=meet&filter=following").await, ["Lunch"]);
+    assert_eq!(w.heard(&w.ann, "?q=meet&context_id=1").await, [""; 0]);
+    for (q, code) in [("m", "invalid_length"), ("m%00e", "invalid")] {
+        let reply = w.all(&w.ann.auth, &format!("?q={q}")).await;
+        reply.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.body["errors"][0]["code"], code, "{}", reply.body);
+    }
+
+    let long = format!("{} marmalade for the trip", "and then ".repeat(60));
+    w.replies(&w.ben, &first, &long).await;
+    let found = w.all(&w.ann.auth, "?q=marmal").await.body["items"][0]["found"].clone();
+    let text = found["text"].as_str().unwrap();
+    assert!(text.contains("marmalade for the trip") && text.len() < 300);
+    assert_eq!(found["author"]["id"], w.ben.profile_id.to_string());
+    let plain = w.all(&w.ann.auth, "").await;
+    assert_eq!(plain.body["items"][0]["found"], Value::Null);
+
+    // Words of somebody one blocks, of a deleted message and of a former
+    // revision find nothing, and a group's are found by its members alone.
+    w.app
+        .post(
+            &format!("/api/v1/profiles/{}/block", w.ben.profile_id),
+            &w.moderator.auth,
+            json!({}),
+        )
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(w.heard(&w.moderator, "?q=noon").await, [""; 0]);
+    assert_eq!(w.heard(&w.moderator, "?q=moved").await, ["Lunch"]);
+    assert_eq!(w.heard(&w.ann, "?q=noon").await, ["Lunch"]);
+    w.edit(
+        &w.ann,
+        &first,
+        json!({ "expected_revision": 1, "body_html": "<p>Where do we gather?</p>" }),
+    )
+    .await
+    .assert_ok();
+    w.delete(&w.ben, &reply).await;
+    assert_eq!(w.heard(&w.ann, "?q=meet").await, ["Lunch"]);
+    assert_eq!(w.heard(&w.ann, "?q=noon").await, [""; 0]);
+    assert_eq!(w.heard(&w.ann, "?q=gather").await, ["Where do we gather?"]);
+    assert_eq!(w.heard(&w.outsider, "?q=gather").await, [""; 0]);
+    w.change(&w.owner, &w.channel, json!({ "archived": true }))
+        .await
+        .assert_ok();
+    assert_eq!(w.heard(&w.ann, "?q=gather").await, [""; 0]);
 }
 
 /// `una_items`: whose open pages look at what changed.

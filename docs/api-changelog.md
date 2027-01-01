@@ -17,9 +17,13 @@ before, and by reading the commits between them.
 
 - New: `listThreads` (`GET /threads`), the threads of every group the viewer
   belongs to, the last answered first, with an unread mark on each and
-  filters for the unread, the followed and one group. `readThread` and
-  `readAllThreads` take the marks away, and the threads' notifications with
-  them.
+  filters for the unread, the followed and one group, and `q` for those in
+  which somebody said the words (`found` is the reply that has them).
+  `readThread` and `readAllThreads` take the marks away, and the threads'
+  notifications with them.
+- New: `listThreadGroups` (`GET /threads/groups`), the viewer's groups that
+  have a channel, by name: where a thread can be started from outside a
+  group, and what `listThreads` can be filtered by.
 - New: the change stream has `threads` (that list's first page, held with the
   id of the acting profile), `thread_message` (a message in a thread, held
   with its id) and the badge `threads`, the number of unread threads. The

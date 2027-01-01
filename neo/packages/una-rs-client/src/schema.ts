@@ -6748,7 +6748,8 @@ export interface paths {
          *     first: all of them, those with something unread, or those the viewer
          *     follows. A thread is unread to whoever was told of it, for following it
          *     or its channel, and hasn't read it since. Archived channels are left out.
-         *     A page may have fewer than `limit` and still a cursor.
+         *     With `q`, those in which a message the viewer may read has the words. A
+         *     page may have fewer than `limit` and still a cursor.
          */
         get: operations["listThreads"];
         put?: never;
@@ -6838,6 +6839,27 @@ export interface paths {
         put?: never;
         /** Starts a thread in a channel. */
         post: operations["createThreadMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/threads/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The groups the viewer is in that have channels, by name: whose threads
+         *     `GET /threads` lists, and where they may start one. What they may do in a
+         *     channel is said with the group's channels (`GET /threads/channels`).
+         */
+        get: operations["listThreadGroups"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12069,6 +12091,17 @@ export interface components {
             next_cursor: string | null;
         };
         /** @description A page of results. */
+        Page_Profile: {
+            items: components["schemas"]["Profile"][];
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
+            next_cursor: string | null;
+        };
+        /** @description A page of results. */
         Page_ProfileRow: {
             items: components["schemas"]["ProfileRow"][];
             /**
@@ -13975,6 +14008,7 @@ export interface components {
             group: components["schemas"]["Profile"];
             message: components["schemas"]["ThreadExcerpt"] | null;
             last_reply: components["schemas"]["ThreadExcerpt"] | null;
+            found: components["schemas"]["ThreadExcerpt"] | null;
             /**
              * Format: int32
              * @description Direct replies to the first message.
@@ -39249,6 +39283,11 @@ export interface operations {
                 filter?: "all" | "unread" | "following";
                 /** @description Those of one group. */
                 context_id?: components["schemas"]["Id"];
+                /**
+                 * @description Those with a message, the first or a reply, that has these words: 2
+                 *     to 200 characters, the last word matching as the start of one.
+                 */
+                q?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -39646,6 +39685,46 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listThreadGroups: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Items per page, 1 to 100. Defaults to 20. */
+                limit?: number;
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Profile"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

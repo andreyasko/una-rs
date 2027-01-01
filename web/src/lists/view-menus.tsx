@@ -93,7 +93,6 @@ export function ViewMenu(props: { views: Views | Shown; title: string; label: st
         then();
     };
     const keeps = () => ('toSave' in props.views ? props.views : null);
-    const align = 'align' in props.views ? props.views.align : 'end';
     return (
         <>
             <Popover
@@ -103,7 +102,7 @@ export function ViewMenu(props: { views: Views | Shown; title: string; label: st
                 triggerClass={`button ${props.size} icon list-views-menu`}
                 ui="list-display"
                 wide
-                align={align}
+                align="start"
                 openOnMount
                 trigger={props.face}
                 api={(a) => (close = a.close)}
@@ -145,7 +144,7 @@ export function ViewMenu(props: { views: Views | Shown; title: string; label: st
                 </Show>
             </Popover>
             {/* Beside the popover, not in it: closing the menu would take the dialog with it. */}
-            <Show when={keeps()}>{(views) => <SaveDialog views={views()} open={saving()} onClose={() => setSaving(false)} finalFocus={displayButton} />}</Show>
+            <Show when={keeps()}>{(views) => <SaveDialog views={views()} open={saving()} onClose={() => setSaving(false)} />}</Show>
         </>
     );
 }
@@ -157,36 +156,10 @@ const displayButton = () => document.querySelector<HTMLElement>('[data-ui="list-
 const failedWrite = (e: unknown) => notify({ kind: 'error', title: problemText(e) });
 
 /**
- * The "+" after the tabs, once its code is in: the same button, and the save dialog, opened as this mounts (its
- * button pressed).
- */
-export function AddView(props: { views: Views; label: string; size: 'small' | 'mini'; icon: JSX.Element }): JSX.Element {
-    const [open, setOpen] = createSignal(true);
-    let button: HTMLButtonElement | undefined;
-    return (
-        <>
-            <button
-                type="button"
-                class={`button ${props.size} ghost icon list-views-add`}
-                aria-label={props.label}
-                title={props.label}
-                data-ui="list-views-add"
-                aria-haspopup="dialog"
-                ref={(el: HTMLButtonElement) => (button = el)}
-                onClick={() => setOpen(true)}
-            >
-                {props.icon}
-            </button>
-            <SaveDialog views={props.views} open={open()} onClose={() => setOpen(false)} finalFocus={() => button ?? null} />
-        </>
-    );
-}
-
-/**
  * Saves what the list shows as a view: a name, and the view's tab, opened. An admin chooses between a view of their
  * own and a tab of the section for everyone; one who may keep no views of their own makes only the latter.
  */
-function SaveDialog(props: { views: Views; open: boolean; onClose: () => void; finalFocus: () => HTMLElement | null }): JSX.Element {
+function SaveDialog(props: { views: Views; open: boolean; onClose: () => void }): JSX.Element {
     const [name, setName] = createSignal('');
     const [busy, setBusy] = createSignal(false);
     const [chose, setEveryone] = createSignal(false);
@@ -236,7 +209,7 @@ function SaveDialog(props: { views: Views; open: boolean; onClose: () => void; f
         </button>
     );
     return (
-        <Prompt open={props.open} title={t('web.lists.view.save_title')} closeLabel={t('web.close')} finalFocus={props.finalFocus()} onDismiss={() => props.onClose()}>
+        <Prompt open={props.open} title={t('web.lists.view.save_title')} closeLabel={t('web.close')} finalFocus={displayButton()} onDismiss={() => props.onClose()}>
             <NameForm name={name()} setName={setName} busy={busy()} confirm={t('web.save')} onConfirm={save} onCancel={() => props.onClose()} ready={!everyone() || (twoFactor() && /^[a-z0-9-]*[a-z][a-z0-9-]*$/.test(slugNow()))} forEveryone={everyone()}>
                 <Show when={props.views.admin()}>
                     <Show when={props.views.mayKeep()}>

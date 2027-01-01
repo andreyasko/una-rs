@@ -256,7 +256,6 @@ function shownBy(query: () => Query, groups: () => Groups): Shown {
             else if (patch.group !== undefined) choose(patch.group || null);
         },
         reset: () => choose(null),
-        align: 'start',
     };
 }
 

@@ -943,11 +943,17 @@ async function guestScenarios() {
     const inside = await js(`!!document.activeElement?.closest('main')`);
     check(s, 'the skip link is the first Tab; Enter focuses the page, and the next Tab lands inside it', skip.includes(words['web.skip']) && onMain === 'main' && inside, { skip, onMain, next: await focused() });
 
-    // A section's list for a guest: Display, and no "+" to save a view, which needs an account (layout.save_views).
+    // A section's list for a guest: Display, and no way to save a view, which needs an account (layout.save_views).
     await go('/discussions');
     const listed = await until(`${ui('list-display-trigger')}`, 10000);
-    const noAdd = await js(`!${ui('list-views-add')}`);
-    check(s, 'a guest filters a section\'s list but has no "+" to save a view', !!listed && noAdd, { listed, noAdd });
+    await clickOn('[data-ui="list-display-trigger"]');
+    await until(`document.querySelector('[data-name="sort"] [data-value="recent"]')`, 8000);
+    await clickOn('[data-name="sort"] [data-value="recent"]');
+    await until(ui('list-views-reset'), 8000);
+    const offers = await js(`[...document.querySelectorAll('[data-ui="list-views-foot"] button')].map((b) => b.dataset.ui).join()`);
+    await clickOn('[data-ui="list-views-reset"]');
+    const whole = await until(`location.search === '' && !${ui('list-display')}`, 8000);
+    check(s, "a guest changes what a section's list shows and resets it, and isn't offered to save a view", !!listed && offers === 'list-views-reset' && !!whole, { listed, offers, whole });
     // Search in place is a guest's too (lists/search.tsx); an answer that comes after it was cleared is dropped.
     const listRows = () => js(`document.querySelectorAll('.block-discussion_list [data-id]').length + (document.querySelector('[data-ui="list-empty"][data-searched]') ? ' searched' : ' whole')`);
     const allRows = await listRows();

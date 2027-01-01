@@ -1225,7 +1225,7 @@ export async function transitionChecks(ctx) {
 
         // A category chosen from the menu is a filter of the list, shown in Display alone: nothing under the tabs, the
         // header as tall as before, one more on the button's count; in the menu it is chosen, with Reset and Save view at its foot.
-        // The "+" after the tabs saves a view too, and gives focus back when its dialog closes.
+        // Save view opens its dialog, which gives focus back to Display.
         await clickOn('.categories-nav .categories-item:first-of-type');
         await until(`!new URLSearchParams(location.search).has('category')`, 8000);
         await sleep(400);
@@ -1254,17 +1254,15 @@ export async function transitionChecks(ctx) {
         );
         await clickOn('[data-ui="list-display-trigger"]');
         const inFilter = await until(`document.querySelector('${choice('category', picked)}')?.getAttribute('aria-pressed') === 'true' && document.querySelector('[data-ui="list-display"] [data-ui="list-views-reset"]') && document.querySelector('[data-ui="list-display"] [data-ui="list-views-save"]')`, 8000);
+        await clickOn('[data-ui="list-display"] [data-ui="list-views-save"]');
+        const saveOpens = await until(`document.activeElement?.dataset.ui === 'list-views-name'`, 8000);
         await key('Escape');
-        await until(`!document.querySelector('[data-ui="list-display"] [data-ui="list-views-reset"]')`, 4000);
-        await clickOn('[data-ui="list-views-add"]');
-        const addOpens = await until(`document.activeElement?.dataset.ui === 'list-views-name'`, 8000);
-        await key('Escape');
-        const addBack = await until(`document.activeElement?.dataset.ui === 'list-views-add'`, 4000);
+        const saveBack = await until(`document.activeElement?.dataset.ui === 'list-display-trigger'`, 4000);
         check(
             S,
-            'a category chosen from the menu filters the list with nothing under the tabs, the header as tall, counted on Display; the menu shows it chosen with Reset and Save view, and the "+" tab opens the save dialog and takes focus back',
-            !!filteredBy && !quiet.row && quiet.count === '1' && tallAfter === tallBefore && !!inFilter && !!addOpens && !!addBack,
-            { picked, quiet, tallBefore, tallAfter, inFilter, addOpens, addBack },
+            'a category chosen from the menu filters the list with nothing under the tabs, the header as tall, counted on Display; the menu shows it chosen with Reset and Save view, whose dialog gives focus back to Display',
+            !!filteredBy && !quiet.row && quiet.count === '1' && tallAfter === tallBefore && !!inFilter && !!saveOpens && !!saveBack,
+            { picked, quiet, tallBefore, tallAfter, inFilter, saveOpens, saveBack },
         );
 
         {

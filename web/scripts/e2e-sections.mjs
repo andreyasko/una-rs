@@ -32,6 +32,23 @@ export async function sectionChecks({ api, admin, js, until, go, check, send, sl
     check(S, 'every section’s header has its parts in the same places at the same sizes, over a list that starts at the same line', ['header', 'row', 'icon', 'tabs', 'body'].every((k) => first[k] && same(k)), first);
     check(S, 'with the section’s name as the page’s one title, and a Search that opens in its place', SECTIONS.every((p) => seen[p].title && seen[p].titles === 1 && seen[p].search === 'BUTTON'), Object.fromEntries(SECTIONS.map((p) => [p, [seen[p].title, seen[p].titles, seen[p].search]])));
 
+    // Display is the first thing on the tabs' line, where the list has views, and nothing but tabs comes after it.
+    const lines = {};
+    for (const path of ['/discussions', '/posts', '/photos', '/videos', '/files', '/albums']) {
+        await go(path);
+        await settled(path);
+        lines[path] = await js(`(() => {
+            const line = document.querySelector('.page-head-tabs'), at = (el) => el.getBoundingClientRect();
+            const display = line.querySelector('[data-ui="list-display-trigger"]'), tabs = [...line.querySelectorAll('.u-tab')];
+            return {
+                first: line.querySelector('a, button') === display && Math.round(at(display).left - at(line).left) === 0,
+                gaps: [at(tabs[0]).left - at(display).right, at(tabs[1]).left - at(tabs[0]).right].map(Math.round).join(),
+                others: [...line.querySelectorAll('button')].filter((b) => b !== display).length,
+            };
+        })()`);
+    }
+    check(S, 'Display is first on the tabs’ line, as far from them as they are from each other, and no other button is there', Object.values(lines).every((l) => l.first && l.others === 0 && l.gaps === '8,8'), lines);
+
     // The title's line and the tabs are 16 px apart, 12 in compact density (a mouse's alone); what makes something new is
     // a secondary capsule with a plus and the module's word, on every section that has one.
     const look = async (path) => {

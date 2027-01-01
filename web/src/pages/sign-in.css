@@ -18,6 +18,8 @@
 .auth .card.beside { inline-size: min(840px, 100%); padding: 0; overflow: hidden; display: grid; gap: 0; }
 .auth .beside > * { padding: var(--space-5); }
 .auth .beside > header { background: var(--accent-soft); }
+/* The muted grey is under 4.5:1 on this ground. */
+.auth .beside > header .muted { color: inherit; }
 .auth .beside > header > .avatar { margin-block-end: var(--space-4); }
 .auth .beside > .stack { align-self: center; }
 @media (min-width: 760px) {

@@ -82,7 +82,7 @@ export async function entryChecks(t) {
         await type('code', mail.code.replace('-', '').toLowerCase());
         const named = await step('name');
         await type('display_name', 'Maya Lind');
-        const inside = await until(`location.pathname === '/groups/${room.id}'`, 10000);
+        const inside = await until(`location.pathname === '/groups/${room.id}/threads'`, 10000);
         const steps = await js('window.__vt');
         const maya = await js(`fetch('/api/v1/me').then((r) => r.json()).then((m) => [m.account.email, m.roles, m.profiles.length])`);
         check(s, 'the code, without its dash, asks somebody new their name, and lands them in the group as a guest', named && inside && maya[0] === email && maya[1].includes('workspace_guest') && maya[2] === 1, { path: await js('location.pathname'), maya });
@@ -99,7 +99,7 @@ export async function entryChecks(t) {
         const still = await js('window.__vt');
         check(s, 'under reduced motion the steps change with no transition', still.from.length === 0, still);
         await type('code', (await mailed(email, mail.count)).code);
-        const again = await until(`location.pathname === '/groups/${room.id}'`, 10000);
+        const again = await until(`location.pathname === '/groups/${room.id}/threads'`, 10000);
         check(s, 'and signs its guest in again by a code, back in their group', again, await js('location.pathname'));
 
         const second = path(await invite());

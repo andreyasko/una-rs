@@ -48,7 +48,7 @@ export function Entry(props: { invite: string }): JSX.Element {
     /** The room it is to, or the workspace's home when it is to none or to several. */
     const arrive = () => {
         const rooms = invitation()?.groups ?? [];
-        navigate(rooms.length === 1 ? `/groups/${rooms[0].id}` : '/', { replace: true });
+        navigate(rooms.length === 1 ? `/groups/${rooms[0].id}/threads` : '/', { replace: true });
     };
     const join = async () => {
         try {

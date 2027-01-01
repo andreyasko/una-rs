@@ -36,6 +36,20 @@ These are apart from the site's roles. A guest holds the derived member role `wo
 
 **Invitations.** An owner or admin asks somebody by email, for that address alone, or makes a link that works once. Both end after `workspaces.invite_days`, when taken back, and when whoever sent them no longer runs the workspace. One may name groups the invited person is then in, those the sender may bring people into. `GET` never answers a link again.
 
+## Coming in without a password
+
+A site may sign people in with codes sent by email: the setting `sign_in.email_code`, off by default, which `GET /system/discovery` answers as `sign_in.email_code`. It is how a workspace's guest comes in, by an invitation's link, their address, the code and a name, and how they come back.
+
+- `POST /auth/email-code` mails the code and answers a secret, `flow`, which the browser that asked keeps. The code works with that secret alone, once, for 15 minutes and five tries: read over somebody's shoulder or forwarded, it signs nobody in elsewhere.
+- **The answer is the same** whether or not the address has an account. Only an invitation says more: that it has ended, or is for another address.
+- `POST /auth/email-code/verify` signs in. Somebody without an account gets one, with no password and the address confirmed, if a sign-up would be taken: the site takes new accounts, or they were invited where it takes only the invited. A new account takes the invitation with it; one that was there signs in and then takes it (`acceptWorkspaceInvitation`).
+- **An account whose address nobody had confirmed** loses its password, its sessions and the ways in that never proved the address. Whoever made it may not be whoever reads the mail.
+- **Two-factor is still asked**, and where passwords are off an account whose provider vouches for its address is told to sign in there.
+
+In the web app an invitation's link (`/sign-up?invite=ws_…`) is `web/src/pages/entry.tsx` and the code `email-code.tsx`, which the sign-in page's "Email me a code" also shows. With the setting off, the link is the sign-up form, with a password. NEO has no page for codes yet: it shows the form.
+
+## Leaving, and what it used
+
 **Leaving.** Whoever leaves or is removed keeps nothing there: their sessions stop acting in it, their memberships in its groups go, and groups they own pass to another of its people. Somebody who leaves on their own gives their groups away first (`409 owns_groups`). What they wrote stays, under their name, and the profile's status is `left`. Asked back, they are the same profile, with the suspension or the ban they left with. They may also delete it, as any profile.
 
 **What it used** is counted in the database with each write (`workspace_usage`), by day and never for the site's own: people who acted in it in a month, guests apart, what was written, agents' runs and the bytes its files hold. `GET /workspaces/{id}/usage` answers a month of it.

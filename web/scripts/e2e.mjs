@@ -61,6 +61,7 @@ import { messagesChecks } from './e2e-messages.mjs';
 import { profileChecks } from './e2e-profiles.mjs';
 import { searchChecks } from './e2e-search.mjs';
 import { settingsChecks } from './e2e-settings.mjs';
+import { entryChecks } from './e2e-entry.mjs';
 import { signUpChecks } from './e2e-sign-up.mjs';
 import { syncChecks } from './e2e-sync.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
@@ -911,8 +912,12 @@ const people = {};
 const paymentScenarios = () => paymentChecks({ send, alone, api, as, go, js, until, key, typeText, clickOn, pick, check, ui, sleep, viewport, media, words, fill, shot, clearSession, nextCode, confirmed, sent, BASE, STRIPE_PORT, admin, member, writer, editor, tag });
 const settingsScenarios = () => settingsChecks({ API, api, go, js, until, key, typeText, clickOn, pick, check, ui, send, sleep, viewport, media, sent, words, focused, shot, signInAs, clearSession, nextCode, base32, verifyEmail, idp, PROVIDER: IDP_PORT ? PROVIDER : null, alone, BASE, member, pager, editor, people, tag, other, admin, confirmed });
 
-/** Sign-up, the address confirmed, a password reset (scripts/e2e-sign-up.mjs). They start from no session and end with none. */
-const signUpScenarios = () => signUpChecks({ go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, admin, confirmed, api, tag, siteName: originalName });
+/** Sign-up, the address confirmed, a password reset (scripts/e2e-sign-up.mjs), and a guest's way into a workspace (scripts/e2e-entry.mjs). They start from no session and end with none. */
+const signUpScenarios = async () => {
+    const tools = { go, js, until, key, typeText, clickOn, check, ui, send, sleep, clearSession, words, fill, focused, BASE, CDP_PORT, member, admin, confirmed, api, tag, siteName: originalName };
+    await signUpChecks(tools);
+    await entryChecks(tools);
+};
 
 // ---------- Guest ----------
 async function guestScenarios() {

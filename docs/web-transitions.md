@@ -390,6 +390,13 @@ the side that has it, so it fades and slides up as it leaves (or in as it
 comes) while the page under it moves to its place
 ([web-frame.md](web-frame.md), "Standing").
 
+### Signing in by a mailed code
+
+The address, the code and the name (`pages/email-code.tsx`) are steps of one
+form: each goes forward as a section does, "Use another address" and "Sign in
+another way" back. Nothing morphs. A wrong code is said in place, with no
+transition. `scripts/e2e-entry.mjs` holds the steps to it.
+
 ### The drawer and the frame's layout
 
 Left out, on purpose (14 December). The phone's navigation drawer

@@ -33,6 +33,13 @@ before, and by reading the commits between them.
   `home_only`,
   `invitation_ended`, `invitation_other_address`, `one_profile`,
   `workspace_limit`, `workspace_required` and `workspaces_off`.
+- New: signing in with a code sent by email, where a site allows it
+  (`sign_in.email_code` in `getDiscovery`; off by default).
+  `sendSignInCode` mails the code and answers the secret it works with;
+  `signInWithCode` signs in, and makes the account of somebody invited or
+  new, without a password. The problem code `email_code_off`. An
+  invitation's check (`checkWorkspaceInvitation`) has `groups`, where to go
+  once in.
 - New: a workspace's guest sees the groups they are in, the people in them
   and their own conversations; the rest of it answers as what doesn't
   exist.

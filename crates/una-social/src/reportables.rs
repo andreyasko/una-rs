@@ -291,7 +291,10 @@ async fn hidden_by_own_block(
         return Err(hidden);
     };
     let mut conn = state.db().ro().acquire().await?;
-    let Some(item) = una_content::load(&mut conn, id).await? else {
+    let Some(item) = una_content::load(&mut conn, id)
+        .await?
+        .filter(|item| ctx.workspace == Some(item.workspace_id))
+    else {
         return Err(hidden);
     };
     // Read without the pair's lock: an unblock meanwhile makes the item
@@ -364,8 +367,10 @@ impl Reportable for ProfileReports {
         Box::pin(async move {
             let profile = sqlx::query!(
                 r#"SELECT account_id AS "account: Id" FROM profiles
-                   WHERE id = $1 AND kind IN ('person', 'organization') AND status = 'active'"#,
-                id.get()
+                   WHERE id = $1 AND kind IN ('person', 'organization') AND status = 'active'
+                     AND workspace_id = $2"#,
+                id.get(),
+                viewer.workspace_id.get(),
             )
             .fetch_optional(state.db().ro())
             .await?

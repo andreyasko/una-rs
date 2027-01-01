@@ -69,7 +69,7 @@ async fn forget_profile(state: &AppState, profile: Id) -> anyhow::Result<()> {
     let mut tx = state.db().rw().begin().await?;
     // Only one that is gone: a group outlives the account that made it.
     let held = sqlx::query!(
-        r#"SELECT p.handle::text AS handle
+        r#"SELECT p.handle::text AS handle, p.workspace_id
            FROM profiles p JOIN accounts a ON a.id = p.account_id
            WHERE p.id = $1 AND p.kind <> 'group' AND (p.status = 'deleted' OR a.status = 'deleted')
            FOR NO KEY UPDATE OF p"#,
@@ -82,8 +82,10 @@ async fn forget_profile(state: &AppState, profile: Id) -> anyhow::Result<()> {
     };
     if let Some(handle) = held.handle {
         sqlx::query!(
-            "INSERT INTO retired_handles (hash) VALUES (identity_handle_hash($1)) ON CONFLICT DO NOTHING",
+            "INSERT INTO retired_handles (hash, workspace_id) VALUES (identity_handle_hash($1), $2)
+             ON CONFLICT DO NOTHING",
             handle,
+            held.workspace_id,
         )
         .execute(&mut *tx)
         .await?;
@@ -273,16 +275,20 @@ async fn tell(
     Ok(())
 }
 
-/// Of `handles`, those a deleted profile had, which can't be taken: for
-/// writes that give a profile no handle rather than fail (the importer).
+/// Of `handles`, those a deleted profile of the workspace had, which can't be
+/// taken there: for writes that give a profile no handle rather than fail
+/// (the importer).
 pub async fn retired_handles(
     conn: &mut PgConnection,
+    workspace: Id,
     handles: &[String],
 ) -> Result<HashSet<String>> {
     Ok(sqlx::query_scalar!(
         r#"SELECT h AS "h!" FROM UNNEST($1::text[]) AS h
-           WHERE EXISTS (SELECT 1 FROM retired_handles r WHERE r.hash = identity_handle_hash(h))"#,
+           WHERE EXISTS (SELECT 1 FROM retired_handles r
+                         WHERE r.hash = identity_handle_hash(h) AND r.workspace_id = $2)"#,
         handles,
+        workspace.get(),
     )
     .fetch_all(conn)
     .await?

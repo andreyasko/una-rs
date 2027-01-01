@@ -19,7 +19,7 @@ use una_kernel::http::ApiError;
 
 use crate::model::{AccountStatus, ProfileStatus, SessionKind};
 use crate::service::NewSession;
-use crate::{Identity, IdentitySettings, crypto};
+use crate::{HOME_WORKSPACE, Identity, IdentitySettings, crypto};
 
 pub(crate) const SESSION_COOKIE: &str = una_kernel::http::SESSION_COOKIE;
 pub(crate) const CSRF_COOKIE: &str = "una_csrf";
@@ -35,6 +35,9 @@ pub struct Viewer {
     pub session_kind: SessionKind,
     /// The profile this session acts as; `None` before one exists.
     pub profile_id: Option<Id>,
+    /// The workspace that profile is in, which is all the request sees:
+    /// the site's own before one exists.
+    pub workspace_id: Id,
     /// The active profile's roles and the account's own; `account` in
     /// place of `member` while it acts as no profile.
     pub roles: RoleSet,
@@ -75,6 +78,11 @@ impl MaybeViewer {
     pub fn account_id(&self) -> Option<Id> {
         self.0.as_ref().map(|v| v.account_id)
     }
+
+    /// The workspace the request sees: a guest's is the site's own.
+    pub fn workspace_id(&self) -> Id {
+        self.0.as_ref().map_or(HOME_WORKSPACE, |v| v.workspace_id)
+    }
 }
 
 impl FromRequestParts<AppState> for MaybeViewer {
@@ -113,6 +121,9 @@ pub(crate) struct SessionRow {
     pub(crate) account_id: Id,
     pub(crate) kind: SessionKind,
     pub(crate) active_profile_id: Option<Id>,
+    /// The active profile's. Kept with the session: a profile never leaves
+    /// its workspace.
+    pub(crate) workspace_id: Option<Id>,
     pub(crate) last_seen_at: DateTime<Utc>,
     pub(crate) account_status: AccountStatus,
     pub(crate) email_verified: bool,
@@ -275,6 +286,7 @@ fn viewer_of(row: SessionRow, settings: &IdentitySettings) -> Viewer {
         session_id: row.id,
         session_kind: row.kind,
         profile_id: row.active_profile_id,
+        workspace_id: row.workspace_id.unwrap_or(HOME_WORKSPACE),
         roles,
         studio_roles,
         locale: row.locale,
@@ -351,7 +363,8 @@ async fn lookup(state: &AppState, token_hash: &[u8], id: Option<Id>) -> Result<O
     Ok(sqlx::query_as!(
         SessionRow,
         r#"SELECT s.id AS "id: Id", s.account_id AS "account_id: Id", s.kind AS "kind: SessionKind",
-                  s.active_profile_id AS "active_profile_id: Id", s.last_seen_at,
+                  s.active_profile_id AS "active_profile_id: Id",
+                  p.workspace_id AS "workspace_id?: Id", s.last_seen_at,
                   a.status AS "account_status: AccountStatus",
                   a.email_verified_at IS NOT NULL AS "email_verified!", a.locale,
                   p.status AS "profile_status?: ProfileStatus",

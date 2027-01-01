@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, p.kind::text AS \"kind!\", p.updated_at FROM profiles p\n               LEFT JOIN groups g ON g.id = p.id\n               WHERE p.status = 'active' AND p.visible_to = 'public' AND p.workspace_id = $3\n                 AND (p.kind <> 'group' OR g.visibility IN ('public', 'closed'))\n                 AND p.id >= $1\n               ORDER BY p.id LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "5dcbf1cc5c63cd30c4d549a40960e8fa7458812dc570db92046addbf457c9237"
+}

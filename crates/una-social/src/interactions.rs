@@ -703,9 +703,10 @@ async fn set_featured(
         .check(&viewer.roles, permissions::FEATURE)?;
     let updated = sqlx::query!(
         "UPDATE content SET featured_at = CASE WHEN $2 THEN COALESCE(featured_at, now()) END
-         WHERE id = $1 AND state <> 'deleted' AND kind <> 'comment' AND gate IS NULL",
+         WHERE id = $1 AND workspace_id = $3 AND state <> 'deleted' AND kind <> 'comment' AND gate IS NULL",
         id.get(),
         featured,
+        viewer.workspace_id.get(),
     )
     .execute(state.db().rw())
     .await?;

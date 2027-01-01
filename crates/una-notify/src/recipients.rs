@@ -27,12 +27,13 @@ async fn contexts(state: &AppState, profiles: &[Id]) -> Result<Vec<ViewerCtx>> {
     let roles = una_identity::roles_of_profiles(state, profiles).await?;
     Ok(owned
         .into_iter()
-        .map(|(profile, owned)| {
+        .map(|(profile, beside)| {
             let memberships = memberships.remove(&profile).unwrap_or_default();
             ViewerCtx {
+                workspace: Some(beside.workspace),
                 signed_in: true,
                 acting: Some(profile),
-                owned,
+                owned: beside.owned,
                 reveal_anonymous: false,
                 moderates: memberships
                     .iter()

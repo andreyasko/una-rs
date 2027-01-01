@@ -45,7 +45,7 @@ async fn parties(state: &AppState, viewer: &Viewer, target: Id) -> Result<(Id, P
         .ext::<Acl>()
         .consume(state.db(), viewer.account_id, &viewer.roles, CONNECT)
         .await?;
-    let (target, blocking) = connectable(state, target, Some(actor)).await?;
+    let (target, blocking) = connectable(state, viewer, target).await?;
     if target.id == actor {
         return Err(Error::invalid("id", "self", "That's your own profile."));
     }
@@ -57,8 +57,8 @@ async fn parties(state: &AppState, viewer: &Viewer, target: Id) -> Result<(Id, P
 
 /// An active person or organization, with how `acting` and it block each
 /// other, in one query.
-async fn connectable(state: &AppState, id: Id, acting: Option<Id>) -> Result<(Profile, Blocking)> {
-    una_identity::load_profile_facing(state.db(), id, acting)
+async fn connectable(state: &AppState, viewer: &Viewer, id: Id) -> Result<(Profile, Blocking)> {
+    una_identity::load_profile_facing(state.db(), viewer.workspace_id, id, viewer.profile_id)
         .await?
         .filter(|(p, _)| p.kind != ProfileKind::Group && p.status == ProfileStatus::Active)
         .ok_or(Error::not_found("profile"))
@@ -68,7 +68,7 @@ async fn connectable(state: &AppState, id: Id, acting: Option<Id>) -> Result<(Pr
 /// approval or is suspended: its owner still reads whom it is tied to.
 async fn readable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<(Profile, Blocking)> {
     let acting = viewer.0.as_ref().and_then(|v| v.profile_id);
-    una_identity::load_profile_facing(state.db(), id, acting)
+    una_identity::load_profile_facing(state.db(), viewer.workspace_id(), id, acting)
         .await?
         .filter(|(p, _)| {
             let own = viewer.account_id() == Some(p.account_id);
@@ -409,8 +409,9 @@ async fn block(
                         SELECT r.role FROM profile_roles r
                         WHERE r.profile_id = p.id
                           AND (r.expires_at IS NULL OR r.expires_at > now())) AS "roles!"
-           FROM profiles p WHERE p.id = $1"#,
+           FROM profiles p WHERE p.id = $1 AND p.workspace_id = $2"#,
         id.get(),
+        viewer.workspace_id.get(),
     )
     .fetch_optional(state.db().rw())
     .await?

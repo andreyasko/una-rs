@@ -582,7 +582,8 @@ async fn drop_retired(
 ) -> anyhow::Result<()> {
     let handles: Vec<String> = links.values().filter_map(|uri| map::handle(uri)).collect();
     let mut conn = import.state.db().rw().acquire().await?;
-    let retired = una_identity::retired_handles(&mut conn, &handles).await?;
+    let retired =
+        una_identity::retired_handles(&mut conn, una_identity::HOME_WORKSPACE, &handles).await?;
     links.retain(|_, uri| map::handle(uri).is_none_or(|h| !retired.contains(&h)));
     Ok(())
 }

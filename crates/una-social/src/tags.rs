@@ -163,6 +163,7 @@ async fn index(
         r#"WITH wanted AS (
                SELECT p.id FROM profiles p
                WHERE p.handle = ANY($2::text[]::citext[]) AND p.status = 'active' AND p.kind <> 'group'
+                 AND p.workspace_id = (SELECT workspace_id FROM content WHERE id = $1)
            ),
            gone AS (
                DELETE FROM content_mentions WHERE content_id = $1 AND profile_id NOT IN (SELECT id FROM wanted)

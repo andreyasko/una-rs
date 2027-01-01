@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content SET featured_at = CASE WHEN $2 THEN COALESCE(featured_at, now()) END\n         WHERE id = $1 AND workspace_id = $3 AND state <> 'deleted' AND kind <> 'comment' AND gate IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "53726d87a0891b17edf4813a13c81f720276042ba0b68dbf62736cc2bdbaf2ae"
+}

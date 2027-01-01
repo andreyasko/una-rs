@@ -253,7 +253,8 @@ async fn a_deleted_account_leaves_no_words_and_no_rows(pool: PgPool) {
     // The importer gives a profile no handle rather than such a one.
     let mut conn = pool.acquire().await.unwrap();
     let asked = ["Ana".to_owned(), "bob".to_owned()];
-    let retired = una_identity::retired_handles(&mut conn, &asked).await;
+    let retired =
+        una_identity::retired_handles(&mut conn, una_identity::HOME_WORKSPACE, &asked).await;
     assert_eq!(retired.unwrap().into_iter().collect::<Vec<_>>(), ["Ana"]);
     drop(conn);
 

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT subject_type, target_id AS \"target: Id\" FROM reports\n           WHERE id = $1 AND status = 'open'\n             AND EXISTS (SELECT 1 FROM profiles p WHERE p.id = reporter_id AND p.workspace_id = $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subject_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "subject_type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "target: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "target_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d3841df241c266c32cdc967f8b78d42709376b50bf8ce54935ddc1e7feb137c7"
+}

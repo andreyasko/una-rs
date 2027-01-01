@@ -139,7 +139,7 @@ impl Acting {
         profile: Id,
     ) -> Result<()> {
         if self.as_staff
-            && una_identity::owned_profile_ids(conn, viewer.account_id)
+            && una_identity::owned_profile_ids(conn, viewer.account_id, viewer.workspace_id)
                 .await?
                 .contains(&profile)
         {
@@ -241,7 +241,7 @@ async fn acting_role(
 ) -> Result<Acting> {
     let actor = viewer.require_profile()?;
     let staff = looker(state, &MaybeViewer(Some(viewer.clone()))).staff;
-    let row = load_group(conn, group)
+    let row = load_group(conn, viewer.workspace_id, group)
         .await?
         .ok_or(Error::not_found("group"))?;
     let membership = locked_membership(conn, group, actor, Lock::Share).await?;
@@ -322,13 +322,14 @@ async fn join(
     // their account, or a group they opened themselves.
     let staff = looker(&state, &MaybeViewer(Some(viewer.clone()))).staff;
     let own = if staff {
-        una_identity::owned_profile_ids(state.db().rw(), viewer.account_id).await?
+        una_identity::owned_profile_ids(state.db().rw(), viewer.account_id, viewer.workspace_id)
+            .await?
     } else {
         Vec::new()
     };
     let mut tx = state.db().rw().begin().await?;
     hold_members(&mut tx, id, &[profile]).await?;
-    let group = load_group(&mut tx, id)
+    let group = load_group(&mut tx, viewer.workspace_id, id)
         .await?
         .ok_or(Error::not_found("group"))?;
     let current = locked_membership(&mut tx, id, profile, Lock::Update).await?;
@@ -979,7 +980,7 @@ async fn transfer(
     )
     .execute(&mut *tx)
     .await?;
-    let row = load_group(&mut tx, id)
+    let row = load_group(&mut tx, viewer.workspace_id, id)
         .await?
         .ok_or(Error::not_found("group"))?;
     let mine = membership(&mut tx, id, actor).await?;
@@ -1010,7 +1011,7 @@ async fn invite(
     Json(request): Json<InviteRequest>,
 ) -> ApiResult<StatusCode> {
     acl.check(&viewer.roles, permissions::INVITE)?;
-    let invitee = una_identity::load_profile(state.db(), request.profile_id)
+    let invitee = una_identity::load_profile(state.db(), viewer.workspace_id, request.profile_id)
         .await?
         .filter(|p| p.kind != ProfileKind::Group && p.status == ProfileStatus::Active)
         .ok_or(Error::not_found("profile"))?;

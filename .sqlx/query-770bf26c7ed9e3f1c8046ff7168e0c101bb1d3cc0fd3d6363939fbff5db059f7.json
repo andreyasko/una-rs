@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions SET active_profile_id = (\n               SELECT p.id FROM profiles p\n               WHERE p.account_id = $2 AND p.kind <> 'group' AND p.status <> 'deleted'\n               ORDER BY p.workspace_id = (SELECT workspace_id FROM profiles WHERE id = $1) DESC,\n                        p.kind = 'person' DESC, p.id LIMIT 1)\n           WHERE account_id = $2 AND active_profile_id = $1\n           RETURNING id AS \"id: Id\", active_profile_id AS \"profile: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "profile: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "active_profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "770bf26c7ed9e3f1c8046ff7168e0c101bb1d3cc0fd3d6363939fbff5db059f7"
+}

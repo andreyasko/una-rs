@@ -315,6 +315,8 @@ pub(crate) async fn create_account(
         NewProfile {
             id: profile_id,
             account_id,
+            // Registered by a guest, in the workspace guests see.
+            workspace_id: crate::HOME_WORKSPACE,
             kind: ProfileKind::Person,
             handle: signup.handle.as_deref(),
             display_name: &signup.display_name,
@@ -366,6 +368,7 @@ pub(crate) async fn create_account(
 pub(crate) struct NewProfile<'a> {
     pub(crate) id: Id,
     pub(crate) account_id: Id,
+    pub(crate) workspace_id: Id,
     pub(crate) kind: ProfileKind,
     pub(crate) handle: Option<&'a str>,
     pub(crate) display_name: &'a str,
@@ -380,9 +383,10 @@ pub(crate) async fn insert_profile(
 ) -> ApiResult<Profile> {
     let inserted = sqlx::query_as!(
         Profile,
-        r#"INSERT INTO profiles (id, account_id, kind, handle, display_name, status, visible_to, contactable_by)
-           VALUES ($1, $2, $3, $4::text, $5, $6, $7, $8)
-           RETURNING id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+        r#"INSERT INTO profiles (id, account_id, kind, handle, display_name, status, visible_to, contactable_by,
+                                 workspace_id)
+           VALUES ($1, $2, $3, $4::text, $5, $6, $7, $8, $9)
+           RETURNING id AS "id: Id", account_id AS "account_id: Id", workspace_id AS "workspace_id: Id", kind AS "kind: ProfileKind",
                      handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
                   avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
                   visible_to AS "visible_to: FieldAudience", false AS "restricted!",
@@ -395,6 +399,7 @@ pub(crate) async fn insert_profile(
         new.status as ProfileStatus,
         new.visible_to as FieldAudience,
         new.contactable_by as FieldAudience,
+        new.workspace_id.get(),
     )
     .fetch_one(&mut *conn)
     .await;

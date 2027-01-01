@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO profiles (id, account_id, kind, display_name, workspace_id) VALUES ($1, $2, 'person', $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "be876c15b52b2a5d3ee4deb26ccdbb8d8776ce0e7bc8d77b5e7a293174a8887f"
+}

@@ -112,8 +112,9 @@ pub(crate) async fn create_profile(
     }
     let owned = sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM profiles
-           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'"#,
+           WHERE account_id = $1 AND workspace_id = $2 AND kind <> 'group' AND status <> 'deleted'"#,
         viewer.account_id.get(),
+        viewer.workspace_id.get(),
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -133,6 +134,7 @@ pub(crate) async fn create_profile(
         NewProfile {
             id,
             account_id: viewer.account_id,
+            workspace_id: viewer.workspace_id,
             kind,
             handle: handle.as_deref(),
             display_name: &display_name,
@@ -187,7 +189,7 @@ pub(crate) async fn get_profile(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Profile>> {
     let acting = viewer.0.as_ref().and_then(|v| v.profile_id);
-    let found = service::load_profile_facing(state.db(), id, acting).await?;
+    let found = service::load_profile_facing(state.db(), viewer.workspace_id(), id, acting).await?;
     Ok(Json(answered(&state, &viewer, found).await?))
 }
 
@@ -247,7 +249,8 @@ pub(crate) async fn get_profile_by_handle(
 ) -> ApiResult<Json<Profile>> {
     let acting = viewer.0.as_ref().and_then(|v| v.profile_id);
     let found = if handle.len() <= 30 {
-        service::load_profile_by_handle_facing(state.db(), &handle, acting).await?
+        service::load_profile_by_handle_facing(state.db(), viewer.workspace_id(), &handle, acting)
+            .await?
     } else {
         None
     };
@@ -420,7 +423,7 @@ pub(crate) async fn update_profile(
                contactable_by = COALESCE($7, contactable_by),
                updated_at = now()
            WHERE id = $1
-           RETURNING id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+           RETURNING id AS "id: Id", account_id AS "account_id: Id", workspace_id AS "workspace_id: Id", kind AS "kind: ProfileKind",
                      handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
                   avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
                   visible_to AS "visible_to: FieldAudience", false AS "restricted!",
@@ -516,7 +519,7 @@ pub(crate) async fn delete_profile(
     Path(id): Path<Id>,
     Query(query): Query<DeleteProfileQuery>,
 ) -> ApiResult<Response> {
-    service::load_profile(state.db(), id)
+    service::load_profile(state.db(), viewer.workspace_id, id)
         .await?
         .filter(|p| {
             p.kind != ProfileKind::Group
@@ -646,12 +649,14 @@ async fn move_sessions(
     id: Id,
     session: Id,
 ) -> una_core::Result<Option<una_kernel::ActsAsNow>> {
-    // A session acting as it acts as the account's first profile left.
+    // A session acting as it acts as the account's first profile left, one
+    // of the same workspace if there is any.
     let moved = sqlx::query!(
         r#"UPDATE sessions SET active_profile_id = (
                SELECT p.id FROM profiles p
                WHERE p.account_id = $2 AND p.kind <> 'group' AND p.status <> 'deleted'
-               ORDER BY p.kind = 'person' DESC, p.id LIMIT 1)
+               ORDER BY p.workspace_id = (SELECT workspace_id FROM profiles WHERE id = $1) DESC,
+                        p.kind = 'person' DESC, p.id LIMIT 1)
            WHERE account_id = $2 AND active_profile_id = $1
            RETURNING id AS "id: Id", active_profile_id AS "profile: Id""#,
         id.get(),
@@ -674,7 +679,7 @@ pub async fn profile_to_edit(
     viewer: &Viewer,
     id: Id,
 ) -> una_core::Result<Profile> {
-    let profile = service::load_profile(state.db(), id)
+    let profile = service::load_profile(state.db(), viewer.workspace_id, id)
         .await?
         .filter(|p| p.kind != ProfileKind::Group)
         .ok_or(Error::not_found("profile"))?;
@@ -874,6 +879,7 @@ pub(crate) async fn list_people(
         acting,
         class,
         account,
+        workspace: viewer.workspace_id().get(),
         hide_dismissed,
         scan,
         fetch_limit: request.fetch_limit(),
@@ -915,6 +921,8 @@ struct PeopleScan<'a> {
     acting: Option<i64>,
     class: i16,
     account: Option<i64>,
+    /// The viewer's: nobody of another is listed.
+    workspace: i64,
     hide_dismissed: bool,
     /// Profiles a page may walk.
     scan: i64,
@@ -930,6 +938,7 @@ async fn featured_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
         acting,
         class,
         account,
+        workspace,
         hide_dismissed,
         scan,
         fetch_limit,
@@ -938,13 +947,13 @@ async fn featured_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
     // `scan` at most.
     Ok(sqlx::query_as!(
             ScannedRow,
-            r#"SELECT x.id AS "id!: Id", x.account_id AS "account_id!: Id", x.kind AS "kind!: ProfileKind",
+            r#"SELECT x.id AS "id!: Id", x.account_id AS "account_id!: Id", x.workspace_id AS "workspace_id!: Id", x.kind AS "kind!: ProfileKind",
                       x.handle, x.display_name AS "display_name!", x.about AS "about!", x.status AS "status!: ProfileStatus",
                       x.avatar AS "avatar: ImagePath", x.cover AS "cover: ImagePath", x.created_at AS "created_at!",
                       x.featured_at, x.visible_to AS "visible_to!: FieldAudience",
                       x.contactable_by AS "contactable_by!: FieldAudience", x.ok AS "ok!", x.edge AS "edge!"
                FROM (
-                   SELECT p.id, p.account_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,
+                   SELECT p.id, p.account_id, p.workspace_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,
                            p.avatar_media_id AS avatar, p.cover_media_id AS cover, p.created_at,
                            p.featured_at, p.visible_to, p.contactable_by,
                           (p.status = 'active'
@@ -976,7 +985,7 @@ async fn featured_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
                                                AND (c.b IS NULL OR v.b = c.b))))) AS ok,
                           row_number() OVER (ORDER BY p.featured_at DESC, p.id DESC) = $16 AS edge
                    FROM profiles p
-                   WHERE p.kind = 'person' AND p.featured_at IS NOT NULL
+                   WHERE p.kind = 'person' AND p.featured_at IS NOT NULL AND p.workspace_id = $23
                      AND (p.featured_at, p.id) < (COALESCE($1::timestamptz, 'infinity'), $2)
                    ORDER BY p.featured_at DESC, p.id DESC LIMIT $16
                ) x
@@ -1004,6 +1013,7 @@ async fn featured_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
             f.conditions,
             hide_dismissed,
             named,
+            workspace,
         )
         .fetch_all(db)
         .await?
@@ -1023,20 +1033,21 @@ async fn named_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Resul
         acting,
         class,
         account,
+        workspace,
         hide_dismissed,
         fetch_limit,
         ..
     } = *people;
     Ok(sqlx::query_as!(
             Profile,
-            r#"SELECT p.id AS "id: Id", p.account_id AS "account_id: Id", p.kind AS "kind: ProfileKind",
+            r#"SELECT p.id AS "id: Id", p.account_id AS "account_id: Id", p.workspace_id AS "workspace_id: Id", p.kind AS "kind: ProfileKind",
                       p.handle::text AS handle, p.display_name, p.about, p.status AS "status: ProfileStatus",
                       p.avatar_media_id AS "avatar: ImagePath", p.cover_media_id AS "cover: ImagePath", p.created_at,
                       p.featured_at IS NOT NULL AS "featured!",
                       p.visible_to AS "visible_to: FieldAudience", false AS "restricted!",
                       p.contactable_by AS "contactable_by: FieldAudience"
                FROM profiles p
-               WHERE p.kind = 'person' AND p.status = 'active' AND p.id < $1
+               WHERE p.kind = 'person' AND p.status = 'active' AND p.id < $1 AND p.workspace_id = $21
                  AND (p.display_name ILIKE '%' || $19::text || '%' OR p.handle::text ILIKE $19 || '%')
                  AND (p.visible_to = 'public' OR ($4::int2 >= 1 AND p.visible_to <> 'private')
                       OR $4 = 2 OR p.account_id = $5::int8)
@@ -1084,6 +1095,7 @@ async fn named_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Resul
             &f.cond_first,
             named,
             &f.cond_last,
+            workspace,
         )
         .fetch_all(db)
         .await?
@@ -1096,6 +1108,7 @@ async fn named_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Resul
 async fn public_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Result<Vec<Scanned>> {
     let PeopleScan {
         before_id,
+        workspace,
         fetch_limit,
         ..
     } = *people;
@@ -1107,16 +1120,17 @@ async fn public_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Resu
     // guest acts as no profile, so there are no blocks to leave out.
     Ok(sqlx::query_as!(
             Profile,
-            r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+            r#"SELECT id AS "id: Id", account_id AS "account_id: Id", workspace_id AS "workspace_id: Id", kind AS "kind: ProfileKind",
                       handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
                       avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
                       visible_to AS "visible_to: FieldAudience", false AS "restricted!",
                       contactable_by AS "contactable_by: FieldAudience"
                FROM profiles
-               WHERE kind = 'person' AND status = 'active' AND visible_to = 'public' AND id < $1
+               WHERE kind = 'person' AND status = 'active' AND visible_to = 'public' AND id < $1 AND workspace_id = $3
                ORDER BY id DESC LIMIT $2"#,
             before_id,
             fetch_limit,
+            workspace,
         )
         .fetch_all(db)
         .await?
@@ -1132,19 +1146,20 @@ async fn visible_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Res
         acting,
         class,
         account,
+        workspace,
         hide_dismissed,
         fetch_limit,
         ..
     } = *people;
     Ok(sqlx::query_as!(
             Profile,
-            r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+            r#"SELECT id AS "id: Id", account_id AS "account_id: Id", workspace_id AS "workspace_id: Id", kind AS "kind: ProfileKind",
                       handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
                       avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
                       visible_to AS "visible_to: FieldAudience", false AS "restricted!",
                       contactable_by AS "contactable_by: FieldAudience"
                FROM profiles
-               WHERE kind = 'person' AND status = 'active' AND id < $1
+               WHERE kind = 'person' AND status = 'active' AND id < $1 AND workspace_id = $7
                  AND (visible_to = 'public' OR ($4::int2 >= 1 AND visible_to <> 'private')
                       OR $4 = 2 OR account_id = $5::int8)
                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = profiles.id AND b.blocked_id = $3)
@@ -1158,6 +1173,7 @@ async fn visible_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Res
             class,
             account,
             hide_dismissed,
+            workspace,
         )
         .fetch_all(db)
         .await?
@@ -1172,6 +1188,7 @@ async fn filtered_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
         before_id,
         acting,
         class,
+        workspace,
         hide_dismissed,
         scan,
         fetch_limit,
@@ -1225,13 +1242,13 @@ async fn filtered_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
                    WHERE EXISTS (SELECT 1 FROM UNNEST($5::int4[], $14::bool[]) AS u(i, b) WHERE u.i = k.i AND u.b IS NULL)
                    ORDER BY 2, 1 LIMIT 1
                )
-               SELECT x.id AS "id!: Id", x.account_id AS "account_id!: Id", x.kind AS "kind!: ProfileKind",
+               SELECT x.id AS "id!: Id", x.account_id AS "account_id!: Id", x.workspace_id AS "workspace_id!: Id", x.kind AS "kind!: ProfileKind",
                       x.handle, x.display_name AS "display_name!", x.about AS "about!", x.status AS "status!: ProfileStatus",
                       x.avatar AS "avatar: ImagePath", x.cover AS "cover: ImagePath", x.created_at AS "created_at!",
                       x.featured_at, x.visible_to AS "visible_to!: FieldAudience",
                       x.contactable_by AS "contactable_by!: FieldAudience", x.ok AS "ok!", x.edge AS "edge!"
                FROM (
-                   (SELECT p.id, p.account_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,
+                   (SELECT p.id, p.account_id, p.workspace_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,
                            p.avatar_media_id AS avatar, p.cover_media_id AS cover, p.created_at,
                            p.featured_at, p.visible_to, p.contactable_by,
                            true AS ok, false AS edge
@@ -1240,7 +1257,7 @@ async fn filtered_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
                           ORDER BY cand.profile_id DESC) c
                     CROSS JOIN LATERAL (SELECT * FROM profiles p WHERE p.id = c.profile_id) p
                     WHERE EXISTS (SELECT 1 FROM pick WHERE pick.n <= $16)
-                      AND p.kind = 'person' AND p.status = 'active'
+                      AND p.kind = 'person' AND p.status = 'active' AND p.workspace_id = $24
                       AND (p.visible_to = 'public' OR ($22::int2 >= 1 AND p.visible_to = 'members')
                            OR $22 = 2)
                       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = p.id AND b.blocked_id = $3)
@@ -1268,7 +1285,7 @@ async fn filtered_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
                    UNION ALL
                    (SELECT w.*
                     FROM (
-                        SELECT p.id, p.account_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,
+                        SELECT p.id, p.account_id, p.workspace_id, p.kind, p.handle::text AS handle, p.display_name, p.about, p.status,
                            p.avatar_media_id AS avatar, p.cover_media_id AS cover, p.created_at,
                            p.featured_at, p.visible_to, p.contactable_by,
                                (p.kind = 'person' AND p.status = 'active'
@@ -1297,7 +1314,7 @@ async fn filtered_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
                                                     AND (c.b IS NULL OR v.b = c.b))))) AS ok,
                                row_number() OVER (ORDER BY p.id DESC) = $17 AS edge
                         FROM profiles p
-                        WHERE NOT EXISTS (SELECT 1 FROM pick WHERE pick.n <= $16) AND p.id < $1
+                        WHERE NOT EXISTS (SELECT 1 FROM pick WHERE pick.n <= $16) AND p.id < $1 AND p.workspace_id = $24
                         ORDER BY p.id DESC LIMIT $17
                     ) w
                     WHERE w.ok OR w.edge
@@ -1327,6 +1344,7 @@ async fn filtered_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
             &f.cond_last,
             class,
             hide_dismissed,
+            workspace,
         )
         .fetch_all(db)
         .await?
@@ -1340,6 +1358,7 @@ async fn filtered_people(db: &sqlx::PgPool, people: &PeopleScan<'_>) -> sqlx::Re
 struct ScannedRow {
     id: Id,
     account_id: Id,
+    workspace_id: Id,
     kind: ProfileKind,
     handle: Option<String>,
     display_name: String,
@@ -1364,6 +1383,7 @@ impl From<ScannedRow> for Scanned {
             profile: Profile {
                 id: r.id,
                 account_id: r.account_id,
+                workspace_id: r.workspace_id,
                 kind: r.kind,
                 handle: r.handle,
                 display_name: r.display_name,
@@ -1502,9 +1522,10 @@ async fn set_featured(
         .check(&viewer.roles, permissions::PROFILES_FEATURE)?;
     let updated = sqlx::query!(
         "UPDATE profiles SET featured_at = CASE WHEN $2 THEN COALESCE(featured_at, now()) END
-         WHERE id = $1",
+         WHERE id = $1 AND workspace_id = $3",
         id.get(),
         featured,
+        viewer.workspace_id.get(),
     )
     .execute(state.db().rw())
     .await?;
@@ -1537,8 +1558,10 @@ pub(crate) async fn dismiss_profile(
 ) -> ApiResult<StatusCode> {
     let acting = viewer.require_profile()?;
     let target = sqlx::query!(
-        r#"SELECT account_id AS "account_id: Id" FROM profiles WHERE id = $1 AND kind = 'person'"#,
+        r#"SELECT account_id AS "account_id: Id" FROM profiles
+           WHERE id = $1 AND kind = 'person' AND workspace_id = $2"#,
         id.get(),
+        viewer.workspace_id.get(),
     )
     .fetch_optional(state.db().rw())
     .await?

@@ -104,7 +104,12 @@ pub(crate) struct GroupRow {
     pub(crate) featured: bool,
 }
 
-pub(crate) async fn load_group(conn: &mut PgConnection, id: Id) -> Result<Option<GroupRow>> {
+/// The active group `id` of `workspace`; one of another isn't there.
+pub(crate) async fn load_group(
+    conn: &mut PgConnection,
+    workspace: Id,
+    id: Id,
+) -> Result<Option<GroupRow>> {
     Ok(sqlx::query_as!(
         GroupRow,
         r#"SELECT g.id AS "id: Id", p.handle::text AS handle, p.display_name, p.about,
@@ -113,8 +118,9 @@ pub(crate) async fn load_group(conn: &mut PgConnection, id: Id) -> Result<Option
                   g.visibility AS "visibility: Visibility", g.join_policy AS "join_policy: JoinPolicy",
                   g.post_policy AS "post_policy: PostPolicy", g.member_count, g.created_at, p.featured_at IS NOT NULL AS "featured!"
            FROM groups g JOIN profiles p ON p.id = g.id LEFT JOIN media m ON m.id = p.cover_media_id
-           WHERE g.id = $1 AND p.status = 'active'"#,
+           WHERE g.id = $1 AND p.workspace_id = $2 AND p.status = 'active'"#,
         id.get(),
+        workspace.get(),
     )
     .fetch_optional(conn)
     .await?)
@@ -222,19 +228,21 @@ pub(crate) enum Lock {
 /// Who is looking at a group.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Looker {
+    pub(crate) workspace: Id,
     pub(crate) profile: Option<Id>,
     pub(crate) staff: bool,
 }
 
 /// The group if `looker` may know it exists, with their membership.
-/// Secret groups are invisible to everyone but members, invitees and staff.
+/// Secret groups are invisible to everyone but members, invitees and staff,
+/// and every group to those of another workspace, staff included.
 pub(crate) async fn visible_group(
     state: &AppState,
     looker: Looker,
     id: Id,
 ) -> Result<(GroupRow, Option<Membership>)> {
     let mut conn = state.db().rw().acquire().await?;
-    let group = load_group(&mut conn, id)
+    let group = load_group(&mut conn, looker.workspace, id)
         .await?
         .ok_or(Error::not_found("group"))?;
     let membership = match looker.profile {

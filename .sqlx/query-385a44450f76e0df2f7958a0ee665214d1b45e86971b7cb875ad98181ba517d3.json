@@ -1,0 +1,126 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id AS \"id: Id\", r.subject_type, r.target_id AS \"target_id: Id\",\n                  r.reporter_id AS \"reporter_id: Id\", r.reason AS \"reason: ReportReason\", r.note,\n                  (SELECT count(*) FROM reports o\n                   WHERE o.subject_type = r.subject_type AND o.target_id = r.target_id AND o.status = 'open')\n                  AS \"reports_on_target!\",\n                  r.created_at\n           FROM reports r\n           WHERE r.status = 'open' AND r.id > $1 AND ($3::text IS NULL OR r.subject_type = $3)\n             AND EXISTS (SELECT 1 FROM profiles p WHERE p.id = r.reporter_id AND p.workspace_id = $4)\n           ORDER BY r.id LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "subject_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "subject_type"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "target_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "target_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "reporter_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "reporter_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "reason: ReportReason",
+        "type_info": {
+          "Custom": {
+            "name": "report_reason",
+            "kind": {
+              "Enum": [
+                "spam",
+                "abuse",
+                "harassment",
+                "sexual",
+                "violence",
+                "illegal",
+                "misinformation",
+                "other"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "reports_on_target!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "385a44450f76e0df2f7958a0ee665214d1b45e86971b7cb875ad98181ba517d3"
+}

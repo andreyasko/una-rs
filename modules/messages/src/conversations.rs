@@ -295,16 +295,22 @@ pub(crate) async fn block_refusal(
 }
 
 /// 404 unless every one of `ids`, each named once, is an active person or
-/// organization. Answers who each takes messages from, for
+/// organization of the workspace. Answers who each takes messages from, for
 /// [`una_identity::require_contact`].
-async fn require_active(conn: &mut PgConnection, ids: &[Id]) -> Result<Vec<Contact>> {
+async fn require_active(
+    conn: &mut PgConnection,
+    workspace: Id,
+    ids: &[Id],
+) -> Result<Vec<Contact>> {
     let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
     let found = sqlx::query!(
         r#"SELECT p.id AS "id: Id", p.account_id AS "account_id: Id",
                   p.contactable_by AS "contactable_by: FieldAudience"
            FROM profiles p JOIN accounts a ON a.id = p.account_id
-           WHERE p.id = ANY($1) AND p.status = 'active' AND p.kind <> 'group' AND a.status = 'active'"#,
+           WHERE p.id = ANY($1) AND p.status = 'active' AND p.kind <> 'group' AND a.status = 'active'
+             AND p.workspace_id = $2"#,
         &raw,
+        workspace.get(),
     )
     .fetch_all(conn)
     .await?;
@@ -725,7 +731,7 @@ pub(crate) async fn start(
     let start = Start::check(&settings, me, input)?;
 
     let mut conn = state.db().rw().acquire().await?;
-    let others = require_active(&mut conn, &start.others).await?;
+    let others = require_active(&mut conn, viewer.workspace_id, &start.others).await?;
     if let Some(refused) = block_refusal(&mut conn, me, &start.others).await? {
         return Err(refused);
     }
@@ -1165,7 +1171,7 @@ async fn add_members(
         return Err(too_many(&settings, "profile_ids").into());
     }
     if !new.is_empty() {
-        let added = require_active(&mut tx, &new).await?;
+        let added = require_active(&mut tx, viewer.workspace_id, &new).await?;
         if let Some(refused) = block_refusal(&mut tx, me, &new).await? {
             return Err(refused.into());
         }

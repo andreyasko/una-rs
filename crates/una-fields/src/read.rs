@@ -348,7 +348,7 @@ async fn viewed_profile(
         .await?
         .into_iter()
         .next()
-        .filter(|p| p.kind != ProfileKind::Group)
+        .filter(|p| p.kind != ProfileKind::Group && p.workspace_id == viewer.workspace_id())
         .ok_or(Error::not_found("profile"))?;
     // Their own they see whatever their standing, as the profile itself.
     let owner =

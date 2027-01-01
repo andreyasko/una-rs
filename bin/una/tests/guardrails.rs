@@ -37,6 +37,7 @@ use sqlx::PgPool;
 use una_core::Id;
 use una_kernel::Registry;
 use una_testkit::guardrails::{self, Guardrails};
+use una_testkit::isolation;
 use una_testkit::{Auth, Member, TestApp};
 
 /// Who requests a route.
@@ -3124,4 +3125,207 @@ async fn hot_queries_use_indexes(pool: PgPool) {
         },
     ];
     guardrails::explain_queries_use_indexes(&pool, &checks).await;
+}
+
+/// Every table says which workspace its rows are in.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_a_table_holds_says_its_workspace(pool: PgPool) {
+    guardrails::workspaces_are_declared(&pool, &[]).await;
+}
+
+/// Pages of the seeded world, as the web app asks for them.
+fn pages_of(world: &World) -> Vec<String> {
+    [
+        format!("/people/{}", world.ana_profile),
+        format!("/profiles/{}", world.ana_profile),
+        format!("/groups/{}", world.group),
+        format!("/posts/{}", world.post),
+        format!("/events/{}", world.event),
+        format!("/albums/{}", world.album),
+        format!("/messages/{}", world.conversation),
+    ]
+    .to_vec()
+}
+
+/// The seeded world in the site's own workspace, and two people in another:
+/// one who holds nothing, and one with every power a role gives here, an
+/// admin's and a moderator's.
+async fn two_workspaces(pool: &PgPool) -> (TestApp, World, isolation::Holdings, [Member; 2]) {
+    let app = TestApp::with_modules(pool, modules::all(), |_| {}).await;
+    let world = seed(&app, pool).await;
+    app.sync().await;
+    let theirs =
+        isolation::Holdings::of_everything(pool, &[], &["ana", "@bob", "rust"], &pages_of(&world))
+            .await;
+    let open = json!({ "invite_only": false });
+    let path = "/api/v1/admin/settings/invites";
+    ok(
+        &app,
+        app.put(path, &world.boss.auth, open).await,
+        "open to all",
+    )
+    .await;
+    // Sign-ups from one address are limited.
+    sqlx::query("DELETE FROM rate_limits")
+        .execute(pool)
+        .await
+        .unwrap();
+    let zoe = app.member_elsewhere("zoe").await;
+    let max = app.member_elsewhere("max").await;
+    app.grant(&max, "admin").await;
+    app.grant_profile(max.profile_id, "moderator").await;
+    app.confirm(&max).await;
+    app.sync().await;
+    (app, world, theirs, [zoe, max])
+}
+
+/// Asks every route for what is in the first workspace as somebody of the
+/// second.
+async fn ask_across(pool: &PgPool, admin: bool, changing: bool) {
+    let (app, _world, theirs, [zoe, max]) = two_workspaces(pool).await;
+    let viewer = if admin { &max } else { &zoe };
+    Guardrails::new(&modules::all())
+        .workspaces_are_apart(&app, pool, &theirs, &viewer.auth, changing)
+        .await;
+}
+
+/// Nobody reads, in any route's answer, anything of another workspace,
+/// whatever they ask for and whatever role they have.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn workspaces_are_apart_for_a_members_reads(pool: PgPool) {
+    ask_across(&pool, false, false).await;
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn workspaces_are_apart_for_an_admins_reads(pool: PgPool) {
+    ask_across(&pool, true, false).await;
+}
+
+/// Nor does anything they send change what is in another, or tie anything to
+/// it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn workspaces_are_apart_for_a_members_changes(pool: PgPool) {
+    ask_across(&pool, false, true).await;
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn workspaces_are_apart_for_an_admins_changes(pool: PgPool) {
+    ask_across(&pool, true, true).await;
+}
+
+/// How many operations answer people of the first workspace something of it
+/// when they ask what is asked above: the questions reach what they ask for,
+/// and it is the workspace that leaves somebody of the second with nothing.
+async fn answered_within(pool: &PgPool, changing: bool) -> usize {
+    let (app, world, theirs, _) = two_workspaces(pool).await;
+    let rails = Guardrails::new(&modules::all());
+    let mut reached = BTreeSet::new();
+    for who in [&world.ana, &world.boss] {
+        let told = rails
+            .telling(&app, pool, &theirs, &who.auth, changing)
+            .await;
+        let told = told.into_iter().filter(|(_, told)| !told.is_empty());
+        reached.extend(told.map(|(operation, _)| operation));
+    }
+    reached.len()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_workspaces_are_asked_to_read_is_there(pool: PgPool) {
+    let reached = answered_within(&pool, false).await;
+    assert!(reached >= 70, "only {reached} operations");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_workspaces_are_asked_to_change_is_there(pool: PgPool) {
+    let reached = answered_within(&pool, true).await;
+    assert!(reached >= 80, "only {reached} operations");
+}
+
+/// Somebody with a profile in both sees, acting in the second, nothing of
+/// what they or anyone have in the first but what is their account's.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn one_account_acts_in_one_workspace_at_a_time(pool: PgPool) {
+    let (app, world, theirs, _) = two_workspaces(&pool).await;
+    app.act_elsewhere(&world.ana, "anna").await;
+    let told = Guardrails::new(&modules::all())
+        .telling(&app, &pool, &theirs, &world.ana.auth, false)
+        .await;
+    let told: Vec<&str> = told
+        .iter()
+        .filter(|(_, told)| !told.is_empty())
+        .map(|(operation, _)| operation.as_str())
+        .collect();
+    let accounts = [
+        "getMe",
+        "getOrder",
+        "getOrderTerm",
+        "listMyOrders",
+        "listMySubscriptions",
+        "listSessions",
+    ];
+    assert_eq!(told, accounts);
+}
+
+/// Nor does what they send reach what they have in the first.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn one_account_changes_one_workspace_at_a_time(pool: PgPool) {
+    let (app, world, theirs, _) = two_workspaces(&pool).await;
+    app.act_elsewhere(&world.ana, "anna").await;
+    let before = theirs.rows(&pool).await;
+    let told = Guardrails::new(&modules::all())
+        .telling(&app, &pool, &theirs, &world.ana.auth, true)
+        .await;
+    let told: Vec<&str> = told
+        .iter()
+        .filter(|(_, told)| !told.is_empty())
+        .map(|(operation, _)| operation.as_str())
+        .collect();
+    assert_eq!(told, ["confirmOrder"]);
+    let after = theirs.rows(&pool).await;
+    let table = |row: &String| row.split(':').next().unwrap().to_owned();
+    // What they may still do this hour is counted by account.
+    let changed: BTreeSet<String> = before.difference(&after).map(table).collect();
+    assert_eq!(changed, BTreeSet::from(["permission_usage".to_owned()]));
+    // The profiles they made while at it are in the second, where they act.
+    let added = after.difference(&before);
+    let (profiles, others): (Vec<&String>, Vec<&String>) =
+        added.partition(|row| row.starts_with("profiles: "));
+    assert!(
+        profiles.iter().all(|row| row.ends_with(",2)")),
+        "{profiles:#?}"
+    );
+    for row in others {
+        let counted = row.starts_with("permission_usage: ") || row.starts_with("rate_limits: ");
+        let made = row.starts_with("outbox: ") && row.contains(",identity.profile_created,");
+        assert!(counted || made, "{row}");
+    }
+}
+
+/// A guest is in the site's own workspace and is told of no other, which a
+/// second test app over the same database, with nothing in its caches, is
+/// asked once everything seeded is in the second.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn guests_are_in_the_sites_own_workspace(pool: PgPool) {
+    let (app, _, theirs, _) = two_workspaces(&pool).await;
+    let rails = Guardrails::new(&modules::all());
+    let reached = async |app: &TestApp| {
+        let told = rails.telling(app, &pool, &theirs, &Auth::None, false).await;
+        told.into_values().flatten().collect::<Vec<String>>()
+    };
+    assert!(reached(&app).await.len() > 20);
+    drop(app);
+    // Nothing else moves a profile: its trigger refuses, and is off here.
+    let mut tx = pool.begin().await.unwrap();
+    for sql in [
+        "SET LOCAL session_replication_role = replica",
+        "UPDATE profiles SET workspace_id = 3 - workspace_id",
+        "UPDATE content SET workspace_id = 3 - workspace_id",
+    ] {
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let told = reached(&app).await;
+    assert!(told.is_empty(), "{told:#?}");
 }

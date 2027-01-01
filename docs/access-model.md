@@ -132,6 +132,10 @@ account is Master; Master can't be granted and its actions can't be edited.
   holds **Studio roles**.
 - **A profile** (person or organization) is who acts in the app. It holds
   **member roles**. A request acts as the session's active profile.
+- **A workspace** is where a profile is. What is in another isn't there for
+  whoever acts, whatever role they hold ([workspaces.md](workspaces.md)). A
+  member role given to a profile holds in that profile's workspace; one given
+  to an account holds wherever the account acts, in each on its own.
 - **An account with no profile** acts as itself, with the derived member
   role `account` (UNA's level 2): it can manage the account, create a
   profile and delete itself, and nothing that needs an identity. una-rs

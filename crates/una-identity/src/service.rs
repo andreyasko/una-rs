@@ -54,6 +54,9 @@ pub struct Profile {
     pub id: Id,
     #[serde(skip)]
     pub account_id: Id,
+    /// The workspace it is in, for good.
+    #[serde(skip)]
+    pub workspace_id: Id,
     pub kind: ProfileKind,
     pub handle: Option<String>,
     pub display_name: String,
@@ -108,7 +111,7 @@ impl Profile {
 pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
     Ok(sqlx::query_as!(
         Profile,
-        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", workspace_id AS "workspace_id: Id", kind AS "kind: ProfileKind",
                   handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
                   avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
                   visible_to AS "visible_to: FieldAudience", false AS "restricted!",
@@ -122,17 +125,18 @@ pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
 
 /// A profile as it is, `about` and `cover` included whatever `visible_to`
 /// says: for its owner, for writes, and for reads that go on to check who
-/// asks ([`crate::may_view`]).
-pub async fn load_profile(db: &Db, id: Id) -> Result<Option<Profile>> {
+/// asks ([`crate::may_view`]). One of another workspace isn't there.
+pub async fn load_profile(db: &Db, workspace: Id, id: Id) -> Result<Option<Profile>> {
     Ok(sqlx::query_as!(
         Profile,
-        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", workspace_id AS "workspace_id: Id", kind AS "kind: ProfileKind",
                   handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
                   avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
                   visible_to AS "visible_to: FieldAudience", false AS "restricted!",
                   contactable_by AS "contactable_by: FieldAudience"
-           FROM profiles WHERE id = $1"#,
+           FROM profiles WHERE id = $1 AND workspace_id = $2"#,
         id.get(),
+        workspace.get(),
     )
     .fetch_optional(db.ro())
     .await?)
@@ -156,6 +160,7 @@ impl Blocking {
 struct FacingRow {
     id: Id,
     account_id: Id,
+    workspace_id: Id,
     kind: ProfileKind,
     handle: Option<String>,
     display_name: String,
@@ -177,6 +182,7 @@ impl FacingRow {
             Profile {
                 id: self.id,
                 account_id: self.account_id,
+                workspace_id: self.workspace_id,
                 kind: self.kind,
                 handle: self.handle,
                 display_name: self.display_name,
@@ -202,12 +208,13 @@ impl FacingRow {
 /// in the same one query. No block is read for a guest (`None`).
 pub async fn load_profile_facing(
     db: &Db,
+    workspace: Id,
     id: Id,
     acting: Option<Id>,
 ) -> Result<Option<(Profile, Blocking)>> {
     Ok(sqlx::query_as!(
         FacingRow,
-        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", workspace_id AS "workspace_id: Id", kind AS "kind: ProfileKind",
                   handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
                   avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at,
                   featured_at IS NOT NULL AS "featured!",
@@ -215,9 +222,10 @@ pub async fn load_profile_facing(
                   contactable_by AS "contactable_by: FieldAudience",
                   EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $2 AND blocked_id = p.id) AS "blocks!",
                   EXISTS (SELECT 1 FROM blocks WHERE blocker_id = p.id AND blocked_id = $2) AS "blocked_by!"
-           FROM profiles p WHERE id = $1"#,
+           FROM profiles p WHERE id = $1 AND workspace_id = $3"#,
         id.get(),
         acting.map(Id::get),
+        workspace.get(),
     )
     .fetch_optional(db.ro())
     .await?
@@ -227,12 +235,13 @@ pub async fn load_profile_facing(
 /// [`load_profile_facing`] by handle.
 pub(crate) async fn load_profile_by_handle_facing(
     db: &Db,
+    workspace: Id,
     handle: &str,
     acting: Option<Id>,
 ) -> Result<Option<(Profile, Blocking)>> {
     Ok(sqlx::query_as!(
         FacingRow,
-        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+        r#"SELECT id AS "id: Id", account_id AS "account_id: Id", workspace_id AS "workspace_id: Id", kind AS "kind: ProfileKind",
                   handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
                   avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at,
                   featured_at IS NOT NULL AS "featured!",
@@ -240,9 +249,10 @@ pub(crate) async fn load_profile_by_handle_facing(
                   contactable_by AS "contactable_by: FieldAudience",
                   EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $2 AND blocked_id = p.id) AS "blocks!",
                   EXISTS (SELECT 1 FROM blocks WHERE blocker_id = p.id AND blocked_id = $2) AS "blocked_by!"
-           FROM profiles p WHERE handle = ($1::text)::citext"#,
+           FROM profiles p WHERE handle = ($1::text)::citext AND workspace_id = $3"#,
         handle,
         acting.map(Id::get),
+        workspace.get(),
     )
     .fetch_optional(db.ro())
     .await?
@@ -792,7 +802,7 @@ pub async fn load_profiles_by_ids(state: &AppState, ids: &[Id]) -> Result<Vec<Pr
             // From the primary: what's read here is kept.
             let rows = sqlx::query_as!(
                 Profile,
-                r#"SELECT id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+                r#"SELECT id AS "id: Id", account_id AS "account_id: Id", workspace_id AS "workspace_id: Id", kind AS "kind: ProfileKind",
                           handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
                           avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
                   visible_to AS "visible_to: FieldAudience", false AS "restricted!",
@@ -812,28 +822,55 @@ pub async fn load_profiles_by_ids(state: &AppState, ids: &[Id]) -> Result<Vec<Pr
 /// The change topic whose detail is a profile that changed.
 pub(crate) const PROFILES_CHANGED: &str = "identity.profiles";
 
-/// Ids of every profile an account owns. Groups are left out: the account
-/// that created one keeps it in `account_id`, but owning a group is a role
-/// in its membership, which can pass to someone else. So are profiles it
-/// deleted, which are no longer its to act as or to see as their owner.
-pub async fn owned_profile_ids(db: impl PgExecutor<'_>, account_id: Id) -> Result<Vec<Id>> {
+/// Ids of every profile an account owns in a workspace. Groups are left out:
+/// the account that created one keeps it in `account_id`, but owning a group
+/// is a role in its membership, which can pass to someone else. So are
+/// profiles it deleted, which are no longer its to act as or to see as their
+/// owner.
+pub async fn owned_profile_ids(
+    db: impl PgExecutor<'_>,
+    account_id: Id,
+    workspace: Id,
+) -> Result<Vec<Id>> {
     Ok(sqlx::query_scalar!(
         r#"SELECT id AS "id: Id" FROM profiles
-           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'"#,
-        account_id.get()
+           WHERE account_id = $1 AND workspace_id = $2 AND kind <> 'group' AND status <> 'deleted'"#,
+        account_id.get(),
+        workspace.get(),
     )
     .fetch_all(db)
     .await?)
 }
 
-/// [`owned_profile_ids`] of the account of each of `profiles`, by profile,
-/// in one query; a profile that isn't there is left out.
-pub async fn owned_beside(db: &Db, profiles: &[Id]) -> Result<HashMap<Id, Vec<Id>>> {
+/// [`owned_profile_ids`] in every workspace: for work done for the account
+/// as a whole, never for what a request sees.
+pub async fn account_profile_ids(db: impl PgExecutor<'_>, account_id: Id) -> Result<Vec<Id>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT id AS "id: Id" FROM profiles
+           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'"#,
+        account_id.get(),
+    )
+    .fetch_all(db)
+    .await?)
+}
+
+/// The workspace a profile is in, and every profile its account owns there.
+#[derive(Debug, Clone)]
+pub struct Beside {
+    pub workspace: Id,
+    pub owned: Vec<Id>,
+}
+
+/// [`owned_profile_ids`] of the account of each of `profiles`, in that
+/// profile's workspace, by profile, in one query; a profile that isn't there
+/// is left out.
+pub async fn owned_beside(db: &Db, profiles: &[Id]) -> Result<HashMap<Id, Beside>> {
     let ids: Vec<i64> = profiles.iter().map(|id| id.get()).collect();
     let rows = sqlx::query!(
-        r#"SELECT p.id AS "id: Id",
+        r#"SELECT p.id AS "id: Id", p.workspace_id AS "workspace: Id",
                   ARRAY(SELECT o.id FROM profiles o
-                        WHERE o.account_id = p.account_id AND o.kind <> 'group' AND o.status <> 'deleted')
+                        WHERE o.account_id = p.account_id AND o.workspace_id = p.workspace_id
+                          AND o.kind <> 'group' AND o.status <> 'deleted')
                       AS "owned!"
            FROM profiles p WHERE p.id = ANY($1)"#,
         &ids,
@@ -842,7 +879,11 @@ pub async fn owned_beside(db: &Db, profiles: &[Id]) -> Result<HashMap<Id, Vec<Id
     .await?;
     Ok(rows
         .into_iter()
-        .map(|r| (r.id, r.owned.into_iter().map(Id::from_raw).collect()))
+        .map(|r| {
+            let owned = r.owned.into_iter().map(Id::from_raw).collect();
+            let workspace = r.workspace;
+            (r.id, Beside { workspace, owned })
+        })
         .collect())
 }
 
@@ -858,6 +899,7 @@ mod tests {
         let profile = |visible_to| Profile {
             id: Id::from_raw(1),
             account_id: Id::from_raw(2),
+            workspace_id: crate::HOME_WORKSPACE,
             kind: ProfileKind::Person,
             handle: Some("ana".into()),
             display_name: "Ana".into(),

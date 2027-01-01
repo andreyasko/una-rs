@@ -264,8 +264,9 @@ pub(crate) async fn target(
         Asked::Handle(handle) => {
             let found = sqlx::query!(
                 r#"SELECT id AS "id: Id", kind::text AS "kind!" FROM profiles
-                   WHERE handle = $1::text::citext AND status = 'active'"#,
+                   WHERE handle = $1::text::citext AND workspace_id = $2 AND status = 'active'"#,
                 handle,
+                una_identity::HOME_WORKSPACE.get(),
             )
             .fetch_optional(state.db().ro())
             .await?
@@ -394,7 +395,12 @@ async fn profile_target(
     let Some(profile) = una_identity::load_profiles_by_ids(state, &[id])
         .await?
         .into_iter()
-        .find(|p| p.id == id && p.status != ProfileStatus::Deleted)
+        .find(|p| {
+            // A redirect says that it is there, so only one of the site's own.
+            p.id == id
+                && p.workspace_id == una_identity::HOME_WORKSPACE
+                && p.status != ProfileStatus::Deleted
+        })
     else {
         return Ok(None);
     };

@@ -219,6 +219,8 @@ pub struct ContentMeta {
     pub id: Id,
     pub kind: String,
     pub author_id: Id,
+    /// The author's, which the database keeps.
+    pub workspace_id: Id,
     pub anonymous: bool,
     pub context_id: Option<Id>,
     pub audience: Audience,
@@ -237,7 +239,7 @@ pub struct ContentMeta {
     pub created_at: DateTime<Utc>,
 }
 
-const META_COLUMNS: &str = "c.id, c.kind, c.author_id, c.anonymous, c.context_id, c.audience, c.state, \
+const META_COLUMNS: &str = "c.id, c.kind, c.author_id, c.workspace_id, c.anonymous, c.context_id, c.audience, c.state, \
                             c.moderation, c.comments_enabled, c.allowed_roles, c.selected_roles, c.gate, \
                             c.published_at, c.created_at";
 
@@ -246,6 +248,7 @@ struct MetaRow {
     id: i64,
     kind: String,
     author_id: i64,
+    workspace_id: i64,
     anonymous: bool,
     context_id: Option<i64>,
     audience: Audience,
@@ -265,6 +268,7 @@ impl From<MetaRow> for ContentMeta {
             id: Id::from_raw(r.id),
             kind: r.kind,
             author_id: Id::from_raw(r.author_id),
+            workspace_id: Id::from_raw(r.workspace_id),
             anonymous: r.anonymous,
             context_id: r.context_id.map(Id::from_raw),
             audience: r.audience,
@@ -422,7 +426,8 @@ pub struct Checked {
 }
 
 /// The item `id` with [`Checked`]'s answers, in one query; `None` when
-/// there is no such row. Reads nothing else and audits nothing:
+/// there is no such row in the viewer's workspace: nothing opens another's,
+/// whatever the viewer holds. Reads nothing else and audits nothing:
 /// [`visible`] does.
 pub async fn check(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<Option<Checked>> {
     let gates = state.ext::<Gates>();
@@ -452,7 +457,10 @@ pub async fn check(state: &AppState, viewer: &ViewerCtx, id: Id) -> Result<Optio
         query.push("FALSE");
     }
     query.push(" AS reported FROM content c WHERE c.id = ");
-    query.push_bind(id.get());
+    query
+        .push_bind(id.get())
+        .push(" AND c.workspace_id = ")
+        .push_bind(viewer.workspace.map(Id::get));
     // A moderator's answer comes from the primary: a report resolved a
     // moment ago, still open on a lagging standby, opens nothing. Only
     // moderators pay for it.

@@ -712,3 +712,13 @@ Studio's agents each have a profile of their own, but shared one account that ca
 **In a rolling upgrade** a server of the last release that is still running puts an agent made on it under a shared account again, and doesn't rename or delete the profile of one that was moved. Leave the agents alone until no old server is left; if one was made meanwhile, run the migration's statement again, which moves it and changes nothing else.
 
 **A module outside this repository** that calls `una_identity::create_service_profile` gets the same: an account for each profile, closed by `delete_service_profile`.
+
+## From 0.7: workspaces
+
+Everyone on a site, and what they write, is in the site's own workspace ([workspaces.md](workspaces.md)). Nothing makes a second one yet, so members see nothing new, and no route answers anything else than before. Eight migrations, none of which needs anything done:
+
+- `20270101000172` and `20270101000173` add `workspace_id` to `profiles` and `content`. The default is a constant, so no table is rewritten; each holds up writes to its table for a moment. `20270101000174` puts triggers on the tables that tie people together.
+- `20270101000175` and `20270101000176` build two indexes on `profiles`, concurrently. A build that died is dropped and built again as "When a concurrent build fails" says.
+- `20270101000177` and `20270101000178` make a handle one profile's in its workspace, not on the whole server. The second builds the key of `retired_handles`, a row for each deleted profile that had a handle, inside its transaction: taking a handle waits for that moment. `20270101000179` reads `profiles` once, and stops no write.
+
+**A module outside this repository** declares to `guardrails::workspaces_are_declared` which workspace its tables' rows are in, and its routes ask for the viewer's (docs/workspaces.md, "A new table or route"). Functions that now take a workspace: `una_identity::load_profile`, `load_profile_facing` and their by-handle counterparts, `owned_profile_ids` and `create_service_profile`; `NewProfile` has a `workspace_id`.

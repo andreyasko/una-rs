@@ -1,0 +1,207 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.id AS \"id: Id\", p.handle::text AS handle, p.display_name, p.about,\n                  p.avatar_media_id AS \"avatar: ImagePath\", p.cover_media_id AS \"cover: ImagePath\",\n                  m.width AS \"cover_width?\", m.height AS \"cover_height?\",\n                  g.visibility AS \"visibility: Visibility\", g.join_policy AS \"join_policy: JoinPolicy\",\n                  g.post_policy AS \"post_policy: PostPolicy\", g.member_count, g.created_at, p.featured_at IS NOT NULL AS \"featured!\"\n           FROM groups g JOIN profiles p ON p.id = g.id LEFT JOIN media m ON m.id = p.cover_media_id\n           WHERE g.id = $1 AND p.workspace_id = $2 AND p.status = 'active'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "handle",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "about",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "about"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "avatar: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "avatar_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "cover: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "cover_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "cover_width?",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "width"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "cover_height?",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "height"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "visibility: Visibility",
+        "type_info": {
+          "Custom": {
+            "name": "group_visibility",
+            "kind": {
+              "Enum": [
+                "public",
+                "closed",
+                "secret"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "visibility"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "join_policy: JoinPolicy",
+        "type_info": {
+          "Custom": {
+            "name": "group_join_policy",
+            "kind": {
+              "Enum": [
+                "open",
+                "approval",
+                "invite"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "join_policy"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "post_policy: PostPolicy",
+        "type_info": {
+          "Custom": {
+            "name": "group_post_policy",
+            "kind": {
+              "Enum": [
+                "members",
+                "admins"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "post_policy"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "member_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "member_count"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "featured!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "a77cebb9edcaed5e8f885df25531c39b23cdf1c023de8ad5ebc000e9bf766c05"
+}

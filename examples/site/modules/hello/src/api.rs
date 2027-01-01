@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use una_acl::Acl;
 use una_core::{Error, Id, Page, PageRequest};
-use una_identity::Viewer;
+use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Query};
 use utoipa::ToSchema;
@@ -41,7 +41,7 @@ pub struct NewGreeting {
 #[derive(Debug, Serialize, Deserialize)]
 struct After(Id);
 
-/// Greetings, newest first.
+/// Greetings in the viewer's workspace, newest first.
 #[utoipa::path(
     get, path = "/hello/greetings", tag = "hello", operation_id = "listGreetings",
     params(PageRequest),
@@ -50,15 +50,18 @@ struct After(Id);
 )]
 async fn list_greetings(
     State(state): State<AppState>,
+    viewer: MaybeViewer,
     Query(request): Query<PageRequest>,
 ) -> ApiResult<Json<Page<Greeting>>> {
     let after: Option<After> = request.after()?;
     let rows = sqlx::query_as!(
         Greeting,
-        r#"SELECT id AS "id: Id", profile_id AS "profile_id: Id", body, created_at
-           FROM hello_greetings WHERE id < $1 ORDER BY id DESC LIMIT $2"#,
+        r#"SELECT g.id AS "id: Id", g.profile_id AS "profile_id: Id", g.body, g.created_at
+           FROM hello_greetings g JOIN profiles p ON p.id = g.profile_id
+           WHERE g.id < $1 AND p.workspace_id = $3 ORDER BY g.id DESC LIMIT $2"#,
         after.map_or(i64::MAX, |a| a.0.get()),
         request.fetch_limit(),
+        viewer.workspace_id().get(),
     )
     .fetch_all(state.db().ro())
     .await?;
@@ -165,8 +168,10 @@ async fn delete_greeting(
         return Ok(StatusCode::NO_CONTENT);
     }
     let exists = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM hello_greetings WHERE id = $1) AS "exists!""#,
+        r#"SELECT EXISTS (SELECT 1 FROM hello_greetings g JOIN profiles p ON p.id = g.profile_id
+                          WHERE g.id = $1 AND p.workspace_id = $2) AS "exists!""#,
         id.get(),
+        viewer.workspace_id.get(),
     )
     .fetch_one(state.db().rw())
     .await?;

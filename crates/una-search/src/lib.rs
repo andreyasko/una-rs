@@ -327,6 +327,7 @@ struct Rank(bool, f32, Id);
 struct Found {
     id: Id,
     account_id: Id,
+    workspace_id: Id,
     kind: ProfileKind,
     handle: Option<String>,
     display_name: String,
@@ -400,7 +401,7 @@ async fn matching(
     // alike the name is, then the lowest id (`-id` in the key).
     sqlx::query_as!(
         Found,
-        r#"SELECT p.id AS "id: Id", p.account_id AS "account_id: Id", p.kind AS "kind: ProfileKind",
+        r#"SELECT p.id AS "id: Id", p.account_id AS "account_id: Id", p.workspace_id AS "workspace_id: Id", p.kind AS "kind: ProfileKind",
                   p.handle::text AS handle, p.display_name, p.about, p.status AS "status: ProfileStatus",
                   p.avatar_media_id AS "avatar: ImagePath", p.cover_media_id AS "cover: ImagePath", p.created_at,
                   p.featured_at IS NOT NULL AS "featured!",
@@ -409,7 +410,7 @@ async fn matching(
                   COALESCE(p.handle::text = lower($2), false) AS "exact!",
                   similarity(p.display_name, $2) AS "alike!"
            FROM profiles p
-           WHERE p.status = 'active' AND p.kind <> 'group'
+           WHERE p.status = 'active' AND p.kind <> 'group' AND p.workspace_id = $24
              AND ($5::text IS NULL OR p.kind::text = $5)
              AND (p.visible_to = 'public' OR ($18::int2 >= 1 AND p.visible_to <> 'private')
                   OR $18 = 2 OR p.account_id = $19::int8)
@@ -463,6 +464,7 @@ async fn matching(
         after.map(|Rank(exact, _, _)| exact),
         after.map(|Rank(_, alike, _)| alike),
         after.map(|Rank(_, _, id)| id.get()),
+        viewer.workspace_id().get(),
     )
     .fetch_all(state.db().ro())
     .await
@@ -475,6 +477,7 @@ impl Found {
         let profile = Profile {
             id: f.id,
             account_id: f.account_id,
+            workspace_id: f.workspace_id,
             kind: f.kind,
             handle: f.handle,
             display_name: f.display_name,

@@ -61,7 +61,7 @@ pub(crate) async fn adjust_count(conn: &mut PgConnection, group: Id, delta: i32)
 
 /// Makes `profile` an active member. A ban placed meanwhile stands
 /// (`403 banned`), and someone already active is left as they are.
-async fn activate(
+pub(crate) async fn activate(
     conn: &mut PgConnection,
     state: &AppState,
     group: Id,
@@ -100,10 +100,10 @@ async fn activate(
 }
 
 /// Who acts on a group's members ([`acting_role`]).
-struct Acting {
+pub(crate) struct Acting {
     actor: Id,
-    role: Role,
-    group: GroupRow,
+    pub(crate) role: Role,
+    pub(crate) group: GroupRow,
     /// Staff (`groups.manage_any`) acting as owner, not by a role of
     /// their own in the group: what they do is audited, and they can't
     /// let themselves in.
@@ -232,7 +232,7 @@ pub(crate) async fn audit_staff_in(
 /// give the group away, as they must to leave it or to delete their profile.
 /// The actor's membership stays locked until `conn`'s transaction ends, so
 /// a role taken away meanwhile can't still be used.
-async fn acting_role(
+pub(crate) async fn acting_role(
     state: &AppState,
     conn: &mut PgConnection,
     viewer: &Viewer,

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workspaces SET name = COALESCE($2, name), slug = COALESCE($3, slug) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f3e88e025820d07ff110347f1f1bfebaf3d0cfa97515deac4b03058c35e41a17"
+}

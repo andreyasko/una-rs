@@ -351,8 +351,7 @@ async fn viewed_profile(
         .filter(|p| p.kind != ProfileKind::Group && p.workspace_id == viewer.workspace_id())
         .ok_or(Error::not_found("profile"))?;
     // Their own they see whatever their standing, as the profile itself.
-    let owner =
-        viewer.account_id() == Some(profile.account_id) && profile.status != ProfileStatus::Deleted;
+    let owner = viewer.account_id() == Some(profile.account_id) && !profile.status.over();
     if !owner {
         state
             .ext::<Acl>()

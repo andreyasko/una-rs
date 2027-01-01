@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workspace_invitations SET revoked_at = now()\n             WHERE workspace_id = $1 AND email = $2::text::citext AND accepted_at IS NULL AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b0bc03437eee33178ed7f4af25ebab2d3c37c439e2b229b253d2b6bc21ea8187"
+}

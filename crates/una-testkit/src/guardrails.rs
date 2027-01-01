@@ -3535,6 +3535,18 @@ pub const PLATFORM_ERASURE: &[(&str, Erasure)] = &[
     ("type_manifests.published_by", STAFF),
     ("view_marks.viewer", Expires("social.prune_view_marks")),
     ("votes.profile_id", MARKS),
+    (
+        "workspace_active.profile_id",
+        Kept("that somebody acted in a month, which is what a workspace is counted by"),
+    ),
+    (
+        "workspace_invitations.accepted_by",
+        By("workspaces.forget_member, the address; the workspace keeps that it was taken"),
+    ),
+    (
+        "workspace_invitations.inviter_id",
+        By("workspaces.forget_member: one not taken, and the address of one that was"),
+    ),
 ];
 
 /// Accounts and profiles are marked deleted and never removed, so a foreign
@@ -3804,6 +3816,10 @@ pub const PLATFORM_WORKSPACES: &[(&str, Belongs)] = &[
     ("web_purges_sent", SENT),
     ("workflow_steps", QUEUE),
     ("workflows", QUEUE),
+    ("workspace_active", Itself),
+    ("workspace_invitations", Itself),
+    ("workspace_usage", Itself),
+    ("workspace_usage_pending", Itself),
     ("workspaces", Site("the workspaces themselves")),
 ];
 
@@ -4078,6 +4094,12 @@ pub const PLATFORM_EXPORT: &[(&str, Exported)] = &[
         Out("that they opened an item, kept so that a day counts it once"),
     ),
     ("votes.profile_id", In("content")),
+    (
+        "workspace_active.profile_id",
+        Out("the workspace's count of who acted in it in a month"),
+    ),
+    ("workspace_invitations.accepted_by", INVITATIONS),
+    ("workspace_invitations.inviter_id", INVITATIONS),
 ];
 
 /// "Download your data" is a copy of what the site holds about a member, so

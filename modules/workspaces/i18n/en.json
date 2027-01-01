@@ -1,0 +1,17 @@
+{
+  "workspaces.email.invitation.subject": "{inviter} invited you to {workspace}",
+  "workspaces.email.invitation.body": "Hi,\n\n{inviter} invited you to the workspace {workspace} on {site}:\n\n{link}\n\nThe invitation is for this address only and expires in {days, plural, one {# day} other {# days}}.",
+  "workspaces.email.invitation.action": "Accept invitation",
+  "problem.workspaces_off": "This site doesn't let people make workspaces.",
+  "problem.workspace_limit": "You are in as many workspaces as one account may be.",
+  "problem.workspace_required": "Make a workspace, or ask for an invitation into one.",
+  "problem.one_profile": "You have one profile in a workspace.",
+  "problem.home_only": "This can't be done from a workspace.",
+  "problem.invitation_ended": "This invitation has expired or was already used.",
+  "problem.invitation_other_address": "This invitation was sent to another email address. Sign in with the account that has it.",
+  "settings.workspaces": "Workspaces",
+  "settings.workspaces.about": "Separate workspaces people make on this site, each with its own members.",
+  "form.workspaces.enabled": "People may make workspaces",
+  "form.workspaces.enabled.help": "Whoever signs up without an invitation gets a workspace of their own. Turning this off keeps the workspaces there are.",
+  "form.workspaces.invite_days": "Invitations last, days"
+}

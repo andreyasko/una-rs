@@ -20,6 +20,7 @@ mod members;
 mod model;
 pub mod reports;
 pub mod rows;
+pub mod workspace;
 
 use std::collections::HashMap;
 use std::sync::Arc;

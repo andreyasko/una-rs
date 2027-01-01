@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT status = 'left' AS \"left!\" FROM profiles\n           WHERE id = $1 AND account_id = $2 AND kind <> 'group' AND status <> 'deleted'\n             AND (workspace_id = $3 OR status = 'left')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "left!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a29561ca3a4e5f148aa8b5f7b6152c1e2c696c9dbb2f5b20c03559718c14fe88"
+}

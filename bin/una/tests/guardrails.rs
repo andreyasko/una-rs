@@ -797,6 +797,48 @@ const BUDGETS: &[Budget] = &[
     },
 ];
 
+/// The lists of a workspace, which only somebody who acts in it asks for:
+/// ana, once [`seed_workspace`] has her own one.
+const WORKSPACE_BUDGETS: &[Budget] = &[
+    Budget {
+        operation: "listWorkspaceMembers",
+        viewer: As::Ana,
+        path: |_| "/api/v1/workspaces/2/members".into(),
+        warm: 1,
+        cold: 2,
+    },
+    Budget {
+        operation: "listWorkspaceInvitations",
+        viewer: As::Ana,
+        path: |_| "/api/v1/workspaces/2/invitations".into(),
+        warm: 1,
+        cold: 2,
+    },
+];
+
+/// Ana, the owner of a workspace with three people and three invitations.
+async fn seed_workspace(app: &TestApp, pool: &PgPool, world: &World) {
+    sqlx::query("DELETE FROM rate_limits")
+        .execute(pool)
+        .await
+        .unwrap();
+    app.act_elsewhere(&world.ana, "anna").await;
+    for name in ["ike", "jon"] {
+        app.member_elsewhere(name).await;
+    }
+    sqlx::query("UPDATE profiles SET workspace_role = 'owner' WHERE handle = 'anna'")
+        .execute(pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    for _ in 0..3 {
+        let path = "/api/v1/workspaces/2/invitations";
+        let body = json!({ "role": "member" });
+        let asked = app.post(path, &world.ana.auth, body).await;
+        ok(app, asked, "workspace invitation").await;
+    }
+}
+
 /// Ids the routes need, from [`seed`].
 struct World {
     ana: Member,
@@ -870,7 +912,8 @@ const CLOSED_BUDGETS: &[Budget] = &[
 /// in `seed` so its page has at least 3 items.
 #[test]
 fn every_list_route_has_a_budget() {
-    Guardrails::new(&modules::all()).list_routes_have_budgets(BUDGETS.iter().map(|b| b.operation));
+    Guardrails::new(&modules::all())
+        .list_routes_have_budgets(BUDGETS.iter().chain(WORKSPACE_BUDGETS).map(|b| b.operation));
 }
 
 /// GET routes that answer a bare array, each with what bounds it. A list
@@ -933,6 +976,7 @@ const SHORT_LISTS: &[(&str, &str)] = &[
     ),
     ("listReactionKinds", "a setting"),
     ("listRoles", "set up by admins"),
+    ("listMyWorkspaces", "one account's; at most 100"),
     ("listSessions", "one account's devices"),
     ("listSettings", "compiled in"),
     ("listStudioPermissions", "compiled in"),
@@ -1980,6 +2024,8 @@ async fn seed_channels(app: &TestApp, group: &str, people: [&Member; 2]) -> (Str
 async fn check_budgets(app: &TestApp, pool: &PgPool, warm: bool) {
     let world = seed(app, pool).await;
     budgets_hold(app, &world, BUDGETS, warm).await;
+    seed_workspace(app, pool, &world).await;
+    budgets_hold(app, &world, WORKSPACE_BUDGETS, warm).await;
 }
 
 /// The caches at the longest lives a server may give them. A slow run

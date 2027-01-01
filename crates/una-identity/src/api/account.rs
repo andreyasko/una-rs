@@ -417,20 +417,23 @@ pub(crate) async fn set_active_profile(
     viewer: Viewer,
     Json(request): Json<ActiveProfileRequest>,
 ) -> ApiResult<Response> {
+    let mut tx = state.db().rw().begin().await?;
     let updated = sqlx::query!(
         "UPDATE sessions SET active_profile_id = p.id
          FROM profiles p
          WHERE sessions.id = $1 AND p.id = $2 AND p.account_id = $3 AND p.kind <> 'group'
-           AND p.status <> 'deleted'",
+           AND p.status NOT IN ('deleted', 'left')",
         viewer.session_id.get(),
         request.profile_id.get(),
         viewer.account_id.get(),
     )
-    .execute(state.db().rw())
+    .execute(&mut *tx)
     .await?;
     if updated.rows_affected() == 0 {
         return Err(Error::not_found("profile").into());
     }
+    crate::workspace::mark_acting(&mut tx, request.profile_id).await?;
+    tx.commit().await?;
     crate::forget_sessions(&state, viewer.account_id);
     // Its `Idempotency-Key` is kept as the profile it acts as now, which a
     // retry of the switch comes as.

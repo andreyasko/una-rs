@@ -19,7 +19,7 @@ use una_kernel::http::ApiError;
 
 use crate::model::{AccountStatus, ProfileStatus, SessionKind};
 use crate::service::NewSession;
-use crate::{HOME_WORKSPACE, Identity, IdentitySettings, crypto};
+use crate::{HOME_WORKSPACE, Identity, IdentitySettings, WorkspaceRole, crypto};
 
 pub(crate) const SESSION_COOKIE: &str = una_kernel::http::SESSION_COOKIE;
 pub(crate) const CSRF_COOKIE: &str = "una_csrf";
@@ -38,7 +38,11 @@ pub struct Viewer {
     /// The workspace that profile is in, which is all the request sees:
     /// the site's own before one exists.
     pub workspace_id: Id,
-    /// The active profile's roles and the account's own; `account` in
+    /// What that profile is there. In the site's own everyone is a member.
+    pub workspace_role: WorkspaceRole,
+    /// The active profile's roles, and the account's own where it acts in
+    /// the site's own workspace: what the site gave a person has no part in
+    /// others. `account` in
     /// place of `member` while it acts as no profile.
     pub roles: RoleSet,
     /// The account's Studio roles: none while it is suspended, or its
@@ -124,6 +128,7 @@ pub(crate) struct SessionRow {
     /// The active profile's. Kept with the session: a profile never leaves
     /// its workspace.
     pub(crate) workspace_id: Option<Id>,
+    pub(crate) workspace_role: Option<WorkspaceRole>,
     pub(crate) last_seen_at: DateTime<Utc>,
     pub(crate) account_status: AccountStatus,
     pub(crate) email_verified: bool,
@@ -257,6 +262,9 @@ async fn mark_seen(state: &AppState, row: &SessionRow, settings: &IdentitySettin
     .await?;
     if marked.rows_affected() > 0 {
         crate::service::mark_active(&mut tx, state, row.account_id).await?;
+        if let Some(profile) = row.active_profile_id {
+            crate::workspace::mark_acting(&mut tx, profile).await?;
+        }
     }
     tx.commit().await?;
     Ok(())
@@ -267,6 +275,8 @@ fn viewer_of(row: SessionRow, settings: &IdentitySettings) -> Viewer {
     let studio = row.account_status == AccountStatus::Active
         && (row.email_verified || !settings.require_verified_email);
     let studio_roles = if studio { row.studio_roles } else { Vec::new() };
+    let workspace_id = row.workspace_id.unwrap_or(HOME_WORKSPACE);
+    let workspace_role = row.workspace_role.unwrap_or_default();
     let roles = Standing {
         signed_in: true,
         account_suspended: row.account_status != AccountStatus::Active,
@@ -274,10 +284,11 @@ fn viewer_of(row: SessionRow, settings: &IdentitySettings) -> Viewer {
         require_verified_email: settings.require_verified_email,
         no_profile: row.active_profile_id.is_none(),
         profile_pending: row.profile_status == Some(ProfileStatus::Pending),
-        profile_suspended: matches!(
-            row.profile_status,
-            Some(ProfileStatus::Suspended | ProfileStatus::Deleted)
-        ),
+        profile_suspended: row
+            .profile_status
+            .is_some_and(|s| s == ProfileStatus::Suspended || s.over()),
+        workspace_guest: workspace_role == WorkspaceRole::Guest,
+        workspace_admin: workspace_id != HOME_WORKSPACE && workspace_role.runs(),
         assigned: row.roles,
     }
     .roles();
@@ -286,7 +297,8 @@ fn viewer_of(row: SessionRow, settings: &IdentitySettings) -> Viewer {
         session_id: row.id,
         session_kind: row.kind,
         profile_id: row.active_profile_id,
-        workspace_id: row.workspace_id.unwrap_or(HOME_WORKSPACE),
+        workspace_id,
+        workspace_role,
         roles,
         studio_roles,
         locale: row.locale,
@@ -308,7 +320,7 @@ pub async fn viewer_for_session(state: &AppState, session: Id) -> Result<Option<
 
 /// The roles a request acting as `profile` would have, for decisions made
 /// outside a request (what a notification's recipient may see): the
-/// profile's own and its account's.
+/// profile's own and, in the site's own workspace, its account's.
 pub async fn profile_roles(state: &AppState, profile: Id) -> Result<RoleSet> {
     Ok(roles_of_profiles(state, &[profile])
         .await?
@@ -324,8 +336,10 @@ pub async fn roles_of_profiles(state: &AppState, profiles: &[Id]) -> Result<Hash
         r#"SELECT p.id AS "id: Id", a.status AS "account_status: AccountStatus",
                   a.email_verified_at IS NOT NULL AS "email_verified!",
                   p.status AS "profile_status: ProfileStatus",
+                  p.workspace_id AS "workspace_id: Id",
+                  p.workspace_role AS "workspace_role: WorkspaceRole",
                   ARRAY(SELECT r.role FROM account_roles r
-                        WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now())
+                        WHERE r.account_id = a.id AND p.workspace_id = 1 AND (r.expires_at IS NULL OR r.expires_at > now())
                         UNION
                         SELECT r.role FROM profile_roles r
                         WHERE r.profile_id = p.id AND (r.expires_at IS NULL OR r.expires_at > now()))
@@ -347,10 +361,10 @@ pub async fn roles_of_profiles(state: &AppState, profiles: &[Id]) -> Result<Hash
             require_verified_email: settings.require_verified_email,
             no_profile: false,
             profile_pending: row.profile_status == ProfileStatus::Pending,
-            profile_suspended: matches!(
-                row.profile_status,
-                ProfileStatus::Suspended | ProfileStatus::Deleted
-            ),
+            profile_suspended: row.profile_status == ProfileStatus::Suspended
+                || row.profile_status.over(),
+            workspace_guest: row.workspace_role == WorkspaceRole::Guest,
+            workspace_admin: row.workspace_id != HOME_WORKSPACE && row.workspace_role.runs(),
             assigned: row.roles,
         };
         (row.id, standing.roles())
@@ -363,16 +377,17 @@ async fn lookup(state: &AppState, token_hash: &[u8], id: Option<Id>) -> Result<O
     Ok(sqlx::query_as!(
         SessionRow,
         r#"SELECT s.id AS "id: Id", s.account_id AS "account_id: Id", s.kind AS "kind: SessionKind",
-                  s.active_profile_id AS "active_profile_id: Id",
-                  p.workspace_id AS "workspace_id?: Id", s.last_seen_at,
+                  p.id AS "active_profile_id?: Id", p.workspace_id AS "workspace_id?: Id",
+                  p.workspace_role AS "workspace_role?: WorkspaceRole", s.last_seen_at,
                   a.status AS "account_status: AccountStatus",
                   a.email_verified_at IS NOT NULL AS "email_verified!", a.locale,
                   p.status AS "profile_status?: ProfileStatus",
                   ARRAY(SELECT r.role FROM account_roles r
-                        WHERE r.account_id = a.id AND (r.expires_at IS NULL OR r.expires_at > now())
+                        WHERE r.account_id = a.id AND COALESCE(p.workspace_id, 1) = 1
+                          AND (r.expires_at IS NULL OR r.expires_at > now())
                         UNION
                         SELECT r.role FROM profile_roles r
-                        WHERE r.profile_id = s.active_profile_id AND r.account_id = s.account_id
+                        WHERE r.profile_id = p.id AND r.account_id = s.account_id
                           AND (r.expires_at IS NULL OR r.expires_at > now()))
                       AS "roles!",
                   ARRAY(SELECT r.role FROM account_studio_roles r
@@ -389,7 +404,7 @@ async fn lookup(state: &AppState, token_hash: &[u8], id: Option<Id>) -> Result<O
                          WHERE r.account_id = a.id AND r.expires_at > now())) AS "valid_until!"
            FROM sessions s
            JOIN accounts a ON a.id = s.account_id
-           LEFT JOIN profiles p ON p.id = s.active_profile_id
+           LEFT JOIN profiles p ON p.id = s.active_profile_id AND p.status <> 'left'
            WHERE (s.token_hash = $1 OR s.id = $2) AND s.revoked_at IS NULL AND s.expires_at > now()"#,
         token_hash,
         id.map(Id::get),

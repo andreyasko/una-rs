@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM workspace_invitations WHERE id IN (\n                     SELECT id FROM workspace_invitations\n                     WHERE expires_at < now() - interval '90 days' LIMIT $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3304e82356482229b2d99dda449b599901aabd749dc40824031c04b8f0afa4e0"
+}

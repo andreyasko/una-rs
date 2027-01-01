@@ -75,7 +75,10 @@ pub use service_accounts::{
 };
 pub use signup::{SignupAttempt, SignupCheck, SignupChecks};
 pub use viewer::{MaybeViewer, Viewer, profile_roles, roles_of_profiles, viewer_for_session};
-pub use workspace::{HOME_WORKSPACE, workspace_of};
+pub use workspace::{
+    HOME_WORKSPACE, NewMember, Placed, SignupPlace, SignupPlaces, WorkspaceRole, join_workspace,
+    leave_workspace, workspace_of,
+};
 
 pub mod permissions {
     pub const PROFILES_CREATE: &str = "identity.profiles.create";
@@ -150,6 +153,7 @@ fn extensions(r: &mut Registrar<'_>) {
         }))
     });
     r.extension(|_state: AppState| async { Ok(SignupChecks::default()) });
+    r.extension(|_state: AppState| async { Ok(SignupPlaces::default()) });
     r.extension(|_state: AppState| async { Ok(deletion::ProfileDeletionChecks::default()) });
     r.extension(|_state: AppState| async { Ok(fields::ProfileFields::default()) });
     r.extension(|_state: AppState| async { Ok(dashboard::DashboardSources::default()) });

@@ -1,0 +1,130 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id: Id\", email::text, role AS \"role: WorkspaceRole\", group_ids,\n                  inviter_id AS \"inviter_id: Id\", accepted_at IS NOT NULL AS \"accepted!\",\n                  revoked_at IS NOT NULL AS \"revoked!\", expires_at <= now() AS \"expired!\",\n                  expires_at, created_at\n           FROM workspace_invitations WHERE workspace_id = $1 AND id < $2 ORDER BY id DESC LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "workspace_invitations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "email",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "role: WorkspaceRole",
+        "type_info": {
+          "Custom": {
+            "name": "workspace_role",
+            "kind": {
+              "Enum": [
+                "owner",
+                "admin",
+                "member",
+                "guest"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "workspace_invitations",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "group_ids",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "workspace_invitations",
+            "name": "group_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "inviter_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "workspace_invitations",
+            "name": "inviter_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "accepted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "revoked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "expired!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "workspace_invitations",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "workspace_invitations",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false,
+      true,
+      null,
+      null,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "3f0dfa92420f2ebc62422c5b8d9eed550d385f53650d80740c5c23c28e54b5ee"
+}

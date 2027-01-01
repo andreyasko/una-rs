@@ -205,6 +205,10 @@ pub struct Standing {
     pub no_profile: bool,
     pub profile_pending: bool,
     pub profile_suspended: bool,
+    /// A guest of the workspace the profile is in.
+    pub workspace_guest: bool,
+    /// An owner or an admin of it.
+    pub workspace_admin: bool,
     /// Unexpired roles granted to the acting profile (`profile_roles`) and
     /// to the account itself (`account_roles`).
     pub assigned: Vec<String>,
@@ -229,13 +233,18 @@ impl Standing {
         }
         let derived = if self.no_profile {
             roles::ACCOUNT
+        } else if self.workspace_guest {
+            roles::WORKSPACE_GUEST
         } else {
             roles::MEMBER
         };
         let mut roles: Vec<String> = self.assigned.clone();
         roles.sort();
         roles.dedup();
-        roles.retain(|r| r != roles::MEMBER && r != roles::GUEST && r != roles::ACCOUNT);
+        roles.retain(|r| !roles::DERIVED.contains(&r.as_str()));
+        if self.workspace_admin {
+            roles.push(roles::WORKSPACE_ADMIN.to_owned());
+        }
         roles.push(derived.to_owned());
         RoleSet(roles)
     }

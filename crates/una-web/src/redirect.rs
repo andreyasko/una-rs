@@ -22,7 +22,6 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use una_core::Id;
-use una_identity::ProfileStatus;
 use una_kernel::AppState;
 use una_kernel::cache::CacheMetrics;
 use una_kernel::profile_type::{OLD_SEGMENT, TABS};
@@ -397,9 +396,7 @@ async fn profile_target(
         .into_iter()
         .find(|p| {
             // A redirect says that it is there, so only one of the site's own.
-            p.id == id
-                && p.workspace_id == una_identity::HOME_WORKSPACE
-                && p.status != ProfileStatus::Deleted
+            p.id == id && p.workspace_id == una_identity::HOME_WORKSPACE && !p.status.over()
         })
     else {
         return Ok(None);

@@ -49,7 +49,7 @@ fn paths<'a>(
         if !rest.is_empty() {
             let types = state.profile_types();
             for p in una_identity::load_profiles_by_ids(state, &rest).await? {
-                if p.status == una_identity::ProfileStatus::Deleted {
+                if p.status.over() {
                     continue;
                 }
                 if let Some(ty) = types.of_kind(p.kind.as_str()) {

@@ -73,7 +73,7 @@ async fn readable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<(Pro
         .filter(|(p, _)| {
             let own = viewer.account_id() == Some(p.account_id);
             p.kind != ProfileKind::Group
-                && (p.status == ProfileStatus::Active || own && p.status != ProfileStatus::Deleted)
+                && (p.status == ProfileStatus::Active || own && !p.status.over())
         })
         .ok_or(Error::not_found("profile"))
 }

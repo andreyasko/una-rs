@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT workspace_role AS \"role: WorkspaceRole\" FROM profiles\n           WHERE id = $1 AND workspace_id = $2 AND kind <> 'group' AND status NOT IN ('deleted', 'left')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role: WorkspaceRole",
+        "type_info": {
+          "Custom": {
+            "name": "workspace_role",
+            "kind": {
+              "Enum": [
+                "owner",
+                "admin",
+                "member",
+                "guest"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "workspace_role"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9011364a09919c0c860fe981a972cb0ba40a092e175024439825577d131d7053"
+}

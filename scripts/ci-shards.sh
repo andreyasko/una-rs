@@ -31,6 +31,7 @@ MODULES_PKGS=(
     una-contact
     una-agents
     una-threads
+    una-workspaces
 )
 CORE_PKGS=(
     una-identity

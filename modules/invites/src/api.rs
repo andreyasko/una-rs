@@ -116,6 +116,10 @@ async fn create_invite(
     Valid(email): Valid<NewInvite>,
 ) -> ApiResult<(StatusCode, Json<CreatedInvite>)> {
     let inviter = viewer.require_profile()?;
+    if viewer.workspace_id != una_identity::HOME_WORKSPACE {
+        // These are invitations to the site's own people.
+        return Err(Error::forbidden("home_only").into());
+    }
     acl.consume(
         state.db(),
         viewer.account_id,

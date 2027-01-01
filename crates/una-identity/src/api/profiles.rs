@@ -67,6 +67,10 @@ pub(crate) async fn create_profile(
     Json(request): Json<CreateProfileRequest>,
 ) -> ApiResult<(StatusCode, Json<Profile>)> {
     acl.check(&viewer.roles, permissions::PROFILES_CREATE)?;
+    if viewer.workspace_id != crate::HOME_WORKSPACE {
+        // Who somebody is there is one answer, whichever session asks.
+        return Err(Error::conflict("one_profile").into());
+    }
     let settings = state.settings().get::<IdentitySettings>();
     let mut v = Validator::default();
     let display_name = v.check(service::validate_display_name(&request.display_name));
@@ -112,12 +116,15 @@ pub(crate) async fn create_profile(
     }
     let owned = sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM profiles
-           WHERE account_id = $1 AND workspace_id = $2 AND kind <> 'group' AND status <> 'deleted'"#,
+           WHERE account_id = $1 AND workspace_id = $2 AND kind <> 'group' AND status NOT IN ('deleted', 'left')"#,
         viewer.account_id.get(),
         viewer.workspace_id.get(),
     )
     .fetch_one(&mut *tx)
     .await?;
+    if owned == 0 && state.ext::<crate::SignupPlaces>().makes(&state) {
+        return Err(Error::forbidden("workspace_required").into());
+    }
     if owned >= i64::from(settings.max_profiles_per_account) {
         return Err(Error::conflict("profile_limit").into());
     }
@@ -135,6 +142,7 @@ pub(crate) async fn create_profile(
             id,
             account_id: viewer.account_id,
             workspace_id: viewer.workspace_id,
+            workspace_role: crate::WorkspaceRole::Member,
             kind,
             handle: handle.as_deref(),
             display_name: &display_name,
@@ -299,8 +307,7 @@ fn visible(state: &AppState, viewer: &MaybeViewer, profile: Option<Profile>) -> 
         .ok_or(hidden)?;
     // A deleted profile is no longer its owner's to see. Any other is,
     // whatever their standing: they may still clear it.
-    let owner =
-        viewer.account_id() == Some(profile.account_id) && profile.status != ProfileStatus::Deleted;
+    let owner = viewer.account_id() == Some(profile.account_id) && !profile.status.over();
     if !owner {
         acl.check(&roles, permissions::PROFILES_VIEW)?;
     }
@@ -519,20 +526,25 @@ pub(crate) async fn delete_profile(
     Path(id): Path<Id>,
     Query(query): Query<DeleteProfileQuery>,
 ) -> ApiResult<Response> {
-    service::load_profile(state.db(), viewer.workspace_id, id)
-        .await?
-        .filter(|p| {
-            p.kind != ProfileKind::Group
-                && p.account_id == viewer.account_id
-                && p.status != ProfileStatus::Deleted
-        })
-        .ok_or(Error::not_found("profile"))?;
+    // One that left its workspace is still the person's to delete, wherever
+    // they act now.
+    let left = sqlx::query_scalar!(
+        r#"SELECT status = 'left' AS "left!" FROM profiles
+           WHERE id = $1 AND account_id = $2 AND kind <> 'group' AND status <> 'deleted'
+             AND (workspace_id = $3 OR status = 'left')"#,
+        id.get(),
+        viewer.account_id.get(),
+        viewer.workspace_id.get(),
+    )
+    .fetch_optional(state.db().rw())
+    .await?
+    .ok_or(Error::not_found("profile"))?;
     if !super::account::recently_confirmed(&state, viewer.session_id).await? {
         return Err(Error::forbidden("confirmation_required").into());
     }
     let mut tx = state.db().rw().begin().await?;
     let roles = take_profile_roles(&mut tx, id).await?;
-    check_deletable(&mut tx, &state, viewer.account_id, id).await?;
+    check_deletable(&mut tx, &state, viewer.account_id, id, left).await?;
     let deleted = sqlx::query!(
         "UPDATE profiles SET status = 'deleted', updated_at = now()
          WHERE id = $1 AND status <> 'deleted'",
@@ -580,7 +592,7 @@ pub(crate) async fn delete_profile(
 }
 
 /// Takes the roles given to a profile; which they were.
-async fn take_profile_roles(
+pub(crate) async fn take_profile_roles(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     id: Id,
 ) -> una_core::Result<Vec<String>> {
@@ -606,6 +618,7 @@ async fn check_deletable(
     state: &AppState,
     account: Id,
     id: Id,
+    left: bool,
 ) -> ApiResult<()> {
     // Serializes with making and deleting the account's other profiles, so
     // two deletions at once can't leave it with none.
@@ -617,13 +630,13 @@ async fn check_deletable(
     .await?;
     let others = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!" FROM profiles
-           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted' AND id <> $2"#,
+           WHERE account_id = $1 AND kind <> 'group' AND status NOT IN ('deleted', 'left') AND id <> $2"#,
         account.get(),
         id.get(),
     )
     .fetch_one(&mut *conn)
     .await?;
-    if others == 0 {
+    if others == 0 && !left {
         return Err(Error::conflict("last_profile").into());
     }
     if let Some(held) = state
@@ -641,9 +654,9 @@ async fn check_deletable(
     Ok(())
 }
 
-/// Moves the sessions acting as a deleted profile to another of the
+/// Moves the sessions acting as a profile that goes to another of the
 /// account's; what this session acts as now, if it was one of them.
-async fn move_sessions(
+pub(crate) async fn move_sessions(
     conn: &mut sqlx::PgConnection,
     account: Id,
     id: Id,
@@ -654,7 +667,7 @@ async fn move_sessions(
     let moved = sqlx::query!(
         r#"UPDATE sessions SET active_profile_id = (
                SELECT p.id FROM profiles p
-               WHERE p.account_id = $2 AND p.kind <> 'group' AND p.status <> 'deleted'
+               WHERE p.account_id = $2 AND p.kind <> 'group' AND p.status NOT IN ('deleted', 'left')
                ORDER BY p.workspace_id = (SELECT workspace_id FROM profiles WHERE id = $1) DESC,
                         p.kind = 'person' DESC, p.id LIMIT 1)
            WHERE account_id = $2 AND active_profile_id = $1
@@ -683,7 +696,7 @@ pub async fn profile_to_edit(
         .await?
         .filter(|p| p.kind != ProfileKind::Group)
         .ok_or(Error::not_found("profile"))?;
-    if profile.status == ProfileStatus::Deleted && profile.account_id == viewer.account_id {
+    if profile.status.over() && profile.account_id == viewer.account_id {
         // No longer its owner's.
         return Err(Error::not_found("profile"));
     }

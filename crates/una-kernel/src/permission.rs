@@ -33,9 +33,18 @@ pub mod roles {
     pub const PREMIUM: &str = "premium";
     pub const MODERATOR: &str = "moderator";
     pub const ADMIN: &str = "admin";
+    /// A guest of a workspace, in place of `member`: it may take part in the
+    /// groups it was asked into, and sees nothing else (`docs/workspaces.md`).
+    pub const WORKSPACE_GUEST: &str = "workspace_guest";
+    /// Who runs a workspace, its owners and admins, beside `member`. It opens
+    /// nothing its holder isn't shown; the site's `admin` has no part in it.
+    pub const WORKSPACE_ADMIN: &str = "workspace_admin";
 
     /// Roles of any signed-in account in good standing.
     pub const MEMBERS: &[&str] = &[MEMBER, PREMIUM, MODERATOR, ADMIN];
+    /// [`MEMBERS`], and a workspace's guests: for taking part in what one was
+    /// asked into, never for starting something or finding people.
+    pub const PARTICIPANTS: &[&str] = &[MEMBER, PREMIUM, MODERATOR, ADMIN, WORKSPACE_GUEST];
     /// Everyone, signed in or not, except suspended accounts.
     pub const EVERYONE: &[&str] = &[
         GUEST,
@@ -46,6 +55,7 @@ pub mod roles {
         PREMIUM,
         MODERATOR,
         ADMIN,
+        WORKSPACE_GUEST,
     ];
     /// Every signed-in account, unconfirmed and pending ones too.
     pub const SIGNED_IN: &[&str] = &[
@@ -56,15 +66,29 @@ pub mod roles {
         PREMIUM,
         MODERATOR,
         ADMIN,
+        WORKSPACE_GUEST,
     ];
     /// Every account in good standing, acting as a profile or as itself:
     /// for what belongs to the person, such as making a profile.
-    pub const ACCOUNTS: &[&str] = &[ACCOUNT, MEMBER, PREMIUM, MODERATOR, ADMIN];
+    pub const ACCOUNTS: &[&str] = &[ACCOUNT, MEMBER, PREMIUM, MODERATOR, ADMIN, WORKSPACE_GUEST];
     pub const STAFF: &[&str] = &[MODERATOR, ADMIN];
+    /// Who handles reports: the site's staff, and in a workspace those who
+    /// run it.
+    pub const REPORT_HANDLERS: &[&str] = &[MODERATOR, ADMIN, WORKSPACE_ADMIN];
     /// Roles that follow from an account's state (signed in or not, acting
-    /// as no profile, email confirmed, pending, suspended) and are never
+    /// as no profile, email confirmed, pending, suspended) or its part in a
+    /// workspace, and are never
     /// granted: `una_acl` refuses them (`role_not_assignable`).
-    pub const DERIVED: &[&str] = &[GUEST, ACCOUNT, MEMBER, UNCONFIRMED, PENDING, SUSPENDED];
+    pub const DERIVED: &[&str] = &[
+        GUEST,
+        ACCOUNT,
+        MEMBER,
+        UNCONFIRMED,
+        PENDING,
+        SUSPENDED,
+        WORKSPACE_GUEST,
+        WORKSPACE_ADMIN,
+    ];
     /// A permission only admins hold unless a site grants it.
     pub const ADMIN_ONLY: &[&str] = &[ADMIN];
 }

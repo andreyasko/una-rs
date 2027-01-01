@@ -274,7 +274,8 @@ impl SignupCheck for InviteCheck {
         attempt: &'a SignupAttempt,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            if !invite_only(state) {
+            // Asked into a workspace, they don't join the site's own.
+            if !invite_only(state) || state.ext::<una_identity::SignupPlaces>().asked(attempt) {
                 return Ok(());
             }
             let Some(code) = &attempt.invite else {
@@ -301,7 +302,8 @@ impl SignupCheck for InviteCheck {
         profile_id: Id,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            let invite_only = invite_only(state);
+            let invite_only =
+                invite_only(state) && !state.ext::<una_identity::SignupPlaces>().asked(attempt);
             let Some(code) = &attempt.invite else {
                 return Ok(());
             };
@@ -316,9 +318,13 @@ impl SignupCheck for InviteCheck {
             .await?;
             match used {
                 Some(invite) => {
+                    // Who got a workspace of their own isn't the inviter's to
+                    // know there.
+                    let home = una_identity::workspace_of(&mut *conn, profile_id).await?
+                        == Some(una_identity::HOME_WORKSPACE);
                     let event = InviteAccepted {
                         invite_id: invite.id,
-                        inviter_id: invite.inviter_id,
+                        inviter_id: invite.inviter_id.filter(|_| home),
                         account_id,
                         profile_id,
                     };

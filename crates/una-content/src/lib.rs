@@ -759,13 +759,15 @@ pub async fn set_shared(
 /// `account` is every account acting as no profile; and `unconfirmed`,
 /// `pending` and `suspended` are accounts the platform restricts. Checks
 /// on `content` refuse them too.
-pub const UNPICKABLE_ROLES: [&str; 6] = [
+pub const UNPICKABLE_ROLES: [&str; 8] = [
     una_kernel::roles::GUEST,
     una_kernel::roles::MEMBER,
     una_kernel::roles::ACCOUNT,
     una_kernel::roles::UNCONFIRMED,
     una_kernel::roles::PENDING,
     una_kernel::roles::SUSPENDED,
+    una_kernel::roles::WORKSPACE_GUEST,
+    una_kernel::roles::WORKSPACE_ADMIN,
 ];
 
 /// Who an item with audience `selected` is for, as its author picked:

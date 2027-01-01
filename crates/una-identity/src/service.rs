@@ -116,7 +116,7 @@ pub async fn load_profiles(db: &Db, account_id: Id) -> Result<Vec<Profile>> {
                   avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
                   visible_to AS "visible_to: FieldAudience", false AS "restricted!",
                   contactable_by AS "contactable_by: FieldAudience"
-           FROM profiles WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted' ORDER BY id"#,
+           FROM profiles WHERE account_id = $1 AND kind <> 'group' AND status NOT IN ('deleted', 'left') ORDER BY id"#,
         account_id.get(),
     )
     .fetch_all(db.rw())
@@ -312,7 +312,7 @@ pub async fn find_own_profile(db: &Db, account: Id, name: &str) -> Result<Option
     let id = name.parse::<i64>().ok();
     Ok(sqlx::query_scalar!(
         r#"SELECT id AS "id: Id" FROM profiles
-           WHERE account_id = $1 AND kind IN ('person', 'organization') AND status <> 'deleted'
+           WHERE account_id = $1 AND kind IN ('person', 'organization') AND status NOT IN ('deleted', 'left')
              AND (id = $2 OR handle = $3::text::citext)
            ORDER BY id LIMIT 1"#,
         account.get(),
@@ -384,6 +384,9 @@ pub(crate) async fn create_session(
     .execute(&mut *conn)
     .await?;
     mark_active(&mut *conn, state, account_id).await?;
+    if let Some(profile) = profile_id {
+        crate::workspace::mark_acting(&mut *conn, profile).await?;
+    }
     Ok(NewSession {
         id,
         token,
@@ -435,7 +438,7 @@ pub(crate) async fn mark_active(
 pub(crate) async fn default_profile(conn: &mut PgConnection, account_id: Id) -> Result<Option<Id>> {
     Ok(sqlx::query_scalar!(
         r#"SELECT id AS "id: Id" FROM profiles
-           WHERE account_id = $1 AND kind <> 'group' AND status <> 'deleted'
+           WHERE account_id = $1 AND kind <> 'group' AND status NOT IN ('deleted', 'left')
            ORDER BY kind = 'person' DESC, id LIMIT 1"#,
         account_id.get(),
     )
@@ -834,7 +837,7 @@ pub async fn owned_profile_ids(
 ) -> Result<Vec<Id>> {
     Ok(sqlx::query_scalar!(
         r#"SELECT id AS "id: Id" FROM profiles
-           WHERE account_id = $1 AND workspace_id = $2 AND kind <> 'group' AND status <> 'deleted'"#,
+           WHERE account_id = $1 AND workspace_id = $2 AND kind <> 'group' AND status NOT IN ('deleted', 'left')"#,
         account_id.get(),
         workspace.get(),
     )
@@ -870,7 +873,7 @@ pub async fn owned_beside(db: &Db, profiles: &[Id]) -> Result<HashMap<Id, Beside
         r#"SELECT p.id AS "id: Id", p.workspace_id AS "workspace: Id",
                   ARRAY(SELECT o.id FROM profiles o
                         WHERE o.account_id = p.account_id AND o.workspace_id = p.workspace_id
-                          AND o.kind <> 'group' AND o.status <> 'deleted')
+                          AND o.kind <> 'group' AND o.status NOT IN ('deleted', 'left'))
                       AS "owned!"
            FROM profiles p WHERE p.id = ANY($1)"#,
         &ids,

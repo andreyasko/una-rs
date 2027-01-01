@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH next AS MATERIALIZED (\n               SELECT mine.group_id, (\n                   SELECT m.profile_id FROM group_members m JOIN profiles p ON p.id = m.profile_id\n                   WHERE m.group_id = mine.group_id AND m.profile_id <> $1 AND m.status = 'active'\n                     AND p.status = 'active' AND p.workspace_role <> 'guest'\n                   ORDER BY m.role = 'admin' DESC, m.role = 'moderator' DESC, m.joined_at, m.profile_id\n                   LIMIT 1) AS heir\n               FROM group_members mine\n               WHERE mine.profile_id = $1 AND mine.role = 'owner'\n           )\n           UPDATE group_members m SET role = 'member', updated_at = now()\n           FROM next\n           WHERE m.group_id = next.group_id AND m.profile_id = $1 AND next.heir IS NOT NULL\n           RETURNING m.group_id, next.heir AS \"heir!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "group_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "group_members",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "heir!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "6f47f74edf7a6eb86ac628d28e722e7f54727f6677505a123fdb2d62223b769c"
+}

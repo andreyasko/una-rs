@@ -255,6 +255,50 @@ async fn a_guest_hears_of_nothing_outside_their_groups(pool: PgPool) {
     assert_eq!(told(&s.mel).await, before);
 }
 
+/// Nobody makes themselves known to a guest they share nothing with.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_guest_is_followed_by_those_they_know_of(pool: PgPool) {
+    let app = app(&pool).await;
+    let s = scene(&app).await;
+    let (ana, gil) = (&s.owner.member, &s.guest);
+    let tie = async |who: &Member, how: &str| {
+        let path = format!("/profiles/{}/{how}", gil.profile_id);
+        let tied = call(&app, Method::POST, &path, &who.auth, Some(json!({}))).await;
+        (tied.status, tied.body["code"].as_str().map(str::to_owned))
+    };
+    let heard = async || {
+        app.kernel.run_pending().await.unwrap();
+        let mut answers = String::new();
+        for path in ["/notifications", "/me/friend-requests"] {
+            let list = call(&app, Method::GET, path, &gil.auth, None).await;
+            assert_eq!(list.status, StatusCode::OK, "{}", list.body);
+            answers += &list.body.to_string();
+        }
+        [&s.mel, ana].map(|m| answers.contains(&m.profile_id.to_string()))
+    };
+    for how in ["follow", "friend"] {
+        let refused = (StatusCode::FORBIDDEN, Some("guest_out_of_reach".to_owned()));
+        assert_eq!(tie(&s.mel, how).await, refused);
+        assert!(tie(ana, how).await.0.is_success());
+    }
+    assert_eq!(heard().await, [false, true]);
+
+    // Asked while the two shared a group, which they no longer do.
+    let membership = format!("/groups/{}/membership", s.shared);
+    let join = Some(json!({}));
+    let joined = call(&app, Method::POST, &membership, &s.mel.auth, join).await;
+    assert_eq!(joined.status, StatusCode::OK, "{}", joined.body);
+    assert!(tie(&s.mel, "friend").await.0.is_success());
+    let asking = async || {
+        let list = call(&app, Method::GET, "/me/friend-requests", &gil.auth, None).await;
+        list.body["items"].as_array().unwrap().len()
+    };
+    assert_eq!(asking().await, 2);
+    let left = call(&app, Method::DELETE, &membership, &s.mel.auth, None).await;
+    assert!(left.status.is_success(), "{}", left.body);
+    assert_eq!(asking().await, 1);
+}
+
 /// A guest made a member sees the rest at once, and the other way round.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_change_of_role_changes_what_is_seen(pool: PgPool) {

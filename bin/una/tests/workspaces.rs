@@ -267,13 +267,21 @@ async fn the_same_is_done_within_one(pool: PgPool) {
 }
 
 /// Holding what is in another workspace, a client is told it is gone, as of
-/// what never was, and nothing of it.
+/// what never was, and nothing of it. So is a guest of the workspace, of what
+/// is in none of their groups, a channel open to everyone among it.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn what_is_held_from_another_is_gone(pool: PgPool) {
     let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
     let there = There::new(&app).await;
     let theirs = Holdings::of_everything(&pool, &[], &["ana"], &[]).await;
     let zoe = app.member_elsewhere("zoe").await;
+    let gil = app.member("gil").await;
+    sqlx::query("UPDATE profiles SET workspace_role = 'guest' WHERE id = $1")
+        .bind(gil.profile_id.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
     let held = [
         "activity",
         "conversation",
@@ -299,9 +307,22 @@ async fn what_is_held_from_another_is_gone(pool: PgPool) {
         .post("/api/v1/sync", &there.ana.auth, body.clone())
         .await;
     assert!(told(hers).len() > 3, "ana is told of her own");
-    let across = app.post("/api/v1/sync", &zoe.auth, body).await;
-    let told = told(across);
-    assert!(told.is_empty(), "{told:#?}");
+    for who in [&zoe, &gil] {
+        let theirs = app.post("/api/v1/sync", &who.auth, body.clone()).await;
+        let told = told(theirs);
+        assert!(told.is_empty(), "{told:#?}");
+    }
+
+    let eve = app.member("eve_too").await;
+    for (who, expected) in [(&eve, StatusCode::OK), (&gil, StatusCode::NOT_FOUND)] {
+        for path in [
+            format!("/threads/channels/{}", there.channel),
+            format!("/threads/messages/{}", there.thread),
+        ] {
+            let reply = app.get(&format!("/api/v1{path}"), &who.auth).await;
+            assert_eq!(reply.status, expected, "{path}: {}", reply.body);
+        }
+    }
 }
 
 /// A handle is somebody's in each workspace, and a profile stays in its own.

@@ -55,6 +55,16 @@ async fn parties(state: &AppState, viewer: &Viewer, target: Id) -> Result<(Id, P
     Ok((actor, target))
 }
 
+/// [`parties`], for what the target is told of: a workspace's guest isn't
+/// followed or befriended by somebody they can't know of.
+async fn acquainted(state: &AppState, viewer: &Viewer, target: Id) -> Result<(Id, Profile)> {
+    let (actor, target) = parties(state, viewer, target).await?;
+    if !una_identity::knows_of(state.db().rw(), target.id, actor).await? {
+        return Err(Error::forbidden("guest_out_of_reach"));
+    }
+    Ok((actor, target))
+}
+
 /// An active person or organization, with how `acting` and it block each
 /// other, in one query.
 async fn connectable(state: &AppState, viewer: &Viewer, id: Id) -> Result<(Profile, Blocking)> {
@@ -223,7 +233,7 @@ async fn delete_requests(conn: &mut PgConnection, a: Id, b: Id) -> Result<()> {
     params(("id" = Id, Path)),
     responses(
         (status = 204),
-        (status = 403, description = "`blocked`: the viewer blocks the profile.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`blocked`: the viewer blocks the profile. `guest_out_of_reach`: it is a guest of the workspace, who shares no group or conversation with the viewer.", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "No such profile, or one that blocks the viewer.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -232,7 +242,7 @@ async fn follow(
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let (actor, target) = parties(&state, &viewer, id).await?;
+    let (actor, target) = acquainted(&state, &viewer, id).await?;
     let mut tx = state.db().rw().begin().await?;
     if let Some(refused) = refusal(block_between(&mut tx, actor, target.id).await?) {
         return Err(refused.into());
@@ -278,7 +288,7 @@ pub struct FriendResult {
     params(("id" = Id, Path)),
     responses(
         (status = 200, body = FriendResult),
-        (status = 403, description = "`blocked`: the viewer blocks the profile.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`blocked`: the viewer blocks the profile. `guest_out_of_reach`: it is a guest of the workspace, who shares no group or conversation with the viewer.", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "No such profile, or one that blocks the viewer.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -287,7 +297,7 @@ async fn befriend(
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<FriendResult>> {
-    let (actor, target) = parties(&state, &viewer, id).await?;
+    let (actor, target) = acquainted(&state, &viewer, id).await?;
     let mut tx = state.db().rw().begin().await?;
     if let Some(refused) = refusal(block_between(&mut tx, actor, target.id).await?) {
         return Err(refused.into());
@@ -991,11 +1001,13 @@ async fn friend_requests(
         r#"SELECT r.from_id AS "id: Id", r.created_at FROM friend_requests r JOIN profiles p ON p.id = r.from_id
            WHERE r.to_id = $1 AND p.status = 'active'
              AND (r.created_at, r.from_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
+             AND ($5::bigint IS NULL OR workspace_guest_sees($5, r.from_id))
            ORDER BY r.created_at DESC, r.from_id DESC LIMIT $4"#,
         actor.get(),
         since,
         last,
         request.fetch_limit(),
+        viewer.place().guest.map(Id::get),
     )
     .fetch_all(state.db().ro())
     .await?;

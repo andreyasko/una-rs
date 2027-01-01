@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.from_id AS \"id: Id\", r.created_at FROM friend_requests r JOIN profiles p ON p.id = r.from_id\n           WHERE r.to_id = $1 AND p.status = 'active'\n             AND (r.created_at, r.from_id) < (COALESCE($2::timestamptz, 'infinity'), $3)\n           ORDER BY r.created_at DESC, r.from_id DESC LIMIT $4",
+  "query": "SELECT r.from_id AS \"id: Id\", r.created_at FROM friend_requests r JOIN profiles p ON p.id = r.from_id\n           WHERE r.to_id = $1 AND p.status = 'active'\n             AND (r.created_at, r.from_id) < (COALESCE($2::timestamptz, 'infinity'), $3)\n             AND ($5::bigint IS NULL OR workspace_guest_sees($5, r.from_id))\n           ORDER BY r.created_at DESC, r.from_id DESC LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -31,6 +31,7 @@
         "Int8",
         "Timestamptz",
         "Int8",
+        "Int8",
         "Int8"
       ]
     },
@@ -39,5 +40,5 @@
       false
     ]
   },
-  "hash": "a92afa8b7f3aa9151c6200e924af542f215062ef0fd7e58c38f25b11904d8ad0"
+  "hash": "2811a07f2f073febdfa560dacffa569d3aa8d7e65b02fd7a71d29b53714e0e29"
 }

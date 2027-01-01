@@ -77,7 +77,7 @@ pub use signup::{SignupAttempt, SignupCheck, SignupChecks};
 pub use viewer::{MaybeViewer, Viewer, profile_roles, roles_of_profiles, viewer_for_session};
 pub use workspace::{
     HOME_WORKSPACE, NewMember, Place, Placed, SignupPlace, SignupPlaces, WorkspaceRole,
-    join_workspace, leave_workspace, workspace_of,
+    join_workspace, knows_of, leave_workspace, workspace_of,
 };
 
 pub mod permissions {

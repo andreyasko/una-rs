@@ -206,6 +206,19 @@ impl Place {
     }
 }
 
+/// Whether `profile` may know of `other`, of the same workspace: anybody may,
+/// but a guest of it only those they share something with.
+pub async fn knows_of(db: impl PgExecutor<'_>, profile: Id, other: Id) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM profiles
+             WHERE id = $1 AND (workspace_role <> 'guest' OR workspace_guest_sees(id, $2))) AS "knows!""#,
+        profile.get(),
+        other.get(),
+    )
+    .fetch_one(db)
+    .await?)
+}
+
 impl Placed {
     /// Whether being asked in was the approval a new profile may need.
     pub(crate) fn approved(&self) -> bool {

@@ -6,6 +6,7 @@
   "problem.workspace_limit": "You are in as many workspaces as one account may be.",
   "problem.workspace_required": "Make a workspace, or ask for an invitation into one.",
   "problem.one_profile": "You have one profile in a workspace.",
+  "problem.guest_out_of_reach": "This is a guest here. Share a group or a conversation with them first.",
   "problem.guests_post_in_groups": "As a guest here you can post only in your groups.",
   "problem.home_only": "This can't be done from a workspace.",
   "problem.invitation_ended": "This invitation has expired or was already used.",

@@ -42,7 +42,7 @@ These are apart from the site's roles. A guest holds the derived member role `wo
 
 ## Guests of a workspace
 
-A guest sees the groups they are in or asked into, what is in them, the people in them, and whoever they have a conversation with. Anything else in the workspace answers as what doesn't exist, as another workspace would. They write in those groups and nowhere else (`403 guests_post_in_groups`), and start no group and no conversation. A group's invite link lets a guest in; an open group they weren't asked into isn't there for them.
+A guest sees the groups they are in or asked into, what is in them, the people in them, and whoever they have a conversation with. Anything else in the workspace answers as what doesn't exist, as another workspace would. They write in those groups and nowhere else (`403 guests_post_in_groups`), and start no group and no conversation. A group's invite link lets a guest in; an open group they weren't asked into isn't there for them. Nobody follows or befriends them whom they can't know of (`403 guest_out_of_reach`). Somebody who wrote in one of their groups without being in it, or has left it since, is named there as the author, and their profile stays closed.
 
 In code, `Viewer::place()` is the workspace and, for a guest, who they are; the loaders of profiles and groups take it, and a query of people adds `($n::bigint IS NULL OR workspace_guest_sees($n, p.id))`. For items, `ViewerCtx::guest` closes what isn't in the viewer's contexts. A module's own gate that lets in more than a context's members leaves guests out with `ViewerValues::push_guest`.
 

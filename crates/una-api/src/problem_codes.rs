@@ -68,6 +68,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "field_values_dont_fit",
     "gone",
     "group_limit",
+    "guest_out_of_reach",
     "guests_post_in_groups",
     "handle_taken",
     "has_subcategories",

@@ -33804,7 +33804,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`blocked`: the viewer blocks the profile.",
+            "description": "`blocked`: the viewer blocks the profile. `guest_out_of_reach`: it is a guest of the workspace, who shares no group or conversation with the viewer.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -34125,7 +34125,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`blocked`: the viewer blocks the profile.",
+            "description": "`blocked`: the viewer blocks the profile. `guest_out_of_reach`: it is a guest of the workspace, who shares no group or conversation with the viewer.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -54101,6 +54101,7 @@
           "field_values_dont_fit",
           "gone",
           "group_limit",
+          "guest_out_of_reach",
           "guests_post_in_groups",
           "handle_taken",
           "has_subcategories",

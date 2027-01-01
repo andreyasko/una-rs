@@ -29,7 +29,8 @@ before, and by reading the commits between them.
   [workspaces.md](workspaces.md).
 - New: a profile's `status` may be `left`: its person is out of the
   workspace, and what they wrote stays.
-- New: the problem codes `guests_post_in_groups`, `home_only`,
+- New: the problem codes `guest_out_of_reach`, `guests_post_in_groups`,
+  `home_only`,
   `invitation_ended`, `invitation_other_address`, `one_profile`,
   `workspace_limit`, `workspace_required` and `workspaces_off`.
 - New: a workspace's guest sees the groups they are in, the people in them

@@ -3377,8 +3377,8 @@ async fn swap_workspaces(pool: &PgPool) {
 
 /// A guest of the workspace everything seeded is in, whose one group there is
 /// somebody's who has nothing else.
-async fn guest_of_everything(pool: &PgPool) -> (TestApp, isolation::Holdings, Member) {
-    let (app, _, theirs, _) = two_workspaces(pool).await;
+async fn guest_of_everything(pool: &PgPool) -> (TestApp, World, isolation::Holdings, Member) {
+    let (app, world, theirs, _) = two_workspaces(pool).await;
     let [wanda, xenia] = [app.member("wanda").await, app.member("xenia").await];
     let named = json!({ "display_name": "Lobby" });
     let made = app.post("/api/v1/groups", &xenia.auth, named).await;
@@ -3386,6 +3386,7 @@ async fn guest_of_everything(pool: &PgPool) -> (TestApp, isolation::Holdings, Me
     let path = format!("/api/v1/groups/{}/membership", lobby.as_str().unwrap());
     let joined = app.post(&path, &wanda.auth, json!({})).await;
     ok(&app, joined, "membership").await;
+    let last = app.state().new_id().unwrap();
     drop(app);
     swap_workspaces(pool).await;
     sqlx::query("UPDATE profiles SET workspace_role = 'guest' WHERE id = $1")
@@ -3394,13 +3395,15 @@ async fn guest_of_everything(pool: &PgPool) -> (TestApp, isolation::Holdings, Me
         .await
         .unwrap();
     let app = TestApp::with_modules(pool, modules::all(), |_| {}).await;
-    (app, theirs, wanda)
+    // A test app's ids start over, and these are to be new ones.
+    while app.state().new_id().unwrap() <= last {}
+    (app, world, theirs, wanda)
 }
 
 /// A workspace's guest is told nothing of it but the group they are in.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_workspaces_guest_reads_nothing_uninvited(pool: PgPool) {
-    let (app, theirs, wanda) = guest_of_everything(&pool).await;
+    let (app, _, theirs, wanda) = guest_of_everything(&pool).await;
     Guardrails::new(&modules::all())
         .workspaces_are_apart(&app, &pool, &theirs, &wanda.auth, false)
         .await;
@@ -3408,10 +3411,32 @@ async fn a_workspaces_guest_reads_nothing_uninvited(pool: PgPool) {
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_workspaces_guest_changes_nothing_uninvited(pool: PgPool) {
-    let (app, theirs, wanda) = guest_of_everything(&pool).await;
+    let (app, _, theirs, wanda) = guest_of_everything(&pool).await;
     Guardrails::new(&modules::all())
         .workspaces_are_apart(&app, &pool, &theirs, &wanda.auth, true)
         .await;
+}
+
+/// How many operations answer somebody who isn't a guest there what the guest
+/// is asked about.
+async fn answered_beside_a_guest(pool: &PgPool, changing: bool) -> usize {
+    let (app, world, theirs, _) = guest_of_everything(pool).await;
+    let told = Guardrails::new(&modules::all())
+        .telling(&app, pool, &theirs, &world.ana.auth, changing)
+        .await;
+    told.iter().filter(|(_, told)| !told.is_empty()).count()
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_a_workspaces_guest_is_asked_to_read_is_there(pool: PgPool) {
+    let reached = answered_beside_a_guest(&pool, false).await;
+    assert!(reached >= 70, "only {reached} operations");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_a_workspaces_guest_is_asked_to_change_is_there(pool: PgPool) {
+    let reached = answered_beside_a_guest(&pool, true).await;
+    assert!(reached >= 80, "only {reached} operations");
 }
 
 /// A guest is in the site's own workspace and is told of no other, which a

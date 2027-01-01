@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO thread_marks (thread_id, profile_id, following, last_at, read_at)\n         SELECT id, $2, true, active_at, active_at FROM thread_messages WHERE id = $1 AND $3\n         ON CONFLICT (thread_id, profile_id) DO UPDATE\n             SET following = true, last_at = EXCLUDED.last_at, read_at = EXCLUDED.read_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8bcd62436dd02ab8eaf73b5f608e5185084d9ccadf13a0ddb8bea55b32e0f822"
+}

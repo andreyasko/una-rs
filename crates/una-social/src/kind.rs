@@ -1057,6 +1057,42 @@ pub async fn load<'a>(
     })
 }
 
+/// [`load`] for many viewers of a few items, each with the ones it is shown
+/// of `subjects`: what is each viewer's own is read in one query for all of
+/// them, and the rest once. For what the change stream sends to everyone who
+/// has an item open. Of items without polls and shown by no `selected`
+/// audience, which are read per viewer.
+pub async fn load_many<'a>(
+    state: &AppState,
+    viewers: &[&'a ViewerCtx],
+    subjects: &[Subject],
+) -> Result<Vec<Loaded<'a>>> {
+    let ids: Vec<Id> = subjects.iter().map(|s| s.id).collect();
+    let authors: Vec<Id> = subjects.iter().map(|s| s.author_id).collect();
+    let (profiles, media, links, marks) = futures::try_join!(
+        una_identity::load_profiles_by_ids(state, &authors),
+        una_media::for_content(state, &ids),
+        crate::links_for(state, &ids),
+        ViewerMarks::load_many(state, viewers, &ids),
+    )?;
+    let profiles: HashMap<Id, Profile> = profiles.into_iter().map(|p| (p.id, p)).collect();
+    Ok(viewers
+        .iter()
+        .zip(marks)
+        .map(|(ctx, marks)| Loaded {
+            ctx,
+            acl: state.ext::<Acl>(),
+            roles: RoleSet::from_names(ctx.roles.iter().cloned()),
+            profiles: profiles.clone(),
+            media: media.clone(),
+            polls: HashMap::new(),
+            links: links.clone(),
+            marks,
+            selected: HashMap::new(),
+        })
+        .collect())
+}
+
 impl Loaded<'_> {
     pub fn profile(&self, id: Id) -> Option<Profile> {
         self.profiles.get(&id).cloned()

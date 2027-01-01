@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE thread_marks SET read_at = last_at WHERE profile_id = $1 AND unread",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fb89ceafe8381e208213435e4379e8eb6a58215caa1f81fb9f468ad9ce2e2010"
+}

@@ -13,6 +13,22 @@ follow the policy.
 Each release was checked by comparing `openapi.json` at its tag with the one
 before, and by reading the commits between them.
 
+## Unreleased
+
+- New: `listThreads` (`GET /threads`), the threads of every group the viewer
+  belongs to, the last answered first, with an unread mark on each and
+  filters for the unread, the followed and one group. `readThread` and
+  `readAllThreads` take the marks away, and the threads' notifications with
+  them.
+- New: the change stream has `threads` (that list's first page, held with the
+  id of the acting profile), `thread_message` (a message in a thread, held
+  with its id) and the badge `threads`, the number of unread threads. The
+  hint `threads.unread` says it changed.
+- Changed: a thread's message has a page, `/threads/{id}`. The item's `path`
+  in a notification is that address, where it was `null`, and the email of a
+  mention leads there rather than to whoever wrote it. The page is a
+  member's: a guest signs in first.
+
 ## 0.7.0 (31 December 2026)
 
 - New: threads. A group's admins make channels (`listThreadChannels`,

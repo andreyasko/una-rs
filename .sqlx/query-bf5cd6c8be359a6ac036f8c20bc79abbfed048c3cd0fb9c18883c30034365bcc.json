@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE thread_marks k SET read_at = m.active_at FROM thread_messages m\n             WHERE m.id = $1 AND k.thread_id = m.id AND k.profile_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bf5cd6c8be359a6ac036f8c20bc79abbfed048c3cd0fb9c18883c30034365bcc"
+}

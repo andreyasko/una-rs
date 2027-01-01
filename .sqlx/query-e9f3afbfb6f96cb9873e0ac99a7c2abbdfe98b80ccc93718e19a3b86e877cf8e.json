@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.profile_id AS \"id: Id\" FROM thread_messages m JOIN thread_marks k ON k.thread_id = m.root_id\n           WHERE m.id = $1 AND k.profile_id = ANY($2) AND k.unread",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "thread_marks",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e9f3afbfb6f96cb9873e0ac99a7c2abbdfe98b80ccc93718e19a3b86e877cf8e"
+}

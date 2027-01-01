@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM thread_marks WHERE (thread_id, profile_id) IN (\n                     SELECT thread_id, profile_id FROM thread_marks\n                     WHERE NOT following AND last_at < now() - interval '90 days' LIMIT $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2e9ab1a4f3d5fb4a23fec0f8a364ea7a036ea3e6d18c7fb2a24dc1e78902b890"
+}

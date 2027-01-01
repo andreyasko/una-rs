@@ -451,6 +451,22 @@ const BUDGETS: &[Budget] = &[
         warm: 5,
         cold: 8,
     },
+    // The threads of every group of the viewer's: which are on the page,
+    // what each shows, and the people and groups in them.
+    Budget {
+        operation: "listThreads",
+        viewer: As::Bob,
+        path: |_| "/api/v1/threads".into(),
+        warm: 2,
+        cold: 6,
+    },
+    Budget {
+        operation: "listThreads",
+        viewer: As::Bob,
+        path: |_| "/api/v1/threads?filter=following".into(),
+        warm: 2,
+        cold: 6,
+    },
     // Messages: the viewer's groups, the channel, the page with what each
     // says, then authors, uploads, links and the viewer's marks.
     Budget {
@@ -1962,6 +1978,11 @@ async fn seed_channels(app: &TestApp, group: &str, people: [&Member; 2]) -> (Str
         let path = format!("/api/v1/threads/channels/{}/messages", channels[0]);
         threads.push(say(who, path, shade).await);
     }
+    for thread in &threads {
+        let path = format!("/api/v1/threads/messages/{thread}/follow");
+        let reply = app.put(&path, &bob.auth, json!({})).await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    }
     for (who, shade) in [(bob, 204), (ana, 205), (bob, 206)] {
         let path = format!("/api/v1/threads/messages/{}/replies", threads[0]);
         say(who, path, shade).await;
@@ -3030,6 +3051,21 @@ async fn hot_queries_use_indexes(pool: PgPool) {
         guardrails::ExplainCheck {
             name: "threads_active",
             sql: format!("SELECT id FROM thread_messages WHERE channel_id = {channel} AND parent_id IS NULL ORDER BY active_at DESC, id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "threads_unread",
+            sql: format!("SELECT thread_id FROM thread_marks WHERE profile_id = {p} AND unread ORDER BY last_at DESC, thread_id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "threads_following",
+            sql: format!("SELECT thread_id FROM thread_marks WHERE profile_id = {p} AND following ORDER BY last_at DESC, thread_id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "threads_last_reply",
+            sql: format!("SELECT id FROM thread_messages WHERE root_id = {thread} AND shown AND parent_id IS NOT NULL ORDER BY posted_at DESC, id DESC LIMIT 1"),
             allowed_seq_scans: &[],
         },
         guardrails::ExplainCheck {

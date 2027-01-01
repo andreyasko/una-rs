@@ -1,5 +1,31 @@
 # Load results
 
+## 2026-12-31: threads of every group in one list
+
+`GET /threads` over 1,000 channels of 200 groups with 1,000,000 messages
+(200,000 threads of 4 replies each), read by a member of all 200 groups who
+follows 20,000 threads, 250 of them unread. The same machine; a development
+build, one request at a time, the whole request, the median of five after the
+first.
+
+| Request | Request, ms | The page's statement, ms |
+|---|---:|---:|
+| All threads, a page of 20 | 16 | 6.5 |
+| The same, 2,000 threads down | 15 | |
+| One group's | 7 | |
+| Unread | 10 | 0.2 |
+| Following | 13 | 2.4 |
+| The badge, in a sync round | 10 | 0.6 |
+
+- What each thread of the page says, with its last reply, is a second
+  statement: 1.1 ms.
+- "All" costs with the viewer's channels, not with their messages: it reads
+  the top of each channel's index, then the threads of the channels that can
+  be on the page.
+- A new message changes the list of everyone who has it open. They are
+  answered together: for 64 viewers in 20 groups of 5 channels each, 255 to
+  266 ms for the pages and 7 to 12 ms for what they show, about 4 ms a viewer.
+
 ## 2026-12-31: channels of 300,000 messages
 
 A group with 50 channels and 300,000 messages, 200,000 of them in one

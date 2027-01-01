@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.message_id AS \"id: Id\" FROM thread_follows f JOIN thread_messages m ON m.id = f.message_id\n           WHERE f.profile_id = $1 AND f.message_id >= $2 AND m.root_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "thread_follows",
+            "name": "message_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3604567725fd9438fa8c9ba067622710c06c6be98724c329be4508f2f06dec76"
+}

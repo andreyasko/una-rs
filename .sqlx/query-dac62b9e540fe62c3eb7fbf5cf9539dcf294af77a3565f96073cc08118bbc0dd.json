@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO sign_in_codes (id, flow_hash, email, code_mac, expires_at)\n         VALUES ($1, $2, $3::text::citext, $4, now() + make_interval(secs => $5))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea",
+        "Text",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dac62b9e540fe62c3eb7fbf5cf9539dcf294af77a3565f96073cc08118bbc0dd"
+}

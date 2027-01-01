@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.id AS \"id: Id\", p.display_name FROM groups g\n           JOIN profiles p ON p.id = g.id AND p.status = 'active'\n           JOIN group_members m ON m.group_id = g.id AND m.profile_id = $2 AND m.status = 'active'\n           WHERE g.id = ANY($1) AND (g.join_policy = 'open' OR m.role <> 'member')\n           ORDER BY array_position($1, g.id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "display_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "9219de88c024876686810d8266a94e2319d791a482c69a2f8a247991bc17bee8"
+}

@@ -15031,6 +15031,179 @@
         ]
       }
     },
+    "/auth/email-code": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Emails a code to sign in with, to an address that has an account or may\nmake one: with an invitation, or where the site takes new accounts. The\nanswer is the same either way, so it can't be used to find out which\naddresses have accounts. With an invitation to a workspace it is refused\nwhen the invitation can't be used with the address.",
+        "operationId": "sendSignInCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailCodeSent"
+                }
+              }
+            },
+            "description": "Accepted."
+          },
+          "403": {
+            "description": "`email_code_off`: the site doesn't sign people in this way; `invitation_ended` or `invitation_other_address`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid fields.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many codes asked for, for the address or from here.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-secret": true
+      }
+    },
+    "/auth/email-code/verify": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Signs in with the emailed code, which works once. An address nobody has\nan account with gets one, with no password and its address confirmed,\nwhere a sign-up would be taken. An account whose address nobody had\nconfirmed loses its password and every other way in: whoever set them may\nnever have read its mail. Five wrong codes end the flow.",
+        "operationId": "signInWithCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailCodeSignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailCodeResult"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "description": "`invalid_code`, or `invalid_token`: the flow is unknown, spent or expired, and a new code is needed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`email_code_off`, `account_suspended`, `account_not_active`, or `sign_in_with_provider`: the account signs in through its provider. For a new account also `registration_closed`, `invite_required`, `invitation_ended` or `invitation_other_address`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid fields of a new account; `display_name` is `required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/auth/email/resend": {
       "post": {
         "tags": [
@@ -44974,6 +45147,115 @@
           }
         }
       },
+      "EmailCodeRequest": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language of the mail to someone without an account: normally the\ndevice's. An account's mail is in its own."
+          },
+          "invite": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An invitation's code, for someone who may not have an account."
+          }
+        }
+      },
+      "EmailCodeResult": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/EmailCodeResultSignedIn"
+          },
+          {
+            "$ref": "#/components/schemas/EmailCodeResultTwoFactorRequired"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "status",
+          "mapping": {
+            "signed_in": "#/components/schemas/EmailCodeResultSignedIn",
+            "two_factor_required": "#/components/schemas/EmailCodeResultTwoFactorRequired"
+          }
+        }
+      },
+      "EmailCodeSent": {
+        "type": "object",
+        "required": [
+          "flow",
+          "expires_in"
+        ],
+        "properties": {
+          "flow": {
+            "type": "string",
+            "description": "The secret the client keeps (the web app in `sessionStorage`) and\nsends with the code, which works with no other."
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long the code works, in seconds.",
+            "minimum": 0
+          }
+        }
+      },
+      "EmailCodeSignIn": {
+        "type": "object",
+        "required": [
+          "flow",
+          "code"
+        ],
+        "properties": {
+          "flow": {
+            "type": "string",
+            "description": "The secret `sendSignInCode` answered."
+          },
+          "code": {
+            "type": "string",
+            "description": "The code from the mail, with or without its dash."
+          },
+          "client": {
+            "$ref": "#/components/schemas/ClientKind"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What someone without an account is called. Left out, they are asked\nfor it (`422`, `display_name`), and the code still works."
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new account's language, as in `register`."
+          },
+          "invite": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The invitation's code, which a new account takes with it. Somebody who\nhas an account takes it once signed in (`acceptWorkspaceInvitation`)."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldInput"
+            },
+            "description": "A new account's fields, as in `register`."
+          }
+        }
+      },
       "EmergencyStopRequest": {
         "type": "object",
         "required": [
@@ -47319,6 +47601,21 @@
           "digest": {
             "type": "string",
             "example": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        }
+      },
+      "InvitationGroup": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -54073,6 +54370,7 @@
           "core_module",
           "csrf_failed",
           "discussion_locked",
+          "email_code_off",
           "email_taken",
           "email_unverified",
           "event_ended",
@@ -56956,6 +57254,7 @@
         "description": "How people sign in to this site.",
         "required": [
           "password",
+          "email_code",
           "registration",
           "providers"
         ],
@@ -56963,6 +57262,10 @@
           "password": {
             "type": "boolean",
             "description": "Whether email and password sign in (`POST /auth/login`)."
+          },
+          "email_code": {
+            "type": "boolean",
+            "description": "Whether a code sent by email signs in (`POST /auth/email-code`), and\nmakes an account for someone invited or, where `registration` is\nopen to them, for anyone."
           },
           "registration": {
             "type": "boolean",
@@ -59206,9 +59509,10 @@
       },
       "WorkspaceInvitationCheck": {
         "type": "object",
-        "description": "What an invitation is to, for the page its link opens. Everything but\n`valid` is `null` for one that can't be taken.",
+        "description": "What an invitation is to, for the page its link opens. Everything but\n`valid` is `null` or empty for one that can't be taken.",
         "required": [
           "valid",
+          "groups",
           "workspace",
           "inviter",
           "role",
@@ -59246,6 +59550,13 @@
               "null"
             ],
             "description": "The address it was sent to, which the account that takes it has."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvitationGroup"
+            },
+            "description": "The groups it puts whoever takes it into, 20 at most: where to go\nonce in."
           }
         }
       },
@@ -67499,6 +67810,48 @@
             "type": "string",
             "enum": [
               "set_module"
+            ]
+          }
+        }
+      },
+      "EmailCodeResultSignedIn": {
+        "type": "object",
+        "required": [
+          "session",
+          "new_account",
+          "status"
+        ],
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/SessionInfo"
+          },
+          "new_account": {
+            "type": "boolean",
+            "description": "The account was made by this sign-in."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "signed_in"
+            ]
+          }
+        }
+      },
+      "EmailCodeResultTwoFactorRequired": {
+        "type": "object",
+        "description": "Send a code from the authenticator app (or a recovery code) to\n`/auth/2fa/verify` with this challenge within five minutes.",
+        "required": [
+          "challenge",
+          "status"
+        ],
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "two_factor_required"
             ]
           }
         }

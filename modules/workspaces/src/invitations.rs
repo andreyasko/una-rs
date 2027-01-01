@@ -482,7 +482,7 @@ pub struct CheckWorkspaceInvitation {
 }
 
 /// What an invitation is to, for the page its link opens. Everything but
-/// `valid` is `null` for one that can't be taken.
+/// `valid` is `null` or empty for one that can't be taken.
 #[derive(Debug, Default, Serialize, ToSchema)]
 pub struct WorkspaceInvitationCheck {
     pub valid: bool,
@@ -491,6 +491,15 @@ pub struct WorkspaceInvitationCheck {
     pub role: Option<WorkspaceRole>,
     /// The address it was sent to, which the account that takes it has.
     pub email: Option<String>,
+    /// The groups it puts whoever takes it into, 20 at most: where to go
+    /// once in.
+    pub groups: Vec<InvitationGroup>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvitationGroup {
+    pub id: Id,
+    pub name: String,
 }
 
 /// Whether an invitation can still be taken, and what it is to.
@@ -511,15 +520,22 @@ async fn check(
         Some(code) => find(&mut conn, &code).await?,
         None => None,
     };
-    Ok(Json(found.map_or_else(Default::default, |i| {
-        WorkspaceInvitationCheck {
-            valid: true,
-            workspace: Some(i.workspace_name),
-            inviter: Some(i.inviter_name),
-            role: Some(i.role),
-            email: i.email,
-        }
-    })))
+    let Some(found) = found else {
+        return Ok(Json(WorkspaceInvitationCheck::default()));
+    };
+    let groups: Vec<Id> = found.group_ids.iter().copied().map(Id::from_raw).collect();
+    let groups = una_groups::workspace::names(&mut conn, &groups, found.inviter_id).await?;
+    Ok(Json(WorkspaceInvitationCheck {
+        valid: true,
+        workspace: Some(found.workspace_name),
+        inviter: Some(found.inviter_name),
+        role: Some(found.role),
+        email: found.email,
+        groups: groups
+            .into_iter()
+            .map(|(id, name)| InvitationGroup { id, name })
+            .collect(),
+    }))
 }
 
 /// Codes can't be guessed; this keeps whoever tries from being a load.

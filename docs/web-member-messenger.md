@@ -456,7 +456,7 @@ rest can follow.
 1. **The frame and the links.** `messages` in the layout's
    `RESERVED_PATHS` (beside `messenger`), so no Studio page takes it;
    `count_of` gives the `messages` badge to `/messages` and below; a
-   migration seeding Messages (`menu.messages`, Lucide `message-circle`,
+   migration seeding Messages (`menu.messages`, Lucide `message-square`,
    `visible_to` member) in `main` after Home and in `application` after
    Home, where a site's menus are still as seeded; the paths of
    `messages.message`, `messages.mention` and their digests
@@ -516,7 +516,7 @@ rest can follow.
 Gaps 1 to 5, as the plan has them:
 
 - **The frame and the links (1).** `migrations/*_layout_messages_menu.sql`
-  puts Messages (`menu.messages`, `message-circle`, members only) after
+  puts Messages (`menu.messages`, `message-square`, members only) after
   Home in `main` and in `application`, where each is still as seeded (a
   site that changed its menu keeps it). `count_of` gives the `messages`
   badge to `/messages` and under it, as to NEO's `/messenger`.

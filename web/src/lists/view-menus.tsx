@@ -16,7 +16,7 @@ import { send } from '../app/send';
 import { Prompt } from '../ui/dialog';
 import { ContextArea, ContextMenu, createContextMenu, type MenuEntry } from '../ui/menu';
 import { Popover } from '../ui/popover';
-import { changeSaved, type Facet, type SavedView, type View, type Views } from './views';
+import { changeSaved, type Facet, type SavedView, type Shown, type View, type Views } from './views';
 
 /** Saves what the list shows as the member's own view it is: what it sets is what the list shows now. */
 async function update(views: Views) {
@@ -46,7 +46,7 @@ async function updateTab(views: Views) {
     }
 }
 
-function Chips(props: { views: Views; facet: Facet; onPress: (chip: HTMLElement) => void }): JSX.Element {
+function Chips(props: { views: Shown; facet: Facet; onPress: (chip: HTMLElement) => void }): JSX.Element {
     const value = () => props.views.now()[props.facet.name] ?? '';
     const chip = (v: () => string, label: () => string) => (
         <button
@@ -76,8 +76,8 @@ function Chips(props: { views: Views; facet: Facet; onPress: (chip: HTMLElement)
     );
 }
 
-/** `title` names the menu, `label` its button, which says how many options differ too. */
-export function ViewMenu(props: { views: Views; title: string; label: string; face: JSX.Element; size: 'small' | 'mini' }): JSX.Element {
+/** `title` names the menu, `label` its button, which says how many options differ too. A list with no views to keep has Reset alone at its foot. */
+export function ViewMenu(props: { views: Views | Shown; title: string; label: string; face: JSX.Element; size: 'small' | 'mini' }): JSX.Element {
     let close = () => {};
     /** The choice last pressed: the foot comes in over a menu that scrolls, and the choice moves clear of it. */
     let pressed: HTMLElement | undefined;
@@ -92,6 +92,8 @@ export function ViewMenu(props: { views: Views; title: string; label: string; fa
         close();
         then();
     };
+    const keeps = () => ('toSave' in props.views ? props.views : null);
+    const align = 'align' in props.views ? props.views.align : 'end';
     return (
         <>
             <Popover
@@ -101,6 +103,7 @@ export function ViewMenu(props: { views: Views; title: string; label: string; fa
                 triggerClass={`button ${props.size} icon list-views-menu`}
                 ui="list-display"
                 wide
+                align={align}
                 openOnMount
                 trigger={props.face}
                 api={(a) => (close = a.close)}
@@ -117,28 +120,32 @@ export function ViewMenu(props: { views: Views; title: string; label: string; fa
                         <button type="button" class="button ghost mini" data-ui="list-views-reset" onClick={() => act(() => props.views.reset())}>
                             {t('web.lists.reset')}
                         </button>
-                        <span class="list-views-end">
-                            <Show when={props.views.signedIn() && props.views.here().id}>
-                                <button type="button" class="button ghost mini" data-ui="list-views-update" onClick={() => act(() => void update(props.views))}>
-                                    {t('web.lists.view.update')}
-                                </button>
-                            </Show>
-                            <Show when={!props.views.here().id && props.views.admin() && props.views.isTab(props.views.here().path)}>
-                                <button type="button" class="button ghost mini" data-ui="list-tab-update" data-agent-confirm="" onClick={() => act(() => void updateTab(props.views))}>
-                                    {t('web.lists.tab.update')}
-                                </button>
-                            </Show>
-                            <Show when={props.views.maySave()}>
-                                <button type="button" class="button ghost mini" data-ui="list-views-save" aria-haspopup="dialog" onClick={() => act(() => setSaving(true))}>
-                                    {t('web.lists.view.save')}
-                                </button>
-                            </Show>
-                        </span>
+                        <Show when={keeps()}>
+                            {(views) => (
+                                <span class="list-views-end">
+                                    <Show when={views().signedIn() && views().here().id}>
+                                        <button type="button" class="button ghost mini" data-ui="list-views-update" onClick={() => act(() => void update(views()))}>
+                                            {t('web.lists.view.update')}
+                                        </button>
+                                    </Show>
+                                    <Show when={!views().here().id && views().admin() && views().isTab(views().here().path)}>
+                                        <button type="button" class="button ghost mini" data-ui="list-tab-update" data-agent-confirm="" onClick={() => act(() => void updateTab(views()))}>
+                                            {t('web.lists.tab.update')}
+                                        </button>
+                                    </Show>
+                                    <Show when={views().maySave()}>
+                                        <button type="button" class="button ghost mini" data-ui="list-views-save" aria-haspopup="dialog" onClick={() => act(() => setSaving(true))}>
+                                            {t('web.lists.view.save')}
+                                        </button>
+                                    </Show>
+                                </span>
+                            )}
+                        </Show>
                     </div>
                 </Show>
             </Popover>
             {/* Beside the popover, not in it: closing the menu would take the dialog with it. */}
-            <SaveDialog views={props.views} open={saving()} onClose={() => setSaving(false)} finalFocus={displayButton} />
+            <Show when={keeps()}>{(views) => <SaveDialog views={views()} open={saving()} onClose={() => setSaving(false)} finalFocus={displayButton} />}</Show>
         </>
     );
 }

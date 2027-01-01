@@ -717,8 +717,9 @@ Studio's agents each have a profile of their own, but shared one account that ca
 
 Threads have pages in the web app ([web-member-threads.md](web-member-threads.md)): a group's channels, and `/threads`, where a member reads the threads of all their groups. Members see two new things: a Threads button on the page of each group they belong to, and Threads in the site menu and in the phone bar, after Messages.
 
-- **A site that sets `web.member_routes` itself** adds `/threads`, `/threads/{id}`, `/groups/{id}/threads`, `/groups/{id}/threads/{channel}` and `/groups/{id}/threads/{channel}/{message}`. Until it does, members are sent to `neo_url` from them, or told that the page isn't here yet.
+- **A site that sets `web.member_routes` itself** adds `/threads`, `/threads/new`, `/threads/{id}`, `/groups/{id}/threads`, `/groups/{id}/threads/{channel}` and `/groups/{id}/threads/{channel}/{message}`. Until it does, members are sent to `neo_url` from them, or told that the page isn't here yet.
 - **A site that changed its menus** keeps them as they are, and adds Threads in Studio, Menus, if it wants it. `20261231000170_layout_threads_menu.sql` adds it only to a menu still as it was seeded.
+- **Messages has another icon** in those two menus: the square bubble (`message-square`), since the round one is now Threads'. `20261231000171_layout_message_icons.sql` leaves an icon the site chose itself.
 
 `20261231000167_threads_marks.sql` makes the table of what each profile has read, in which whoever follows a thread has read it so far, and puts triggers on the module's own tables. `20261231000168_threads_latest_reply.sql` builds an index without locking writes, and `20261231000169_threads_membership_changes.sql` puts three triggers on `group_members`, which holds up joining and leaving for a moment.
 

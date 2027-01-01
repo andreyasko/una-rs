@@ -360,6 +360,7 @@ mod tests {
             "/groups/12/threads/34",
             "/groups/12/threads/34/56",
             "/threads",
+            "/threads/new",
             "/threads/56",
             "/feed-posts/7",
             "/posts",

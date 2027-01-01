@@ -26,7 +26,7 @@ import type { Group } from '../groups/model';
 import { groupOf, keepGroup } from '../groups/store';
 import { NotFound } from '../pages/not-found';
 import { Wait } from '../ui/wait';
-import { AllThreads } from './all';
+import { AllThreads, type Listed } from './all';
 import { Channels } from './channels';
 import { ChannelView } from './channel';
 import { followThreads } from './live';
@@ -34,6 +34,7 @@ import type { Channel } from './model';
 import { channelPath, threadPath, type Screen } from './routes';
 import { createThreads, type Threads } from './store';
 import { ThreadPane } from './thread';
+import { GroupEdges } from './widths';
 import '../social/social.css';
 import './threads.css';
 
@@ -42,16 +43,16 @@ const ChannelDialog = lazy(patient(() => import('./dialog').then((m) => ({ defau
 /** From this width on, the channels stand beside what is open (threads.css). */
 const BESIDE = 680;
 
-type InGroup = Exclude<Screen, { kind: 'all' | 'message' }>;
+type InGroup = Exclude<Screen, Listed>;
 
 export function ThreadsScreen(props: { screen: Screen; me: Me }): JSX.Element {
-    const inGroup = (): InGroup | null => (props.screen.kind === 'all' || props.screen.kind === 'message' ? null : props.screen);
-    const message = () => (props.screen.kind === 'message' ? props.screen.message : null);
+    const listed = (): Listed | null => (props.screen.kind === 'all' || props.screen.kind === 'message' || props.screen.kind === 'new' ? props.screen : null);
+    const inGroup = (): InGroup | null => (props.screen.kind === 'all' || props.screen.kind === 'message' || props.screen.kind === 'new' ? null : props.screen);
     return (
         // Another profile of the viewer's belongs to other groups and has read other threads: all of it is asked for again.
         <Show when={`${props.me.active_profile_id}`} keyed>
             {(profile) => (
-                <Show when={inGroup()?.group} keyed fallback={<AllThreads profile={profile} message={message()} me={props.me} />}>
+                <Show when={inGroup()?.group} keyed fallback={<AllThreads profile={profile} screen={listed() ?? { kind: 'all' }} me={props.me} />}>
                     {(id) => <InGroupScreen group={id} screen={inGroup} me={props.me} />}
                 </Show>
             )}
@@ -148,9 +149,10 @@ function Columns(props: { group: Group; screen: () => InGroup | null; me: Me }):
                             </p>
                         }
                     >
-                        {(id) => <ThreadPane id={id} channel={threads.channel(channel() ?? '') ?? null} me={props.me} threads={threads} where={{ of: (m) => threadPath(props.group.id, channel() ?? '', m), close: channelPath(props.group.id, channel() ?? '') }} />}
+                        {(id) => <ThreadPane id={id} channel={threads.channel(channel() ?? '') ?? null} me={props.me} threads={threads} where={{ of: (m) => threadPath(props.group.id, channel() ?? '', m), back: channelPath(props.group.id, channel() ?? ''), from: threads.channel(channel() ?? '')?.name ?? t('web.threads.messages') }} />}
                     </Show>
                 </section>
+                <GroupEdges />
             </div>
             <Show when={asking()}>
                 {(a) => (

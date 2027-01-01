@@ -38,8 +38,9 @@ function whyNoReply(channel: Channel | null, head: Message): string | null {
 export type Where = {
     /** A message, at the head of its thread. */
     of: (message: string) => string;
-    /** What closing the thread leads to. */
-    close: string;
+    /** What the thread was opened from, which leads back there where the thread stands in its place; and its name. */
+    back: string;
+    from: string;
     /** The channel's name under the heading, where it isn't what stands beside the thread. */
     channel?: (c: Channel) => JSX.Element;
 };
@@ -148,6 +149,10 @@ export function ThreadPane(props: PaneProps): JSX.Element {
     return (
         <div class="tpane" data-ui="thread" data-id={id}>
             <header class="tpane-head">
+                {/* Beside what it was opened from there is nothing to go back to (threads.css). */}
+                <a class="button ghost icon tpane-back" href={props.where.back} data-ui="thread-back" aria-label={props.where.from} title={props.where.from}>
+                    <Icon name="arrow-left" />
+                </a>
                 <div class="tpane-words">
                     <h1>{t('web.threads.thread')}</h1>
                     <Show when={channel() ?? parent()}>
@@ -178,9 +183,6 @@ export function ThreadPane(props: PaneProps): JSX.Element {
                         </button>
                     )}
                 </Show>
-                <a class="button ghost icon" href={props.where.close} data-ui="thread-close" aria-label={t('web.threads.close')} title={t('web.threads.close')}>
-                    <Icon name="x" />
-                </a>
             </header>
             <div class="tpane-scroll" data-ui="thread-scroll" ref={(el: HTMLDivElement) => (scroller = el)}>
                 <Show when={gone()}>

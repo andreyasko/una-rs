@@ -21,6 +21,7 @@ import { problemText } from '../app/problems';
 import { hold } from '../app/realtime';
 import { profileHref } from '../blocks/parts';
 import { Editor, type EditorHandle } from '../compose/editor';
+import { Icon } from '../frame/icon';
 import { Face, Links, MediaList, When } from '../member/parts';
 import { ItemBar } from '../social/actions';
 import * as api from './api';
@@ -152,6 +153,7 @@ function Words(props: MessageProps & { said: Said }): JSX.Element {
 function ReplyLink(props: { replies: number; href: string; open?: boolean }): JSX.Element {
     return (
         <a class="button bordered pill mini" data-ui="message-replies" href={props.href} aria-current={props.open ? 'true' : undefined}>
+            <Icon name={props.replies > 0 ? 'message-circle' : 'message-circle-reply'} />
             {props.replies > 0 ? t('web.threads.replies', { count: props.replies }) : t('web.thread.reply')}
         </a>
     );

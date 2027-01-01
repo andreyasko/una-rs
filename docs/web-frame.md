@@ -721,7 +721,8 @@ with a column there, so columns stay where they are from page to page.
 `scripts/e2e-columns.mjs` holds it, on every pull request
 (`E2E_ONLY=columns` alone), with the 16 px between columns whatever frames
 their blocks have. The messenger's list and the settings' keep their fixed
-widths.
+widths; Threads has edges of its own, drawn by the same component
+([web-member-threads.md](web-member-threads.md), "The columns").
 
 #### The footer (15 December)
 
@@ -828,12 +829,15 @@ Home (`/`, Lucide `house`) and About (`/about`, `info`; UNA's
 More, which holds what the bar has no room for. A site that has a menu of
 that name keeps it.
 
-Messages (`/messages`, `message-circle`, members only) comes after Home in
+Messages (`/messages`, `message-square`, members only) comes after Home in
 `main` and in `application` since stage 4h
 (`migrations/*_layout_messages_menu.sql`, [web-member-messenger.md](web-member-messenger.md)),
 in each menu still as it was seeded: a member's rail is Home, Messages,
 People and the rest, their phone bar Home, Messages and About; a guest's
-are as before. In a conversation on a phone the bar gives way to the
+are as before. Threads (`/threads`, `message-circle`) follows Messages in both
+(`migrations/*_layout_threads_menu.sql`). Their bubbles are told apart by their
+shape: the square one is the messenger's, and the round one and its variants
+are Threads'. In a conversation on a phone the bar gives way to the
 composer (the messenger's own stylesheet, `body:has([data-ui="thread"])`).
 
 **Counts come from the target.** Every menu link has `count`, null for

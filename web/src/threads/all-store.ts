@@ -5,8 +5,10 @@
  * behind.
  *
  * The change stream sends the first page of the whole list when it changes
- * (live.ts). It has no filters, so a filtered list on show is read again
- * whenever that page or the number unread changes.
+ * (live.ts). It has no filters, so a filtered list on show, or one searched
+ * for words, is read again whenever that page or the number unread changes.
+ * A searched one is shown once it is read, in the place of the list before
+ * it, and isn't kept: each word typed asks for another.
  */
 import { onFrame, type Frame } from '../app/realtime';
 import * as api from './api';
@@ -40,14 +42,15 @@ function createRows(query: Query) {
         }
     });
     return {
-        whole: query.filter === 'all' && query.group === null,
+        query,
+        whole: query.filter === 'all' && query.group === null && !query.words,
         state: state.get,
         more: more.get,
         refresh,
         /** Chosen: read again, without what was only kept while it was open. */
-        choose: (): void => {
+        choose: (): Promise<void> => {
             opened = new Set();
-            void refresh();
+            return refresh();
         },
         sent: (page: SummaryPage): void => {
             sent++;
@@ -86,7 +89,10 @@ export type ThreadRows = ReturnType<typeof createRows>;
 export function createAll(profile: string) {
     const lists = new Map<string, ThreadRows>();
     const chosen = held<ThreadRows | null>(null);
+    /** The list to show: `chosen`, unless that is a searched one still on its way. */
+    let wanted: ThreadRows | null = null;
     const listOf = (query: Query): ThreadRows => {
+        if (query.words) return createRows(query);
         const key = `${query.filter} ${query.group ?? ''}`;
         const have = lists.get(key);
         if (have) return have;
@@ -94,7 +100,7 @@ export function createAll(profile: string) {
         lists.set(key, made);
         return made;
     };
-    const stopThreads = followThreads(profile, (page) => listOf({ filter: 'all', group: null }).sent(page));
+    const stopThreads = followThreads(profile, (page) => listOf({ filter: 'all', group: null, words: '' }).sent(page));
     let unread: number | undefined;
     const stopFrames = onFrame((frame: Frame) => {
         if (frame.type !== 'sync' || !frame.data) return;
@@ -107,15 +113,16 @@ export function createAll(profile: string) {
     return {
         list: chosen.get,
         choose: (query: Query): void => {
-            const list = listOf(query);
-            chosen.set(list);
-            list.choose();
+            const list = (wanted = listOf(query));
+            const read = list.choose();
+            if (!query.words || !chosen.now()) chosen.set(list);
+            else void read.then(() => wanted === list && chosen.set(list));
         },
         /** A thread was read here: shown so at once, before the stream says it. */
         read: (thread: string): void => {
-            for (const list of lists.values()) list.read(thread);
+            for (const list of new Set([...lists.values(), chosen.now()])) list?.read(thread);
         },
-        refresh: (): void => void chosen.now()?.choose(),
+        refresh: (): void => void wanted?.choose(),
         close: (): void => {
             stopThreads();
             stopFrames();

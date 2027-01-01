@@ -145,9 +145,11 @@ export async function threadChecks(t) {
     // ---------- Addresses ----------
     await go(`/groups/${group.id}/threads/${general}/${answer.id}`);
     await until(q(row(answer.id, threadPane)), 10000);
-    await clickOn('[data-ui="thread-close"]');
+    const arrow = () => js(`getComputedStyle(${q('[data-ui="thread-back"]')}).display !== 'none'`);
+    check(s, 'beside its channel a thread has no way back and nothing to close it with', (await arrow()) === false && (await count('[data-ui="thread-close"]')) === 0, await arrow());
+    await clickOn(`[data-ui="channel-link"][data-id="${general}"]`);
     await until(ui('thread-none'), 6000);
-    check(s, 'closing the thread leaves the channel as it was', (await at()) === `/groups/${group.id}/threads/${general}` && (await count(channelPane)) === 1, await at());
+    check(s, "the channel's link leads to it with no thread open, as it was", (await at()) === `/groups/${group.id}/threads/${general}` && (await count(channelPane)) === 1, await at());
     await clickOn('[data-ui="threads-group"]');
     await until(ui('group-header'), 8000);
     check(s, 'and the way back is to the group', (await at()).startsWith(`/groups/${group.id}`) && (await count('[data-ui="threads"]')) === 0, await at());
@@ -175,7 +177,7 @@ export async function threadChecks(t) {
     await shot('threads-thread-390-light');
     check(s, 'on a phone the channels, a channel and a thread are shown one at a time', one.channels && !one.channel && !one.thread && !two.channels && two.channel && !two.thread && !last.channels && !last.channel && last.thread, { one, two, last });
     check(s, "and a channel's composer is at the foot of the screen, in the phone bar's place", fits.wide && fits.foot && fits.bar, fits);
-    await clickOn('[data-ui="thread-close"]');
+    await clickOn('[data-ui="thread-back"]');
     await until(`location.pathname === '/groups/${group.id}/threads/${general}'`, 6000);
     await clickOn('[data-ui="channel-back"]');
     check(s, 'each leads back to the one before it', await until(`location.pathname === '/groups/${group.id}/threads'`, 6000), await at());
@@ -212,7 +214,7 @@ export async function threadChecks(t) {
 
 /** `/threads`: every group's threads, with what others write arriving by itself. */
 async function allThreads(t, { group, general, row, menu, write, q, count, textOf, at }) {
-    const { api, go, js, until, clickOn, check, ui, viewport, words, shot, tag, me, other } = t;
+    const { api, go, js, until, clickOn, key, typeText, check, ui, viewport, words, shot, tag, send, me, other } = t;
     const s = 'threads';
     const pane = '[data-ui="thread"]';
     const entry = (id) => `[data-ui="thread-row"][data-id="${id}"]`;
@@ -221,6 +223,16 @@ async function allThreads(t, { group, general, row, menu, write, q, count, textO
     const badge = `(${q('.rail a[href="/threads"] .badge')}?.textContent.trim() || '0')`;
     const say = (path, text, who) => api('POST', path, { body_html: `<p>${text}</p>` }, who.token);
     const live = () => until(`document.querySelector('.live-dot.live')`, 15000);
+    /** Presses `value` of Display's `name`, and shuts it. */
+    const display = async (name, value) => {
+        const choice = `[data-ui="list-display"] .list-views-facet[data-name="${name}"] [data-ui="list-views-choice"][data-value="${value}"]`;
+        await clickOn('[data-ui="list-display-trigger"]');
+        await until(q(choice), 8000);
+        await clickOn(choice);
+        await until(`${q(choice)}?.getAttribute('aria-pressed') === 'true'`, 8000);
+        await key('Escape');
+        await until(`!${ui('list-display')}`, 6000);
+    };
 
     // Another group, whose owner is the other member.
     await api('PATCH', `/threads/channels/${general}`, { archived: false }, me.token);
@@ -288,26 +300,144 @@ async function allThreads(t, { group, general, row, menu, write, q, count, textO
     await until(`location.pathname === '/threads/${mine.id}' && !(${unread(mine.id)})`, 8000);
     await t.sleep(600);
     check(s, 'Unread has the unread ones alone, and one opened from it stays in it, read', only.join() === mine.id && (await order()).join() === mine.id && (await js('location.search')) === '?filter=unread', { only, now: await order() });
-    await clickOn('[data-ui="thread-close"]');
-    await until(`location.pathname === '/threads'`, 6000);
     await clickOn('[data-ui="threads-filters"] [data-filter="following"]');
     await until(`location.search === '?filter=following' && !!${q(entry(mine.id))}`, 8000);
     const followed = await order();
     check(s, "Following has the threads the viewer follows, their own among them, and not somebody else's", followed.includes(mine.id) && !followed.includes(theirs.id), followed);
     await clickOn('[data-ui="threads-filters"] [data-filter="all"]');
     await until(q(entry(theirs.id)), 8000);
-    await clickOn('.tall-filters [data-ui="menu-trigger"]');
-    await until(q(`[data-ui="menu-item"][data-value="${club.id}"]`), 6000);
-    await clickOn(`[data-ui="menu-item"][data-value="${club.id}"]`);
+    const line = await js(`({ first: !!${q('.tall-filters > :first-child [data-ui="list-display-trigger"]')}, count: ${ui('list-display-count')}?.textContent ?? null, all: !!${ui('threads-read-all')}, buttons: [...document.querySelectorAll('.threads-head .page-head-actions > *')].map((e) => e.dataset.ui + (e.matches('.button.icon.small:not(.primary):not(.ghost)') && !e.textContent.trim() ? '' : ' worded')).join() })`);
+    check(s, 'the head has Search and New thread as plain icons, and the line under it starts with Display', line.buttons === 'threads-search,thread-new' && line.first && line.count === null && !line.all, line);
+    await display('group', club.id);
     const inClub = await until(`location.search === '?group=${club.id}' && document.querySelectorAll('[data-ui="thread-row"]').length === 1`, 8000);
-    check(s, "one group's threads can be shown alone", inClub && (await order()).join() === theirs.id, await order());
+    const marked = await js(`${ui('list-display-count')}?.textContent ?? null`);
+    check(s, "one group's threads can be shown alone, which Display counts", inClub && (await order()).join() === theirs.id && marked === '1', { order: await order(), marked });
+    await clickOn('[data-ui="list-display-trigger"]');
+    await until(ui('list-views-reset'), 8000);
+    await t.sleep(400);
+    const foot = await js(`[...document.querySelectorAll('[data-ui="list-views-foot"] button')].map((e) => e.dataset.ui).join()`);
+    await shot('threads-display-1440-light');
+    await clickOn('[data-ui="list-views-reset"]');
+    check(s, 'and Reset, all there is to do with it, brings every group back', foot === 'list-views-reset' && (await until(`location.search === '' && !!${q(entry(mine.id))} && !${ui('list-display-count')}`, 8000)), { foot, now: await js('location.search') });
+    await key('Escape');
+    await until(`!${ui('list-display')}`, 6000);
+
+    // ---------- Search ----------
+    await clickOn('[data-ui="threads-search"]');
+    await until(`document.activeElement?.dataset.ui === 'list-search-field'`, 6000);
+    await typeText('have');
+    const narrowed = await until(`location.search === '?q=have' && document.querySelectorAll('[data-ui="thread-row"]').length === 1`, 8000);
+    const why = await textOf(`${entry(mine.id)} [data-ui="thread-row-latest"]`);
+    check(s, 'Search narrows the list as it is typed, and a thread found by a reply shows that reply', narrowed && (await order()).join() === mine.id && why.endsWith('I have one'), { order: await order(), why });
+    const spoken = await until(`${ui('list-search-status')}?.textContent.trim() === ${JSON.stringify(words['web.lists.search.found'].replace('{count}', '1'))}`, 4000);
+    check(s, 'a screen reader is told how many', spoken, await textOf('[data-ui="list-search-status"]'));
+    await shot('threads-search-1440-light');
+    await clickOn(`${entry(mine.id)} a`);
+    const beside = await until(`location.pathname === '/threads/${mine.id}' && location.search === '?q=have' && !!${q(pane)}`, 8000);
+    check(s, 'a thread opened from it leaves the search as it was', beside && (await order()).join() === mine.id && (await js(`${ui('list-search-field')}.value`)) === 'have', await js('location.href'));
+    await js(`${ui('list-search-field')}.select()`);
+    await typeText('zzqx');
+    const none = await until(`document.querySelectorAll('[data-ui="thread-row"]').length === 0 && document.querySelector('.threads-channels').textContent.includes('zzqx')`, 8000);
+    check(s, 'where nothing has the words the list says so, with the thread still open', none && !!(await js(`!!${q(pane)}`)), await textOf('.threads-channels'));
+    await key('Escape');
+    const shut = await until(`location.search === '' && !!${q(entry(theirs.id))} && document.activeElement?.dataset.ui === 'threads-search'`, 8000);
+    check(s, 'Escape ends it, with the focus on its button again', shut, await js(`[location.search, document.activeElement?.dataset.ui].join()`));
+    await go(`/threads?q=booked&group=${club.id}`);
+    check(s, 'an address with words in it opens with them', (await until(q(entry(theirs.id)), 8000)) && (await js(`${ui('list-search-field')}?.value`)) === 'booked' && (await order()).join() === theirs.id, await order());
+    await go(`/threads?group=${club.id}`);
+    await until(q(entry(theirs.id)), 8000);
+
+    // ---------- A new thread, from the list ----------
+    const field = (name) => `[data-ui="thread-new-${name}"]`;
+    const picked = async () => js(`['group', 'channel'].map((f) => { const e = document.querySelector('[data-ui="thread-new-' + f + '"]'); return e.disabled ? 'disabled' : e.value; }).join()`);
+    const pick = async (name, value) => {
+        await until(`!!document.querySelector('${field(name)} option[value="${value}"]')`, 8000);
+        await js(`(() => { const e = ${q(field(name))}; e.value = '${value}'; e.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    };
+    const board = await api('POST', '/threads/channels', { context_id: club.id, slug: 'board', name: 'Board', starters: 'admins' }, other.token);
+    await clickOn('[data-ui="thread-new"]');
+    await until(`location.pathname === '/threads/new' && ${q(field('channel'))}?.value === '${lobby.id}'`, 8000);
+    const offered = await js(`[...document.querySelectorAll('${field('channel')} option')].map((o) => o.value + (o.disabled ? ' disabled' : '')).join()`);
+    check(s, "New thread has the group the list shows chosen, and the one channel of it where the viewer may start one", (await picked()) === `${club.id},${lobby.id}` && (await js('location.search')) === `?group=${club.id}` && offered.includes(`${board.id} disabled`), { picked: await picked(), offered });
+    await shot('threads-new-1440-light');
+    await go('/threads/new');
+    await until(`!!document.querySelector('${field('group')} option[value="${group.id}"]')`, 8000);
+    const nothing = await picked();
+    const hall = `A new one ${tag}`;
+    await write('[data-ui="thread-new-pane"]', hall);
+    const asked = await js(`[document.activeElement?.dataset.ui, ${q('[data-ui="thread-new-error"]')}?.textContent.trim()].join('|')`);
+    check(s, 'from every group none is chosen, and sending asks which', nothing === ',disabled' && asked === `thread-new-group|${words['web.threads.new.group_required']}`, { nothing, asked });
+    await pick('group', group.id);
+    await pick('channel', general);
+    await until(`${q(field('channel'))}.value === '${general}'`, 6000);
+    const kept = await textOf('[data-ui="thread-new-pane"] [data-ui="editor-text"]');
+    await js(`${q('[data-ui="thread-new-pane"] [data-ui="editor-text"]')}.focus()`);
+    await t.key('Enter');
+    const started = await until(`/^\\/threads\\/\\d+$/.test(location.pathname) && ${q('[data-ui="thread"] [data-ui="message-body"]')}?.textContent.trim() === ${JSON.stringify(hall)}`, 10000);
+    const startedId = (await at()).split('/').at(-1);
+    check(s, 'what was written stays while they are chosen; once sent the thread is open in the place of the form, and first in the list', kept === hall && started && (await until(`document.querySelector('[data-ui="thread-row"]')?.dataset.id === '${startedId}'`, 8000)), { kept, started, order: await order() });
+    await api('DELETE', `/threads/messages/${startedId}`, undefined, me.token);
+
+    // ---------- How the list is drawn, and how wide ----------
+    await go('/threads');
+    await until(q(entry(mine.id)), 8000);
+    const drawn = () => js(`({ view: document.querySelector('.tall').dataset.view, latest: document.querySelectorAll('[data-ui="thread-row-latest"]').length, height: ${q(`${entry(mine.id)} a`)}.getBoundingClientRect().height, kept: localStorage.getItem('una.threads.view') })`);
+    const long = await drawn();
+    await display('view', 'compact');
+    await until(`document.querySelector('.tall').dataset.view === 'compact'`, 6000);
+    const short = await drawn();
+    await shot('threads-all-compact-1440-light');
+    await go('/threads');
+    await until(q(entry(mine.id)), 8000);
+    const again = await drawn();
+    check(s, 'the compact view leaves the latest reply out, its rows still a finger high, and this browser keeps it', long.view === 'extended' && long.latest > 1 && short.latest === 0 && short.height >= 44 && short.height < long.height && again.view === 'compact' && again.kept === 'compact', { long, short, again });
+    await display('view', 'extended');
+    await until(`document.querySelector('.tall').dataset.view === 'extended'`, 6000);
+    // The view's crossfade over: a press while it runs ends it, and holds nothing.
+    await t.sleep(450);
+
+    const edge = (side) => `.threads-edge[data-at="${side}"]`;
+    const columnsOf = () => js(`Object.fromEntries([...document.querySelectorAll('.threads > section')].map((e) => [e.className.replace('threads-', ''), Math.round(e.getBoundingClientRect().width)]))`);
+    const drag = async (side, by) => {
+        await until(q(edge(side)), 8000);
+        const [x, y] = await js(`(() => { const r = ${q(edge(side))}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+        const mouse = (type, to, more = {}) => send('Input.dispatchMouseEvent', { type, x: to, y, ...more });
+        await mouse('mouseMoved', x);
+        await mouse('mousePressed', x, { button: 'left', buttons: 1, clickCount: 1 });
+        for (const to of [x + by / 2, x + by]) await mouse('mouseMoved', to, { button: 'left', buttons: 1 });
+        await mouse('mouseReleased', x + by, { button: 'left', clickCount: 1 });
+        await t.sleep(60);
+        return columnsOf();
+    };
+    const usual = await columnsOf();
+    const wider = await drag('start', 60);
+    await go('/threads');
+    await until(q(entry(mine.id)), 8000);
+    const held = await columnsOf();
+    const most = await drag('start', 900);
+    const least = await drag('start', -900);
+    check(s, 'the edge beside the list sets its width, from 240 to 480 px, which this browser keeps', usual.channels === 360 && wider.channels === 420 && held.channels === 420 && most.channels === 480 && least.channels === 240, { usual, wider, held, most, least });
+    await go(`/groups/${group.id}/threads/${general}/${mine.id}`);
+    await until(q(row(mine.id, pane)), 8000);
+    const three = await columnsOf();
+    const first2 = await drag('start', 50);
+    const third = await drag('end', -60);
+    const full = await drag('end', -900);
+    check(s, "a group's channels and its open thread have edges too, and the channel between them keeps its room", three.channels === 220 && first2.channels === 270 && third.thread === three.thread + 60 && full.channel >= 320, { three, first2, third, full });
+    await js(`['list', 'channels', 'thread'].forEach((c) => (localStorage.removeItem('una.threads.' + c), document.documentElement.style.removeProperty('--threads-' + c)))`);
+    await viewport(800, 900);
+    await go(`/groups/${group.id}/threads/${general}/${mine.id}`);
+    await until(q(row(mine.id, pane)), 8000);
+    const narrow = await js(`({ back: getComputedStyle(${q('[data-ui="thread-back"]')}).display !== 'none', edges: [...document.querySelectorAll('.threads-edge')].filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.dataset.at).join() })`);
+    check(s, 'where the thread stands in its channel’s place it leads back to it, and has no edge', narrow.back && narrow.edges === 'start', narrow);
+    await viewport(1440, 900);
 
     // ---------- All read ----------
     await say(`/threads/messages/${mine.id}/replies`, 'See you there', other);
-    await go('/threads');
+    await go('/threads?filter=unread');
     await until(unread(mine.id), 8000);
     await clickOn('[data-ui="threads-read-all"]');
-    check(s, 'all can be marked as read at once', await until(`document.querySelectorAll('[data-ui="thread-unread"]').length === 0 && ${badge} === '0' && ${ui('threads-read-all')}?.getAttribute('aria-disabled') === 'true'`, 8000), await js(badge));
+    check(s, 'under Unread all can be marked as read at once', await until(`document.querySelectorAll('[data-ui="thread-unread"]').length === 0 && ${badge} === '0' && ${ui('threads-read-all')}?.getAttribute('aria-disabled') === 'true'`, 8000), await js(badge));
 
     // ---------- Acting as another profile ----------
     const whose = (await api('GET', '/me', undefined, me.token)).active_profile_id;
@@ -340,7 +470,7 @@ async function allThreads(t, { group, general, row, menu, write, q, count, textO
     await clickOn(`${entry(mine.id)} a`);
     await until(q(row(reply.id, pane)), 8000);
     const open = await shown();
-    await clickOn('[data-ui="thread-close"]');
+    await clickOn('[data-ui="thread-back"]');
     check(s, 'on a phone the list and a thread are shown one at a time', wide && list === 'channels' && open === 'thread' && (await until(`location.pathname === '/threads'`, 6000)), { wide, list, open });
     await viewport(1440, 900);
     await go('/threads');

@@ -30,8 +30,9 @@ test('each address is its screen, and every other address is none', () => {
     assert.deepEqual(threadsAt('/groups/12/threads/34/56'), { kind: 'thread', group: '12', channel: '34', message: '56' });
     assert.deepEqual(threadsAt('/threads'), { kind: 'all' });
     assert.deepEqual(threadsAt('/threads/'), { kind: 'all' });
+    assert.deepEqual(threadsAt('/threads/new'), { kind: 'new' });
     assert.deepEqual(threadsAt('/threads/56'), { kind: 'message', message: '56' });
-    for (const path of ['/', '/threadsx', '/threads/x', '/threads/1/2', '/groups/12', '/groups/12/about', '/groups/x/threads', '/groups/12/threads/x', '/groups/12/threads/34/x', '/groups/12/threads/34/56/78', '/people/12/threads', '/groups/12345678901234567890/threads', 'groups/12/threads'])
+    for (const path of ['/', '/threadsx', '/threads/x', '/threads/1/2', '/threads/new/2', '/groups/12', '/groups/12/about', '/groups/x/threads', '/groups/12/threads/x', '/groups/12/threads/34/x', '/groups/12/threads/34/56/78', '/people/12/threads', '/groups/12345678901234567890/threads', 'groups/12/threads'])
         assert.equal(threadsAt(path), null, path);
 });
 test('the addresses it makes are ones it knows', () => {
@@ -40,14 +41,15 @@ test('the addresses it makes are ones it knows', () => {
     assert.equal(threadsAt(threadPath('1', '2', '3')).kind, 'thread');
 });
 test('the filters of the list are in its address, with a thread open too', () => {
-    for (const query of [{ filter: 'all', group: null }, { filter: 'unread', group: null }, { filter: 'following', group: '12' }, { filter: 'all', group: '12' }])
+    for (const query of [{ filter: 'all', group: null, words: '' }, { filter: 'unread', group: null, words: '' }, { filter: 'following', group: '12', words: 'где и когда?' }, { filter: 'all', group: '12', words: 'a&b' }])
         for (const message of [undefined, '56']) {
             const url = new URL(allPath(query, message), 'http://x');
             assert.deepEqual(queryOf(url.search), query);
             assert.equal(threadsAt(url.pathname).kind, message ? 'message' : 'all');
         }
-    assert.equal(allPath({ filter: 'all', group: null }), '/threads');
-    assert.deepEqual(queryOf('?filter=other&group=x'), { filter: 'all', group: null });
+    assert.equal(allPath({ filter: 'all', group: null, words: '' }), '/threads');
+    assert.deepEqual(queryOf('?filter=other&group=x&q=+a+'), { filter: 'all', group: null, words: '' });
+    assert.equal(queryOf(`?q=+${'й'.repeat(300)}`).words.length, 200);
 });
 
 const page = (ids, next = null) => ({ items: ids.map((id) => ({ id })), next_cursor: next });

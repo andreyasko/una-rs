@@ -34,6 +34,7 @@ export async function layoutChecks(ctx) {
         { name: 'a group’s thread', path: `/groups/${group.id}/threads/${channel.id}/${message.id}`, ready: `document.querySelectorAll('[data-ui="thread-message"]').length === 2`, width: 1440 },
         { name: 'a group’s channel on a phone', path: `/groups/${group.id}/threads/${channel.id}`, ready: `!!${ui('thread-message')}`, width: 390 },
         { name: 'every group’s threads, one open', path: `/threads/${message.id}`, ready: `document.querySelectorAll('[data-ui="thread-message"]').length === 1 && !!${ui('thread-row')} && !!${ui('writer')}`, width: 1440 },
+        { name: 'a new thread', path: '/threads/new', ready: `!!${ui('thread-row')} && !!${ui('writer')} && !document.querySelector('[data-ui="thread-new-channel"]')?.disabled`, width: 1440 },
         { name: 'every group’s threads on a phone', path: '/threads', ready: `!!${ui('thread-row')}`, width: 390 },
         { name: 'the home on a phone', path: '/', ready: `document.querySelectorAll('[data-ui="feed-card"]').length > 0`, width: 390 },
     ];

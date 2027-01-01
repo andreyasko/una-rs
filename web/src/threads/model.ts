@@ -78,19 +78,22 @@ export function further(shown: Rows, page: SummaryPage): Rows {
 
 export type Filter = 'all' | 'unread' | 'following';
 export const FILTERS: readonly Filter[] = ['all', 'unread', 'following'];
-/** What the list shows: a filter, and one group's threads or every group's. */
-export type Query = { filter: Filter; group: string | null };
+/** What the list shows: a filter, one group's threads or every group's, and those with `words` in them, or any. */
+export type Query = { filter: Filter; group: string | null; words: string };
+export const sameQuery = (a: Query, b: Query): boolean => a.filter === b.filter && a.group === b.group && a.words === b.words;
 
 /** What `/threads` and `/threads/{id}` list, from the address's query. */
 export function queryOf(search: string): Query {
     const query = new URLSearchParams(search);
     const group = query.get('group') ?? '';
-    return { filter: FILTERS.find((f) => f === query.get('filter')) ?? 'all', group: /^\d{1,19}$/.test(group) ? group : null };
+    // What una-rs searches for: 2 to 200 characters (search/routes.ts).
+    const words = [...(query.get('q') ?? '').trim()].slice(0, 200);
+    return { filter: FILTERS.find((f) => f === query.get('filter')) ?? 'all', group: /^\d{1,19}$/.test(group) ? group : null, words: words.length < 2 ? '' : words.join('').trim() };
 }
 
-/** The list, with `message`'s thread open beside it when there is one. */
-export function allPath({ filter, group }: Query, message?: string): string {
-    const query = [...(filter === 'all' ? [] : [`filter=${filter}`]), ...(group === null ? [] : [`group=${group}`])].join('&');
+/** The list, with `message`'s thread open beside it when there is one, or a new one being started (`new`). */
+export function allPath({ filter, group, words }: Query, message?: string): string {
+    const query = new URLSearchParams({ ...(filter !== 'all' && { filter }), ...(group !== null && { group }), ...(words && { q: words }) }).toString();
     return `/threads${message === undefined ? '' : `/${message}`}${query && `?${query}`}`;
 }
 

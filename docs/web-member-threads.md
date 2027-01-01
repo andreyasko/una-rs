@@ -18,15 +18,16 @@ one thread to the next is one press.
 | `/groups/{id}/threads/{channel}` | A channel |
 | `/groups/{id}/threads/{channel}/{message}` | A message at the head of its thread, beside its channel |
 | `/threads` | The threads of every group of the viewer's |
+| `/threads/new` | A thread being started, beside that list |
 | `/threads/{message}` | A message at the head of its thread, beside that list |
 
 A message has the third address and the last, at any depth, so a reply's own
 replies are a thread like any other. The last is what notifications, emails
 and reports link to, who know a message's id and not its group
 (`una_social::kind::Paths`); it shows a message whose channel its reader
-isn't told of too, by itself. The list's filters are in the query of both,
-`?filter=unread` or `following` and `?group={id}`, so opening a thread leaves
-the list as it was.
+isn't told of too, by itself. The list's filters are in the query of each,
+`?filter=unread` or `following` and `?group={id}`, so opening a thread, or
+starting one, leaves the list as it was.
 
 They are a member's: a guest is sent to sign in and comes back
 (`crates/una-web/src/settings.rs`). One whose session has ended still has
@@ -45,9 +46,28 @@ Studio moves it or hides it as any other item.
 ## Every group's threads
 
 One row a thread: its group and channel, what it began with, and the last
-reply with who wrote it. The last answered is first. All, Unread and
-Following filter it, and a member of more than one group can choose one.
-Nothing is opened by itself, since opening a thread reads it.
+reply with who wrote it. The last answered is first. Nothing is opened by
+itself, since opening a thread reads it.
+
+The column has the sections' header ([list-navigation.md](list-navigation.md))
+at its own width: the title, Search and New thread, both as icons, and a line
+with Display and the filters All, Unread and Following. Display is the menu
+the sections' lists have (`lists/view-menus.tsx`), at the line's start, where
+filters that don't fit scroll by it. It has the group, for a member of more
+than one with channels, and the list's view. A chosen group is counted on the
+button and Reset takes it away. There are no saved views: those belong to the
+lists of a page in the layout, which this isn't.
+
+The list has two views: extended, as above, and compact, without the last
+reply, two lines a thread. The browser keeps which (`list-view.ts`). It is not
+the app's density, which changes the size of everything.
+
+Search opens a field in the title's place (`lists/search.tsx`) and narrows the
+list as it is typed in, with the filter and the group. It finds a thread by
+any message in it that the reader may read, and a row found by a reply shows
+that reply in the last one's place, in either view. The words are `q` in the
+address, kept while a thread is opened from the list. The list stays as it was
+until the one for the new words has come, and only the one shown is kept.
 
 A thread is unread for whoever takes part in it, follows it, or follows the
 channel it was started in ([threads.md](threads.md), "Every group's
@@ -58,8 +78,21 @@ An open thread is read, in the tab the reader is looking at, and again with
 each reply that comes while it is open. The row and the menu's count say so
 at once, before the server has answered. Under Unread a thread that was
 opened stays in the list, as read, until the filter is chosen again, so the
-one after it doesn't move under the pointer. "Mark all as read" reads them
-all.
+one after it doesn't move under the pointer. "Mark all as read", beside the
+filters under Unread, reads them all.
+
+## Starting a thread
+
+A channel's composer starts one there. From the list, New thread opens a form
+beside it: the group, the channel, and the composer. A thread is always in a
+channel, so both have to be chosen before it is sent; whichever is the only
+one is chosen already, and so is the group the list shows. The groups are those
+that have a channel (`GET /threads/groups`), and a channel where the viewer
+can't start a thread is listed but can't be picked. What was written stays
+while they are changed, and is kept until it is sent, one draft for the form.
+The thread then opens in the form's place.
+
+Nothing is made before it is sent, so there is nothing to discard.
 
 ## The columns
 
@@ -69,7 +102,20 @@ beside the channel or the thread; below, one at a time, each leading back to
 the one before it. The third column is there with no thread open too, so
 opening one moves nothing. Every group's threads have the list and the
 thread, side by side from 680 px. What isn't shown keeps its place, hidden, and a
-channel is where its reader left it when a thread is closed.
+channel is where its reader left it when they come back to it.
+
+A thread that fills the screen, or that took its channel's place, has an arrow
+back to where it was opened from. Beside it there is none, and nothing to close
+it with: that would only leave an empty column.
+
+The edges between the columns are dragged as a page's are
+([web-frame.md](web-frame.md), "The columns' edges"; `widths.tsx`), and the
+browser keeps each width: the list of every group's threads from 240 to 480 px
+(360, or 280 in a narrow window, until it is dragged), a group's channels from
+180 to 360 (220), and the thread beside an open channel from 320 to 720 (38%).
+A width kept on a wide window is held to a share of a narrower one, so what is
+read has the most room, and the channel between two columns never has less
+than 320 px.
 
 On a phone the composer of a channel or a thread takes the phone bar's
 place, as a conversation's does.
@@ -138,9 +184,8 @@ the admins, and can be opened again.
 
 ## Not there yet
 
-Starting a thread from the list of every group's, unread marks in a group's
-list of channels, search, what a message said before its edits, threads kept
-for reading offline, and saying who is typing.
+Unread marks in a group's list of channels, search, what a message said before
+its edits, threads kept for reading offline, and saying who is typing.
 
 ## Checks
 

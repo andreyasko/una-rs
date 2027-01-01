@@ -20,7 +20,7 @@ import { channelsPath, threadPath } from './routes';
 import type { Threads } from './store';
 
 /** Why the viewer can't start a thread here, in words; null when they can. */
-function whyNoStart(c: Channel): string | null {
+export function whyNoStart(c: Channel): string | null {
     if (c.archived_at !== null) return t('problem.channel_archived');
     if (denied('threads.post') || !c.viewer?.can_reply) return t('web.threads.refused.post');
     return c.viewer.can_start ? null : t('web.threads.refused.start');

@@ -3298,10 +3298,10 @@ async fn members_find_messages_and_threads_in_the_rail_and_the_bar(pool: PgPool)
         ["Home", "Feed", "Messages", "Threads", "About"]
     );
     for (menu, at, name, icon) in [
-        ("rail", 2, "messages", "message-circle"),
-        ("bar", 2, "messages", "message-circle"),
-        ("rail", 3, "threads", "spool"),
-        ("bar", 3, "threads", "spool"),
+        ("rail", 2, "messages", "message-square"),
+        ("bar", 2, "messages", "message-square"),
+        ("rail", 3, "threads", "message-circle"),
+        ("bar", 3, "threads", "message-circle"),
     ] {
         let item = &nav[menu]["items"][at];
         assert_eq!(item["label_key"], format!("menu.{name}"), "{item}");

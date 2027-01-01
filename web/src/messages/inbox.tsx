@@ -47,7 +47,7 @@ export function InboxView(props: { screen: Screen; me: Me; open: string | null }
             <div class="inbox-head page-head-row">
                 <div class="page-head-lead">
                     <span class="page-head-icon" aria-hidden="true">
-                        <Icon name="message-circle" />
+                        <Icon name="message-square" />
                     </span>
                     {/* The page's heading while the inbox is the page; beside a conversation, that one's name is. */}
                     <Show when={props.screen.kind === 'inbox'} fallback={<h2 id="messages-heading" class="page-head-title">{t('web.messages.title')}</h2>}>

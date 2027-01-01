@@ -12,6 +12,7 @@ import { Icon } from '../frame/icon';
 import type { Group } from '../groups/model';
 import { sectionPath } from '../groups/routes';
 import { Wait } from '../ui/wait';
+import { ColumnHead } from './head';
 import type { Channel } from './model';
 import { channelPath } from './routes';
 import type { Threads } from './store';
@@ -44,16 +45,13 @@ export function Channels(props: ChannelsProps): JSX.Element {
                 <Icon name="arrow-left" />
                 <span>{props.group.display_name}</span>
             </a>
-            <div class="tch-head">
-                <Show when={props.heading} fallback={<h2 id="threads-heading">{t('web.threads.title')}</h2>}>
-                    <h1 id="threads-heading">{t('web.threads.title')}</h1>
-                </Show>
+            <ColumnHead heading={props.heading}>
                 <Show when={props.runs}>
-                    <button type="button" class="button ghost icon small" data-ui="channel-new" aria-haspopup="dialog" aria-label={t('web.threads.new_channel')} title={t('web.threads.new_channel')} onClick={(e) => props.onNew(e.currentTarget)}>
+                    <button type="button" class="button icon small" data-ui="channel-new" aria-haspopup="dialog" aria-label={t('web.threads.new_channel')} title={t('web.threads.new_channel')} onClick={(e) => props.onNew(e.currentTarget)}>
                         <Icon name="plus" />
                     </button>
                 </Show>
-            </div>
+            </ColumnHead>
             <Show when={state().kind === 'loading'}>
                 <Wait part />
             </Show>

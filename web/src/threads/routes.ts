@@ -12,6 +12,8 @@
 export type Screen =
     /** `/threads`: every thread of the viewer's groups. */
     | { kind: 'all' }
+    /** `/threads/new`: a thread being started, beside that list. */
+    | { kind: 'new' }
     /** `/threads/{id}`: a message and its replies, beside that list. */
     | { kind: 'message'; message: string }
     /** `/groups/{id}/threads`: the group's channels. */
@@ -20,22 +22,14 @@ export type Screen =
     /** A message and its replies, beside the channel it is in. */
     | { kind: 'thread'; group: string; channel: string; message: string };
 
-const isId = (s: string | undefined): s is string => !!s && /^\d{1,19}$/.test(s);
-
 /** The screen of threads at `path`, or null for any other address. */
 export function threadsAt(path: string): Screen | null {
-    const parts = path.replace(/\/+$/, '').split('/');
-    if (parts[0] !== '') return null;
-    if (parts[1] === 'threads') {
-        if (parts.length === 2) return { kind: 'all' };
-        return parts.length === 3 && isId(parts[2]) ? { kind: 'message', message: parts[2] } : null;
-    }
-    const [, base, group, section, channel, message] = parts;
-    if (base !== 'groups' || section !== 'threads' || !isId(group) || parts.length > 6) return null;
-    if (parts.length === 4) return { kind: 'channels', group };
-    if (!isId(channel)) return null;
-    if (parts.length === 5) return { kind: 'channel', group, channel };
-    return isId(message) ? { kind: 'thread', group, channel, message } : null;
+    const [, listed, at] = /^\/(threads)(?:\/(new|\d{1,19}))?\/*$/.exec(path) ?? [];
+    if (listed) return !at ? { kind: 'all' } : at === 'new' ? { kind: at } : { kind: 'message', message: at };
+    const [, group, channel, message] = /^\/groups\/(\d{1,19})\/threads(?:\/(\d{1,19})(?:\/(\d{1,19}))?)?\/*$/.exec(path) ?? [];
+    if (!group) return null;
+    if (!channel) return { kind: 'channels', group };
+    return message ? { kind: 'thread', group, channel, message } : { kind: 'channel', group, channel };
 }
 
 export const channelsPath = (group: string): string => `/groups/${group}/threads`;

@@ -605,6 +605,18 @@ export async function transitionChecks(ctx) {
             await sleep(450);
             const beside = await records();
             check(S, "every group's threads: the list stays and the thread crossfades in", beside.some((v) => v.ready === 'ok') && beside.every((v) => (v.ready === 'ok' || v.ready === 'AbortError') && has(v.old, 'vt-channels', 'vt-thread') && unique(v.old) && (!v.new || unique(v.new))), beside.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old })));
+            await ready('/threads', row);
+            await clickOn('[data-ui="list-display-trigger"]');
+            const compact = '[data-ui="list-display"] [data-name="view"] [data-ui="list-views-choice"][data-value="compact"]';
+            await until(`document.querySelector('${compact}')`, 8000);
+            await sleep(300);
+            await js(`window.__vts.length = 0`);
+            await clickOn(compact);
+            await until(`document.querySelector('.tall')?.dataset.view === 'compact'`, 8000);
+            await sleep(450);
+            const view = await records();
+            await js(`localStorage.removeItem('una.threads.view')`);
+            check(S, "the list's view: the list alone crossfades, once", view.length === 1 && view[0].ready === 'ok' && view[0].vt === 'same list' && has(view[0].old, 'vt-channels') && !has(view[0].old, 'vt-thread') && unique(view[0].old) && unique(view[0].new), view.map((v) => ({ vt: v.vt, ready: v.ready, old: v.old })));
             await viewport(390, 844);
             await ready('/threads', row);
             await clickOn(row);

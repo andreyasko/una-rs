@@ -69,7 +69,7 @@ test('every address the app draws without the layout is in the list una-rs answe
     const screens = {
         screenAt: [groupScreenAt, ['/groups/7/join']],
         messagesAt: [messagesAt, ['/messages', '/messages/new', '/messages/saved', '/messages/search', '/messages/7', '/messages/7/details']],
-        threadsAt: [threadsAt, ['/groups/7/threads', '/groups/7/threads/8', '/groups/7/threads/8/9', '/threads', '/threads/7']],
+        threadsAt: [threadsAt, ['/groups/7/threads', '/groups/7/threads/8', '/groups/7/threads/8/9', '/threads', '/threads/new', '/threads/7']],
         searchAt: [searchAt, ['/search']],
         paymentsAt: [paymentsAt, ['/payments/roles', '/payments/orders/7']],
         settingsAt: [settingsAt, ['/confirm', '/settings', NEW_PROFILE, ...SECTIONS.map((s) => s.path)]],

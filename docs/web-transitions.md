@@ -280,7 +280,8 @@ The same, by the screen's own container query
 time, a channel and a thread come in and go back as pages do; side by side,
 the channels (`vt-channels`) stay, and the channel (`vt-channel`) and the
 thread (`vt-thread`) crossfade. Every group's threads (`/threads`) do the
-same with their list in the channels' place. A row that moves up when
+same with their list in the channels' place, and its view, extended or
+compact, crossfades the list alone (`list`). A row that moves up when
 somebody answers, and a message that arrives, do so at once: the viewer
 didn't cause them.
 

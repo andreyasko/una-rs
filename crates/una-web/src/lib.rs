@@ -160,6 +160,7 @@ pub const MEMBER_ROUTES: &[&str] = &[
     "/groups/{id}/threads/{channel}",
     "/groups/{id}/threads/{channel}/{message}",
     "/threads",
+    "/threads/new",
     "/threads/{id}",
     "/feed-posts/{id}",
     "/posts",

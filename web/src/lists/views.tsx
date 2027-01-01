@@ -288,6 +288,17 @@ export function useViews(block: () => ViewsBlock, basePath: () => string, page: 
     return { facets, now, here, personal, changed, keep, show, reset, toSave, hrefOf, isTab, admin, refresh, offered, signedIn, mayKeep, maySave };
 }
 export type Views = ReturnType<typeof useViews>;
+/** What Display needs of a list: all of it that one with no views to keep has (threads/all.tsx). */
+export type Shown = {
+    facets: () => Facet[];
+    now: () => Record<string, string>;
+    changed: () => Facet[];
+    show: (patch: Record<string, string>) => void;
+    reset: () => void;
+    offered: (f: Facet) => Choice[];
+    /** Which end of its row the button is at, where the menu opens from: its end, unless this says. */
+    align?: 'start';
+};
 
 export const FilterIcon = () => (
     <svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -322,7 +333,7 @@ export const XIcon = () => (
  * Display, at the end of the views' row: the one menu of what the list shows (its order and its filters). An icon
  * button filled as a resting tab; open, or while the list shows more than its view's own, as the chosen one, with how many of the options differ on its corner.
  */
-export function ViewTools(props: { views: Views; size?: 'small' | 'mini' }): JSX.Element {
+export function ViewTools(props: { views: Views | Shown; size?: 'small' | 'mini' }): JSX.Element {
     const size = () => props.size ?? 'small';
     const count = () => props.views.changed().length;
     const name = () => t('web.lists.display');

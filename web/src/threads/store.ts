@@ -100,18 +100,6 @@ function createList({ read, from }: Reading) {
 export type MessageList = ReturnType<typeof createList>;
 export type ChannelsState = { kind: 'loading' } | { kind: 'failed'; error: unknown } | { kind: 'ready'; channels: readonly Channel[] };
 
-/** Every channel of a group, a page at a time: a group has as many as the site lets it, a hundred or so. */
-async function allChannels(group: string, archived: boolean): Promise<Channel[]> {
-    const all: Channel[] = [];
-    let cursor: string | null = null;
-    do {
-        const page: Awaited<ReturnType<typeof api.channels>> = await api.channels(group, archived, cursor);
-        all.push(...page.items);
-        cursor = page.next_cursor;
-    } while (cursor !== null);
-    return all;
-}
-
 export function createThreads(group: string) {
     const channels = held<ChannelsState>({ kind: 'loading' });
     /** Every channel answered here, archived ones too, which the list leaves out. */
@@ -201,7 +189,7 @@ export function createThreads(group: string) {
     const keepChannels = (came: readonly Channel[]): void => known.set(new Map([...known.now(), ...came.map((c) => [c.id, c] as const)]));
     const loadChannels = async (): Promise<void> => {
         try {
-            const all = await allChannels(group, false);
+            const all = await api.channels(group, false);
             keepChannels(all);
             channels.set({ kind: 'ready', channels: all });
         } catch (error) {
@@ -239,7 +227,7 @@ export function createThreads(group: string) {
         loadChannels,
         putChannel,
         archived: async (): Promise<Channel[]> => {
-            const all = await allChannels(group, true);
+            const all = await api.channels(group, true);
             keepChannels(all);
             return all;
         },
@@ -249,9 +237,10 @@ export function createThreads(group: string) {
             putChannel(now);
             return now;
         },
-        start: async (channel: string, html: string, media: readonly string[]): Promise<void> => {
+        start: async (channel: string, html: string, media: readonly string[]): Promise<Message> => {
             const m = await answered(api.start(channel, { body_html: html, media_ids: [...media] }), (made) => [made]);
             listOf(m).add(m.id);
+            return m;
         },
         reply: async (to: string, html: string, media: readonly string[]): Promise<void> => {
             const m = await answered(api.reply(to, { body_html: html, media_ids: [...media] }), (made) => [made]);

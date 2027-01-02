@@ -4193,9 +4193,15 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Serves a profile's or a group's avatar or cover. These pictures are
-         *     public: anyone who has the address may load those of an active profile or
-         *     group, a closed or a secret group's too.
+         * Serves a profile's or a group's avatar or cover, or one of the site's
+         *     images. These pictures are public: anyone who has the address may load
+         *     those of an active profile or group, a closed or a secret group's too.
+         * @description What is sent is always a copy re-encoded without the upload's metadata
+         *     (EXIF, and with it where a photo was taken): a JPEG, or a PNG when the
+         *     upload can be transparent. An animated upload is its first frame. While
+         *     the copies of a new upload are being made, the answer is made for the
+         *     request and sent with `Cache-Control: no-store`; it is `404`, not to be
+         *     kept either, for an image too large for that or while many are asked for.
          */
         get: operations["getImage"];
         put?: never;
@@ -9823,7 +9829,8 @@ export interface components {
         Id: string;
         /**
          * @description An image served at a stable path, `/api/v1/images/{id}`, relative to the
-         *     API's origin. Add `?size=thumb`, `medium` or `large` for a smaller copy.
+         *     API's origin. Add `?size=thumb`, `medium` or `large` for a copy of that size;
+         *     without one it is the largest. Never the upload itself.
          * @example /api/v1/images/1203897410298712064
          */
         ImagePath: string;
@@ -32332,7 +32339,10 @@ export interface operations {
     getImage: {
         parameters: {
             query?: {
-                /** @description A resized copy, when one exists; otherwise the original. */
+                /**
+                 * @description At most 320 (`thumb`), 1280 (`medium`) or 2560 (`large`) pixels on the
+                 *     longer side; the largest when left out, as for `original`.
+                 */
                 size?: "thumb" | "medium" | "large" | "original";
             };
             header?: never;

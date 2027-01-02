@@ -442,7 +442,7 @@ Three migrations, none of which needs anything done:
   no client.
 
 What changes for members and clients (docs/api-changelog.md,
-"Unreleased"):
+"0.7.0"):
 
 - **Turning two-factor on asks for a confirmation.** A client that turns
   it on without `POST /me/confirm` first is answered `403
@@ -712,3 +712,10 @@ Studio's agents each have a profile of their own, but shared one account that ca
 **In a rolling upgrade** a server of the last release that is still running puts an agent made on it under a shared account again, and doesn't rename or delete the profile of one that was moved. Leave the agents alone until no old server is left; if one was made meanwhile, run the migration's statement again, which moves it and changes nothing else.
 
 **A module outside this repository** that calls `una_identity::create_service_profile` gets the same: an account for each profile, closed by `delete_service_profile`.
+
+## From 0.7: avatars and covers no longer send the upload
+
+`GET /api/v1/images/{id}`, which serves avatars, covers and the site's images to anyone, sent the uploaded file itself when no `size` was asked for or its copies weren't made yet, with the EXIF that may say where a photo was taken. From this release it sends re-encoded copies only. No migration and no setting belongs to this, and pictures already stored are covered too.
+
+- **Purge `/api/v1/images/*` from a CDN or a caching proxy after the upgrade.** The files sent before could be kept for a day.
+- **An animated logo, avatar or cover shows its first frame** where an address without a `size` used to show it moving, and an opaque PNG is sent as a JPEG.

@@ -122,6 +122,7 @@ impl Module for LayoutModule {
         r.extension(|_: AppState| async {
             Ok(una_kernel::layout::GuestPages(resolve::may_have_for_guests))
         });
+        r.extension(|_: AppState| async { Ok(una_media::PageCovers(resolve::shows_cover)) });
         r.on(
             "forget_saved_views",
             |state: AppState,

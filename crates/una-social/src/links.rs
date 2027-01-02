@@ -18,6 +18,7 @@ use sqlx::PgConnection;
 use tokio::sync::Semaphore;
 use una_acl::Acl;
 use una_content::ViewerCtx;
+use una_content::html::comment_end;
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::http::{ApiResult, Ext, Json, Path, Problem, Valid};
@@ -142,38 +143,18 @@ pub fn extract_urls(text: &str, max: usize) -> Vec<String> {
     let lower = text.to_ascii_lowercase();
     let mut from = 0;
     while found.len() < max {
-        let Some(at) = ["https://", "http://"]
-            .iter()
-            .filter_map(|p| lower[from..].find(p).map(|i| from + i))
-            .min()
-        else {
+        // Once for both schemes: a text with one of them only isn't read to
+        // its end again for the other at every link.
+        let Some(at) = lower[from..].find("http").map(|i| from + i) else {
             break;
         };
-        let end = text[at..]
-            .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '`'))
-            .map_or(text.len(), |i| at + i);
-        from = end.max(at + 1);
-        let mut candidate = &text[at..end];
-        // Punctuation after a link belongs to the sentence; a closing
-        // bracket belongs to the link only when it opened one.
-        loop {
-            let trimmed = candidate.trim_end_matches(['.', ',', ';', ':', '!', '?', '*']);
-            let trimmed = match trimmed.chars().last() {
-                Some(close @ (')' | ']')) => {
-                    let open = if close == ')' { '(' } else { '[' };
-                    if trimmed.matches(open).count() < trimmed.matches(close).count() {
-                        &trimmed[..trimmed.len() - 1]
-                    } else {
-                        trimmed
-                    }
-                }
-                _ => trimmed,
-            };
-            if trimmed.len() == candidate.len() {
-                break;
-            }
-            candidate = trimmed;
+        let after = &lower[at + "http".len()..];
+        if !after.starts_with("://") && !after.starts_with("s://") {
+            from = at + "http".len();
+            continue;
         }
+        from = at + link_length(&text[at..]);
+        let candidate = trim_url(&text[at..from]);
         let Some(url) = normalize(candidate) else {
             continue;
         };
@@ -182,6 +163,53 @@ pub fn extract_urls(text: &str, max: usize) -> Vec<String> {
         }
     }
     found
+}
+
+/// How far the link goes that prose starts with. The full-width marks end
+/// one too, being written with no space after them, but for a bracket that
+/// was opened in the link.
+fn link_length(prose: &str) -> usize {
+    const BRACKETS: [(char, char); 5] = [
+        ('（', '）'),
+        ('「', '」'),
+        ('【', '】'),
+        ('《', '》'),
+        ('『', '』'),
+    ];
+    let mut open = [0usize; BRACKETS.len()];
+    let ends = |c: char| {
+        for (open, (opening, closing)) in open.iter_mut().zip(BRACKETS) {
+            if c == opening {
+                *open += 1;
+            } else if c == closing {
+                let unopened = *open == 0;
+                *open = open.saturating_sub(1);
+                return unopened;
+            }
+        }
+        c.is_whitespace() || "<>\"'`。，、".contains(c)
+    };
+    prose.find(ends).unwrap_or(prose.len())
+}
+
+/// A link without the punctuation after it, which belongs to the sentence;
+/// a closing bracket belongs to the link only when it opened one.
+fn trim_url(link: &str) -> &str {
+    let count = |bracket: char| link.matches(bracket).count();
+    let mut unopened = [
+        count(')').saturating_sub(count('(')),
+        count(']').saturating_sub(count('[')),
+    ];
+    link.trim_end_matches(|c: char| {
+        let unopened = match c {
+            ')' => &mut unopened[0],
+            ']' => &mut unopened[1],
+            _ => return ".,;:!?*«»‹›“”„‘’…！？；：".contains(c),
+        };
+        let dropped = *unopened > 0;
+        *unopened = unopened.saturating_sub(1);
+        dropped
+    })
 }
 
 fn normalize(raw: &str) -> Option<String> {
@@ -548,33 +576,14 @@ struct PageMeta {
 /// Reads Open Graph and Twitter card tags, falling back to `<title>` and
 /// the description meta tag. Only the start of the page is read.
 fn parse_meta(html: &str, base: &Url) -> PageMeta {
-    let mut og: HashMap<String, String> = HashMap::new();
-    let lower = html.to_ascii_lowercase();
-    let mut from = 0;
-    while let Some(at) = lower[from..].find("<meta").map(|i| from + i) {
-        let Some(end) = tag_end(html, at) else { break };
-        let attrs = attributes(&html[at + 5..end]);
-        from = end;
-        let key = attrs
-            .get("property")
-            .or_else(|| attrs.get("name"))
-            .map(|k| k.to_ascii_lowercase());
-        if let (Some(key), Some(content)) = (key, attrs.get("content")) {
-            og.entry(key).or_insert_with(|| decode(content));
-        }
-    }
-    let title_tag = lower.find("<title").and_then(|at| {
-        let start = tag_end(html, at)? + 1;
-        let end = lower[start..].find("</title").map(|i| start + i)?;
-        Some(decode(&html[start..end]))
-    });
+    let HeadTags { og, title } = head_tags(html);
     let pick = |keys: &[&str]| {
         keys.iter()
             .find_map(|k| og.get(*k).filter(|v| !v.trim().is_empty()))
             .map(|v| v.split_whitespace().collect::<Vec<_>>().join(" "))
     };
     let title = pick(&["og:title", "twitter:title"])
-        .or(title_tag.map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")))
+        .or(title.map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")))
         .unwrap_or_default();
     PageMeta {
         title: cut(&title, 300),
@@ -598,6 +607,74 @@ fn parse_meta(html: &str, base: &Url) -> PageMeta {
     }
 }
 
+#[derive(Default)]
+struct HeadTags {
+    /// The first `<meta>` of each name or property, by it in lower case.
+    og: HashMap<String, String>,
+    title: Option<String>,
+}
+
+/// The tags of a page a preview is made from, without those in comments and
+/// in scripts.
+fn head_tags(html: &str) -> HeadTags {
+    let mut tags = HeadTags::default();
+    let lower = html.to_ascii_lowercase();
+    let mut titles = true;
+    // Until one has no end, which is looked for to the page's.
+    let mut tags_end = true;
+    let mut from = 0;
+    while let Some(at) = lower[from..].find('<').map(|i| from + i) {
+        let rest = &lower[at..];
+        from = at + 1;
+        if let Some(comment) = rest.strip_prefix("<!--") {
+            let Some(end) = comment_end(comment) else {
+                break;
+            };
+            from = at + "<!--".len() + end;
+        } else if opens(rest, "<script") {
+            let Some(end) = rest.find("</script") else {
+                break;
+            };
+            from = at + end + 1;
+        } else if opens(rest, "<meta") {
+            let Some(end) = tag_end(html, at) else { break };
+            let attrs = attributes(&html[at + 5..end]);
+            from = end;
+            let key = attrs.get("property").or_else(|| attrs.get("name"));
+            if let (Some(key), Some(content)) = (key, attrs.get("content")) {
+                tags.og
+                    .entry(key.to_ascii_lowercase())
+                    .or_insert_with(|| decode(content));
+            }
+        } else if titles && opens(rest, "<title") {
+            // Only the first: each one is looked for to the page's end.
+            titles = false;
+            tags.title = tag_end(html, at).and_then(|end| {
+                let start = end + 1;
+                let length = lower[start..].find("</title")?;
+                from = start + length;
+                Some(decode(&html[start..from]))
+            });
+        } else if tags_end && rest[1..].starts_with(|c: char| c.is_ascii_alphabetic()) {
+            // Its values may hold what looks like a tag or a comment.
+            match tag_end(html, at) {
+                Some(end) => from = end,
+                None => tags_end = false,
+            }
+        }
+    }
+    tags
+}
+
+/// Whether `html` starts with the tag `tag` and not with a longer name.
+fn opens(html: &str, tag: &str) -> bool {
+    html.strip_prefix(tag).is_some_and(|rest| {
+        rest.chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || c == '/' || c == '>')
+    })
+}
+
 fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_owned();
@@ -608,20 +685,23 @@ fn cut(text: &str, max: usize) -> String {
 }
 
 /// The index of the `>` closing the tag that starts at `at`, skipping
-/// quoted attribute values.
+/// quoted attribute values. Only right after a `=` does a quote open one.
 fn tag_end(html: &str, at: usize) -> Option<usize> {
     let mut quote = None;
+    let mut value_next = false;
     for (i, c) in html[at..].char_indices() {
         match (quote, c) {
-            (None, '"' | '\'') => quote = Some(c),
+            (None, '"' | '\'') if value_next => quote = Some(c),
             (Some(q), c) if c == q => quote = None,
             (None, '>') => return Some(at + i),
             _ => {}
         }
+        value_next = quote.is_none() && (c == '=' || value_next && c.is_whitespace());
     }
     None
 }
 
+/// A tag's attributes; of two with one name the first counts, as in browsers.
 fn attributes(tag: &str) -> HashMap<String, String> {
     let mut attrs = HashMap::new();
     let mut rest = tag.trim_start();
@@ -644,14 +724,12 @@ fn attributes(tag: &str) -> HashMap<String, String> {
                 }
             };
             if !name.is_empty() {
-                attrs.insert(name, value.to_owned());
+                attrs.entry(name).or_insert_with(|| value.to_owned());
             }
             rest = next.trim_start();
         } else {
+            // Without a name here, `rest` starts with a slash.
             rest = rest.trim_start_matches('/').trim_start();
-            if name.is_empty() && !rest.is_empty() {
-                rest = &rest[rest.chars().next().map_or(0, char::len_utf8)..];
-            }
         }
     }
     attrs
@@ -664,27 +742,15 @@ fn decode(text: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let Some(end) = rest[..rest.len().min(12)].find(';') else {
+        let Some(end) = rest.bytes().take(12).position(|b| b == b';') else {
             out.push('&');
             rest = &rest[1..];
             continue;
         };
         let entity = &rest[1..end];
-        let decoded = match entity {
-            "amp" => Some('&'),
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            "nbsp" => Some(' '),
-            _ => entity
-                .strip_prefix("#x")
-                .or_else(|| entity.strip_prefix("#X"))
-                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
-                .or_else(|| entity.strip_prefix('#').and_then(|d| d.parse().ok()))
-                .and_then(char::from_u32)
-                .map(|c| if c == '\0' { '\u{fffd}' } else { c }),
-        };
+        let decoded = entity
+            .strip_prefix('#')
+            .map_or_else(|| named_entity(entity), numbered_entity);
         match decoded {
             Some(c) => {
                 out.push(c);
@@ -699,6 +765,54 @@ fn decode(text: &str) -> String {
     out.push_str(rest);
     out.trim().to_owned()
 }
+
+fn named_entity(name: &str) -> Option<char> {
+    Some(match name {
+        "amp" => '&',
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        "nbsp" => ' ',
+        "hellip" => '…',
+        "mdash" => '—',
+        "ndash" => '–',
+        "laquo" => '«',
+        "raquo" => '»',
+        "lsquo" => '‘',
+        "rsquo" => '’',
+        "ldquo" => '“',
+        "rdquo" => '”',
+        "copy" => '©',
+        _ => return None,
+    })
+}
+
+/// The character of a numeric reference, given as what follows its `#`.
+fn numbered_entity(number: &str) -> Option<char> {
+    let (digits, radix) = match number.strip_prefix(['x', 'X']) {
+        Some(hex) => (hex, 16),
+        None => (number, 10),
+    };
+    // Rust reads a number with a sign, HTML doesn't.
+    if digits.starts_with('+') {
+        return None;
+    }
+    let code = u32::from_str_radix(digits, radix).ok()?;
+    match code {
+        0 => Some('\u{fffd}'),
+        0x80..=0x9f => Some(WINDOWS_1252[code as usize - 0x80]),
+        _ => char::from_u32(code),
+    }
+}
+
+/// What browsers read the numbers 0x80 to 0x9F as: pages count them in
+/// Windows-1252, where they are no control characters. Five are nothing.
+#[rustfmt::skip]
+const WINDOWS_1252: [char; 32] = [
+    '€', '\u{fffd}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{fffd}', 'Ž', '\u{fffd}',
+    '\u{fffd}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{fffd}', 'ž', 'Ÿ',
+];
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct PreviewRequest {
@@ -873,6 +987,8 @@ impl Job for PruneLinkPreviews {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use proptest::prelude::*;
+
     use super::*;
 
     #[tokio::test]
@@ -888,6 +1004,15 @@ mod tests {
         drop(others);
         let (_, _, width, height) = waiting.await.unwrap();
         assert_eq!((width, height), (10, 10));
+    }
+
+    /// An `&` with no entity after it, where the twelfth byte is inside a
+    /// letter of two bytes.
+    #[test]
+    fn a_title_with_a_bare_ampersand_keeps_its_letters() {
+        let page = "<title>R&Дружба народов</title>";
+        let base = Url::parse("https://example.com/").unwrap();
+        assert_eq!(parse_meta(page, &base).title, "R&Дружба народов");
     }
 
     #[test]
@@ -936,9 +1061,539 @@ mod tests {
         );
     }
 
+    /// What ends a quotation or a sentence in any language isn't the link's.
+    #[test]
+    fn typographic_marks_are_the_sentences() {
+        for after in [
+            "»", "”", "“", "’", "…", "。", "，", "）。", "», и", "。次", "！", ")…", ".",
+        ] {
+            let text = format!("«https://una.io/a{after}");
+            assert_eq!(extract_urls(&text, 1), ["https://una.io/a"], "{text}");
+        }
+        assert_eq!(
+            extract_urls("https://una.io/L’Équipe", 1),
+            ["https://una.io/L%E2%80%99%C3%89quipe"]
+        );
+        // A bracket opened in the link is closed in it.
+        for (text, link) in [
+            ("https://a.io/苹果（消歧义）", "https://a.io/苹果（消歧义）"),
+            (
+                "（https://a.io/苹果（消歧义））。",
+                "https://a.io/苹果（消歧义）",
+            ),
+            ("《https://a.io/「x」》", "https://a.io/「x」"),
+            ("【https://a.io/（x】", "https://a.io/（x"),
+        ] {
+            let link = Url::parse(link).unwrap().to_string();
+            assert_eq!(extract_urls(text, 1), [link], "{text}");
+        }
+    }
+
+    /// Long texts, longer than any there are, take a moment. The limit is
+    /// far above that, and far below the minutes they took.
+    #[test]
+    fn hostile_texts_are_searched_quickly() {
+        let started = std::time::Instant::now();
+        let closing = format!("http://a.b/{}", ")".repeat(200_000));
+        assert_eq!(extract_urls(&closing, 3), ["http://a.b/"]);
+        let mixed = format!("http://a.b/{}", "].)".repeat(60_000));
+        assert_eq!(extract_urls(&mixed, 3), ["http://a.b/"]);
+        for refused in ["http://x ", "https://x ", "http", "http://"] {
+            let text = refused.repeat(2_000_000 / refused.len());
+            assert!(extract_urls(&text, 3).is_empty());
+        }
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn hostile_pages_are_read_quickly() {
+        let started = std::time::Instant::now();
+        let base = Url::parse("https://news.example/").unwrap();
+        for part in [
+            "<p x=\"",
+            "<p ",
+            "<!---",
+            "<",
+            "<!-- --!>",
+            "<title>",
+            "<p x='<!--'>",
+        ] {
+            let page = part.repeat(MAX_PAGE_BYTES / part.len());
+            assert_eq!(parse_meta(&page, &base), PageMeta::default());
+        }
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    /// Browsers read tags so, and pages are written for them.
+    #[test]
+    fn tags_are_read_as_browsers_read_them() {
+        let base = Url::parse("https://news.example/").unwrap();
+        for (page, title) in [
+            (r#"<meta property="og:title"/content="x">"#, "x"),
+            (r#"<meta /property="og:title" / content="x" />"#, "x"),
+            (
+                "<meta property=og:title content=Don't><title>T</title>",
+                "Don't",
+            ),
+            (r#"<meta property="og:title" content="x" content="y">"#, "x"),
+            (
+                r#"<!-- <meta property="og:title" content="old"> --><meta property="og:title" content="x">"#,
+                "x",
+            ),
+            (
+                r#"<!--><meta property="og:title" content="x"><!-- -->"#,
+                "x",
+            ),
+            (
+                r#"<script>"<meta property='og:title' content='js'>"</script><title>x</title>"#,
+                "x",
+            ),
+            (
+                r#"<metadata name="og:title" content="no"><titles>no</titles><title>x</title>"#,
+                "x",
+            ),
+            ("<title>a<title>b</title>", "a<title>b"),
+            (r#"<body data-x="<!--"><title>x</title>"#, "x"),
+            (r#"<html data-a="<script "><title>x</title>"#, "x"),
+            (r#"<p title="<title>no</title>"><title>x</title>"#, "x"),
+            ("<!-- <title>no</title> --!><title>x</title>", "x"),
+            ("<!--!><title>no</title>--><title>x</title>", "x"),
+            // A tag without an end hides nothing after it.
+            (r#"<title>x</title><p class="><b"#, "x"),
+            (
+                r#"<p class="a><meta name=og:title content=x><p class=b>"#,
+                "x",
+            ),
+        ] {
+            assert_eq!(parse_meta(page, &base).title, title, "of {page}");
+        }
+    }
+
+    #[test]
+    fn references_are_read_as_browsers_read_them() {
+        assert_eq!(decode("&laquo;a&raquo; &mdash; b&hellip;"), "«a» — b…");
+        assert_eq!(decode("a &#150; b&#x92;s &#x80;"), "a – b’s €");
+        assert_eq!(
+            decode("&#+65; &#x+42; &#-1; &#;"),
+            "&#+65; &#x+42; &#-1; &#;"
+        );
+        for code in 0x80..0xa0 {
+            assert!(!decode(&format!("a&#{code};b")).contains(char::is_control));
+        }
+    }
+
     /// A page's NUL would make its preview a fault of the server's.
     #[test]
     fn an_entity_for_a_nul_is_the_replacement_character() {
         assert_eq!(decode("Hi&#0;there&#x0;"), "Hi\u{fffd}there\u{fffd}");
+    }
+
+    fn one_of(pieces: &'static [&'static str]) -> impl Strategy<Value = String> {
+        prop::sample::select(pieces).prop_map(String::from)
+    }
+
+    fn joined(part: impl Strategy<Value = String>, most: usize) -> impl Strategy<Value = String> {
+        prop::collection::vec(part, 0..=most).prop_map(|parts| parts.concat())
+    }
+
+    /// Letters of one to four bytes, which an index counted in bytes can
+    /// land inside.
+    const LETTERS: &[&str] = &[
+        "a",
+        "x1",
+        "Д",
+        "ружба",
+        "字",
+        "👋🏽",
+        "\u{a0}",
+        "İ",
+        "\u{fffd}",
+    ];
+
+    /// Every tag a preview is made from.
+    const KEYS: &[&str] = &[
+        "og:title",
+        "twitter:title",
+        "og:description",
+        "twitter:description",
+        "description",
+        "og:site_name",
+        "application-name",
+        "og:image:secure_url",
+        "og:image",
+        "og:image:url",
+        "twitter:image",
+        "twitter:image:src",
+    ];
+
+    /// Pieces of a page's head in any order: tags cut short, quotes left
+    /// open, entities with and without their end.
+    fn page_like() -> impl Strategy<Value = String> {
+        joined(
+            prop_oneof![
+                4 => one_of(&[
+                    "<meta", "<META ", "<meta property=", "<meta name='description'", "<title",
+                    "<title>", "</title", "</title>", " property=\"og:title\"", " content=",
+                    " content=\"", " name=og:image", " name=\"twitter:title\"", "og:site_name",
+                    "<metadata", "<meta property=\"og:title\" content=\"",
+                    "<meta property=\"og:image\" content=\"", "https://x.io/a.png", "//h/",
+                    "javascript:x", "data:,x",
+                ]),
+                3 => one_of(&["<", ">", "/", "=", "\"", "'", "/>", " ", "\n", "\r\n", "\t"]),
+                2 => one_of(&[
+                    "&", ";", "&#", "&#x", "&amp;", "&lt;", "&nbsp;", "&#0;", "&#x0;", "&#xD800;",
+                    "&#1114112;", "&#99999999999;", "&#x41;", "&#1044;", "&nosuch;",
+                ]),
+                3 => one_of(LETTERS),
+                1 => any::<char>().prop_map(String::from),
+            ],
+            24,
+        )
+    }
+
+    /// How a page's author wrote one character.
+    #[derive(Debug, Clone, Copy)]
+    enum Written {
+        Plain,
+        Decimal,
+        Hex,
+    }
+
+    /// Text of a page, and the same text in its HTML. Characters that end a
+    /// value or start markup are always written as references.
+    fn escaped_text() -> impl Strategy<Value = (String, String)> {
+        let text = prop_oneof![
+            3 => one_of(&[
+                "&", ";", "#", "amp;", "&lt;", "<b>", "</title>", "<meta", "\"", "'", "=", "/",
+                ">", " ", "\n",
+            ]),
+            4 => one_of(LETTERS),
+            1 => any::<char>()
+                // And the numbers of those others are of Windows-1252.
+                .prop_filter("read_page leaves no NUL", |c| {
+                    *c != '\0' && !('\u{80}'..'\u{a0}').contains(c)
+                })
+                .prop_map(String::from),
+        ];
+        let written = prop_oneof![
+            3 => Just(Written::Plain),
+            1 => Just(Written::Decimal),
+            1 => Just(Written::Hex),
+        ];
+        prop::collection::vec((text, written), 0..10).prop_map(|parts| {
+            let mut html = String::new();
+            for (text, written) in &parts {
+                for c in text.chars() {
+                    let code = u32::from(c);
+                    html += &match (written, c) {
+                        (Written::Decimal, _) => format!("&#{code};"),
+                        (Written::Hex, _) => format!("&#x{code:X};"),
+                        (_, '&') => "&amp;".to_owned(),
+                        (_, '<') => "&lt;".to_owned(),
+                        (_, '"') => "&quot;".to_owned(),
+                        (_, '\'') => "&apos;".to_owned(),
+                        _ => c.to_string(),
+                    };
+                }
+            }
+            (parts.into_iter().map(|(text, _)| text).collect(), html)
+        })
+    }
+
+    /// A tag with `attributes`, spaced and quoted in the ways pages do it.
+    fn tag(
+        name: &'static str,
+        attributes: [(&'static str, String); 2],
+    ) -> impl Strategy<Value = String> {
+        (
+            any::<bool>(),
+            one_of(&["\"", "'"]),
+            one_of(&["=", " = ", "=\n"]),
+            one_of(&[" ", "\r\n\t", "  "]),
+            one_of(&["", " ", "/", " /"]),
+            any::<bool>(),
+        )
+            .prop_map(move |(swapped, quote, equals, space, end, upper)| {
+                let mut out = format!("<{name}");
+                let mut attributes = attributes.clone();
+                if swapped {
+                    attributes.reverse();
+                }
+                for (key, value) in attributes {
+                    let key = if upper {
+                        key.to_uppercase()
+                    } else {
+                        key.to_owned()
+                    };
+                    out += &format!("{space}{key}{equals}{quote}{value}{quote}");
+                }
+                out + &end + ">"
+            })
+    }
+
+    /// A `<meta>` saying `key` is a text, and that text.
+    fn meta(key: &'static str) -> impl Strategy<Value = (String, String)> {
+        let attribute = prop::sample::select(vec!["property", "name"]);
+        (escaped_text(), attribute, any::<bool>()).prop_flat_map(
+            move |((text, html), attribute, raw)| {
+                // A quoted value may hold a `<` as it is, so also another tag.
+                let html = if raw { html.replace("&lt;", "<") } else { html };
+                tag("meta", [(attribute, key.to_owned()), ("content", html)])
+                    .prop_map(move |tag| (text.clone(), tag))
+            },
+        )
+    }
+
+    /// What else is in a head, none of it a preview's.
+    fn noise() -> impl Strategy<Value = String> {
+        joined(
+            one_of(&[
+                "<link rel='icon' href=/i.png>",
+                "<p class=\"a>b\">it's",
+                "Дружба & народов",
+                "\n",
+                "<meta charset=utf-8>",
+                "<meta property=\"og:locale\" content=\"ru_RU\"/>",
+                "\"",
+                "<meta name=viewport content='width=device-width'>",
+                "</head>",
+                "<",
+                "&amp",
+            ]),
+            3,
+        )
+    }
+
+    fn one_line(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// Prose with links in it: the words between them, and what follows one.
+    fn prose_like() -> impl Strategy<Value = String> {
+        joined(
+            prop_oneof![
+                4 => one_of(&[
+                    "http://", "https://", "HTTPS://", "http:", "//", "a.b", "una.io", "localhost",
+                    "[::1]", "1.2.3.4", ":80", ":99999", "u:p@", "xn--", "ß.de", "/a", "?q=1&r=",
+                    "#top", "/%", "%00", "\\",
+                ]),
+                3 => one_of(&[
+                    ".", ",", ":", "!", "*", "(", ")", "[", "]", " ", "\n", "<", ">", "\"", "'",
+                    "`", "\0",
+                ]),
+                2 => one_of(LETTERS),
+                1 => one_of(&["http://a.b/", "https://una.io/p", "http://a.b/#x"]),
+                // Short of the longest address until its letters are encoded.
+                1 => Just("字".repeat(300)),
+                1 => any::<char>().prop_map(String::from),
+            ],
+            24,
+        )
+    }
+
+    proptest! {
+        /// Whatever a page holds, what is kept of it fits a preview.
+        #[test]
+        fn any_page_is_read(page in page_like()) {
+            let meta = parse_meta(&page, &Url::parse("https://example.com/a/").unwrap());
+            for (text, most) in [
+                (&meta.title, 300),
+                (&meta.description, 1_000),
+                (&meta.site_name, 100),
+            ] {
+                prop_assert!(text.chars().count() <= most);
+                prop_assert_eq!(text, &one_line(text));
+                prop_assert!(page.contains('\0') || !text.contains('\0'));
+            }
+            if let Some(image) = meta.image {
+                prop_assert!(["http", "https"].contains(&image.scheme()), "{}", image);
+            }
+        }
+
+        /// The database takes no more of a title, a description or a name.
+        #[test]
+        fn what_a_page_says_is_cut(letter in one_of(LETTERS), times in 0usize..1_200) {
+            let value = letter.repeat(times);
+            let page: String = ["og:title", "description", "og:site_name"]
+                .iter()
+                .map(|key| format!("<meta property=\"{key}\" content=\"{value}\">"))
+                .collect();
+            let meta = parse_meta(&page, &Url::parse("https://example.com/").unwrap());
+            prop_assert!(meta.title.chars().count() <= 300);
+            prop_assert!(meta.description.chars().count() <= 1_000);
+            prop_assert!(meta.site_name.chars().count() <= 100);
+        }
+
+        /// Of the tags a page has, each part is the first of the first kind
+        /// it may come from.
+        #[test]
+        fn the_first_tag_of_the_best_kind_counts(
+            tags in prop::collection::vec((prop::sample::select(KEYS), "[a-z]{1,5}"), 0..12),
+        ) {
+            let page: String = tags
+                .iter()
+                .map(|(key, value)| format!("<meta name=\"{key}\" content=\"{value}\">"))
+                .collect();
+            let meta = parse_meta(&page, &Url::parse("https://example.com/").unwrap());
+            let first = |order: &[&str]| {
+                order
+                    .iter()
+                    .find_map(|key| tags.iter().find(|(k, _)| k == key))
+                    .map(|(_, value)| value.clone())
+                    .unwrap_or_default()
+            };
+            prop_assert_eq!(meta.title, first(&["og:title", "twitter:title"]));
+            prop_assert_eq!(
+                meta.description,
+                first(&["og:description", "twitter:description", "description"])
+            );
+            prop_assert_eq!(meta.site_name, first(&["og:site_name", "application-name"]));
+            let image = meta.image.map(|url| url.path()[1..].to_owned());
+            prop_assert_eq!(
+                image.unwrap_or_default(),
+                first(&[
+                    "og:image:secure_url",
+                    "og:image",
+                    "og:image:url",
+                    "twitter:image",
+                    "twitter:image:src",
+                ])
+            );
+        }
+
+        /// A page that says what it is gets a preview saying the same,
+        /// however its tags are written.
+        #[test]
+        fn a_page_is_read_as_it_was_written(
+            (title, title_tag) in meta("og:title"),
+            (about, about_tag) in meta("description"),
+            (site, site_tag) in meta("og:site_name"),
+            (name, name_html) in escaped_text(),
+            between in prop::collection::vec(noise(), 5),
+            order in Just([0, 1, 2, 3]).prop_shuffle(),
+        ) {
+            let tags = [title_tag, about_tag, site_tag, format!("<title>{name_html}</title >")];
+            let mut page = between[4].clone();
+            for (at, noise) in order.iter().zip(&between) {
+                page += &tags[*at];
+                page += noise;
+            }
+            let meta = parse_meta(&page, &Url::parse("https://example.com/").unwrap());
+            let title = if title.trim().is_empty() { name } else { title };
+            prop_assert_eq!(meta.title, one_line(&title), "in {}", page);
+            prop_assert_eq!(meta.description, one_line(&about), "in {}", page);
+            prop_assert_eq!(meta.site_name, one_line(&site), "in {}", page);
+        }
+
+        /// A picture is fetched from the web or not at all.
+        #[test]
+        fn a_picture_is_a_web_address(
+            start in one_of(&["", " ", "https:", "HTTP:", "javascript:", "data:", "file:", "blob:"]),
+            rest in joined(one_of(&["/", "//", "x.io", "a.png", "?w=1", ":", ",", "字"]), 5),
+        ) {
+            let base = Url::parse("https://example.com/a/").unwrap();
+            let page = format!("<meta property=\"og:image\" content=\"{start}{rest}\">");
+            let image = parse_meta(&page, &base).image;
+            if let Some(image) = &image {
+                prop_assert!(["http", "https"].contains(&image.scheme()), "{}", image);
+            }
+            if start.is_empty() && rest.starts_with("a.png") && !rest.contains(':') {
+                prop_assert!(image.unwrap().as_str().starts_with("https://example.com/a/a.png"));
+            }
+        }
+
+        /// A value may hold anything but its own quote, also a `>`.
+        #[test]
+        fn a_tag_ends_after_its_attributes(
+            (first, second) in ("[a-z>='/& Дш👋]{0,8}", "[a-z>='/& Дш👋]{0,8}"),
+            before in page_like(),
+            after in page_like(),
+        ) {
+            let tag = format!("<meta name=\"{first}\" data-x=\"{second}\" bare>");
+            let page = format!("{before}{tag}{after}");
+            let end = tag_end(&page, before.len());
+            prop_assert_eq!(end, Some(before.len() + tag.len() - 1));
+            let read = attributes(&tag[5..tag.len() - 1]);
+            prop_assert_eq!(
+                read,
+                HashMap::from([("name".to_owned(), first), ("data-x".to_owned(), second)])
+            );
+        }
+
+        /// Anything in a tag is read to its end, and nothing is made up.
+        #[test]
+        fn any_tag_is_read(tag in page_like()) {
+            for (name, value) in attributes(&tag) {
+                prop_assert!(!name.is_empty() && !name.contains(['=', '/', ' ', '\n']));
+                prop_assert!(tag.to_ascii_lowercase().contains(&name));
+                prop_assert!(tag.contains(&value));
+            }
+            if let Some(end) = tag_end(&tag, 0) {
+                prop_assert_eq!(&tag[end..=end], ">");
+            }
+        }
+
+        #[test]
+        fn escaped_text_is_decoded((text, html) in escaped_text()) {
+            prop_assert_eq!(decode(&html), text.trim());
+        }
+
+        /// Only an entity is ever changed.
+        #[test]
+        fn text_without_entities_is_kept(text in page_like()) {
+            let text = text.replace(';', "");
+            prop_assert_eq!(decode(&text), text.trim());
+        }
+
+        #[test]
+        fn a_cut_text_is_its_start(text in joined(one_of(LETTERS), 12), max in 1usize..12) {
+            let cut = cut(&text, max);
+            prop_assert!(cut.chars().count() <= max);
+            if cut != text {
+                prop_assert_eq!(cut.chars().count(), max);
+                prop_assert!(text.starts_with(cut.strip_suffix('…').unwrap()));
+            }
+        }
+
+        /// Every link kept can be fetched, and is stored once.
+        #[test]
+        fn any_text_gives_web_addresses(text in prose_like(), max in 0usize..5) {
+            let all = extract_urls(&text, usize::MAX);
+            for (i, link) in all.iter().enumerate() {
+                let url = Url::parse(link).unwrap();
+                prop_assert!(["http", "https"].contains(&url.scheme()));
+                prop_assert!(url.host_str().unwrap().contains('.') && url.fragment().is_none());
+                prop_assert!(link.len() <= MAX_URL && !all[..i].contains(link));
+                prop_assert_eq!(normalize(link), Some(link.clone()));
+            }
+            let first: Vec<_> = all.into_iter().take(max).collect();
+            prop_assert_eq!(extract_urls(&text, max), first);
+        }
+
+        /// The sentence around a link never becomes part of it.
+        #[test]
+        fn links_come_out_of_any_sentence(
+            parts in prop::collection::vec(
+                (
+                    "https?://[a-z]{1,5}\\.(io|com)/([a-z0-9_=&?-]|%D0|http://c\\.io|\\([a-z]{0,3}\\)|\\[x\\]){0,8}",
+                    one_of(&["", "(", "[", "see ", "Дружба: ", "\"", "«", "<", "👋🏽"]),
+                    one_of(&["", "#top", "#a(b)"]),
+                    one_of(&["", ".", ",", ")", ").", "]!", "?!", "...", "**", "\"", "'", ">", "`"]),
+                ),
+                0..5,
+            ),
+        ) {
+            let mut text = String::new();
+            let mut links = Vec::new();
+            for (link, before, fragment, after) in parts {
+                // A `?` at the end is the sentence's.
+                let link = link.trim_end_matches('?').to_owned();
+                text += &format!("{before}{link}{fragment}{after} и ");
+                if !links.contains(&link) {
+                    links.push(link);
+                }
+            }
+            prop_assert_eq!(extract_urls(&text, usize::MAX), links, "in {}", text);
+        }
     }
 }

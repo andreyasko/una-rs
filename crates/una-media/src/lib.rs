@@ -10,7 +10,8 @@
 //! - Files are served through short-lived signed URLs, so serving needs no
 //!   database work and a URL can't be widened to another file.
 //! - Avatars, covers and the site's images are public at a stable address,
-//!   which sends their copies only, never the upload with its metadata.
+//!   which sends their copies only, never the upload with its metadata. A
+//!   page's cover is there too, for whoever may open the page.
 //! - An upload belongs to its uploader until a module attaches it to
 //!   content. From then on it's visible exactly when that content is.
 //!   Unattached uploads expire.
@@ -51,7 +52,7 @@ use utoipa::ToSchema;
 pub use api::Media;
 pub use branding::{Branding, BrandingSettings, Slot as BrandingSlot};
 pub use process::thumbnail;
-pub use profile_images::claim_picture;
+pub use profile_images::{PageCovers, claim_picture};
 
 pub const UPLOAD: &str = "media.upload";
 

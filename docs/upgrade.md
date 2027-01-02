@@ -725,3 +725,7 @@ Most phones store a portrait photo on its side and say in its EXIF how to turn i
 
 - **Purge `/api/v1/images/*` from a CDN or a caching proxy after the upgrade.** The files sent before could be kept for a day.
 - **An animated logo, avatar or cover shows its first frame** where an address without a `size` used to show it moving, and an opaque PNG is sent as a JPEG.
+
+## From 0.7: words of stored posts
+
+The plain text kept beside a post, which search reads, now has the items of a nested list on lines of their own, and the words around a tag that isn't kept stay apart. **Posts already stored keep theirs** until they are next edited.

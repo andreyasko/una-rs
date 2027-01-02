@@ -15,11 +15,40 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: a rich-text body (`body_html`, `text_html`) is refused with `422`
+  and `too_long` when what is kept of it is over the field's limit, as well
+  as when what was sent is. Escapes and the `rel` put on links make it longer.
+  Posts, timeline posts, events and discussions answered `500 internal` to
+  one, and a thread message was kept. A body sent too long is no longer
+  reported as `empty` too.
+- Changed: what rich text keeps. `lang` and `title` stay on any tag, `href`
+  on links and `start` on numbered lists; other attributes go, as documented.
+  What is in an `iframe`, `noscript`, `title` or `template` goes with the tag.
+  A tag that isn't kept (`div`, `table`, `h1`) leaves a line break or a space,
+  so the words around it stay apart, and the words of a nested list's items
+  are no longer joined in summaries, search and notifications. Tags nested
+  more than 100 deep lose their tags, not their words.
+- Changed: a link found in text ends before a closing typographic quotation
+  mark, an ellipsis or full-width punctuation.
+- Fixed: two changes of one account at the same moment (two sign-ins, a
+  second step beside a new password, new recovery codes beside two-factor
+  going off or the account's deletion) could answer one of them `500
+  internal`. Each waits for the one before it now.
+- Fixed: `Media.width` and `height` of a video filmed upright on a phone are
+  the size it shows at, as those of its `mp4` and `poster` in
+  `Media.variants` already were. They were those of the frames as stored, on
+  their side. Videos already stored are not changed.
 - Fixed: a photo whose EXIF says it is to be turned, as most phones' portrait
   photos do, has upright copies (`Media.variants`, `getImage` with a `size`,
   a link preview's picture), and `Media.width` and `height` are the upright
   picture's. They were stored on their side. `Media.url` is still the file as
   it was uploaded, EXIF included. Pictures already stored are not changed.
+- New: `listAdminDiscussionCategories` and `listAdminPostCategories`, every
+  category for whoever may change them (`studio.content`, or the kind's own
+  `manage_categories`). The discussions' has those limited to roles the
+  caller doesn't have, which `listDiscussionCategories` leaves out; the
+  posts' says each one's `position`, which `updatePostCategory` writes and
+  `listPostCategories` doesn't tell.
 - Fixed: `getImage`, which anyone may call, never sends an upload as it was
   stored. Without a `size`, with `size=original`, and at any size until the
   upload's copies were made, it sent the file itself, with the EXIF that may
@@ -31,12 +60,15 @@ before, and by reading the commits between them.
   image too large for that (over 32 MB, or about 50 megapixels) and while
   many are asked for at once, so ask again a little later. `Media.url` and
   `Media.download_url` are still the file as it was uploaded.
-- New: `listAdminDiscussionCategories` and `listAdminPostCategories`, every
-  category for whoever may change them (`studio.content`, or the kind's own
-  `manage_categories`). The discussions' has those limited to roles the
-  caller doesn't have, which `listDiscussionCategories` leaves out; the
-  posts' says each one's `position`, which `updatePostCategory` writes and
-  `listPostCategories` doesn't tell.
+- Fixed: the cover an admin sets on a page or a page section
+  (`ResolvedPageHeader.cover_image`, `PageDefinition.cover_image`,
+  `SectionDefinition.cover_image`) loads: `getImage` answered `404` for it
+  to everyone. It is sent to whoever may open a page that shows it, and to
+  who may change pages in Studio (`studio.structure`), and is `404` for
+  anyone else. Where guests may not open the page (`visible_to`), ask with
+  the session, as for the page: a browser's cookie goes along by itself, a
+  native client sends its `Authorization` header. The answer is then
+  `Cache-Control: private`. Every `404` of `getImage` is now `no-store`.
 
 ## 0.7.0 (31 December 2026)
 

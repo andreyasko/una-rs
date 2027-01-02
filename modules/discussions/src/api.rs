@@ -3,7 +3,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_acl::Acl;
-use una_content::html::{RichText, sanitize};
+use una_content::html::{RichText, sanitize_within};
 use una_content::{Audience, ContentMeta, ContentState, Contexts, NewContent, Opened, ViewerCtx};
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
@@ -18,6 +18,9 @@ use utoipa_axum::routes;
 use crate::events::{DiscussionDeleted, DiscussionUpdated};
 use crate::view::{self, Discussion, ViewerState};
 use crate::{DiscussionsSettings, KIND, SPEC, categories, mark_read, permissions, subscribe};
+
+/// Characters of HTML, as sent and as kept.
+const MAX_BODY: usize = 100_000;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -95,19 +98,17 @@ fn validate_text(title: &str, body_html: &str) -> std::result::Result<Text, Vec<
         "invalid_length",
         "Use 1 to 200 characters.",
     );
-    checks.fail_if(
-        body_html.chars().count() > 100_000,
-        "body_html",
-        "too_long",
-        "The body is too long.",
-    );
-    let body = sanitize(body_html);
-    checks.fail_if(
-        body.text.is_empty(),
-        "body_html",
-        "empty",
-        "Write something first.",
-    );
+    let body = sanitize_within(body_html, MAX_BODY);
+    match &body {
+        None => checks.fail("body_html", "too_long", "The body is too long."),
+        Some(body) => checks.fail_if(
+            body.text.is_empty(),
+            "body_html",
+            "empty",
+            "Write something first.",
+        ),
+    }
+    let body = body.unwrap_or_default();
     checks.finish(Text { title, body })
 }
 
@@ -839,4 +840,31 @@ async fn participants(
             })
             .collect(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn codes(body: &str) -> Vec<String> {
+        let errors = validate_text("Title", body).err().unwrap_or_default();
+        errors.into_iter().map(|e| e.code).collect()
+    }
+
+    /// The limit is the column's, so what is kept is held to it too: escapes
+    /// and links' `rel` are written by the sanitizer.
+    #[test]
+    fn a_body_its_column_cannot_hold_is_too_long() {
+        for body in [
+            "a".repeat(MAX_BODY + 1),
+            "&".repeat(MAX_BODY / 5 + 1),
+            "<a href=/x>a</a>".repeat(MAX_BODY / 50),
+            // Not read at all, so not found empty either.
+            "<p></p>".repeat(MAX_BODY / 7 + 1),
+        ] {
+            assert_eq!(codes(&body), ["too_long"]);
+        }
+        assert!(codes(&"a".repeat(MAX_BODY)).is_empty());
+        assert_eq!(codes("<p></p>"), ["empty"]);
+    }
 }

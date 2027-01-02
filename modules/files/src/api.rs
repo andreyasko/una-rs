@@ -3,7 +3,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use sqlx::PgConnection;
 use una_acl::Acl;
-use una_content::html::{RichText, sanitize};
+use una_content::html::{RichText, sanitize_within};
 use una_content::{Audience, ContentState, ItemPublished, Moderation, NewContent, ViewerCtx};
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
@@ -155,16 +155,8 @@ fn validate_text(
             "Use at most 200 characters.",
         ));
     }
-    let html = text_html.unwrap_or_default();
-    if html.chars().count() > MAX_TEXT {
-        errors.push(FieldError::new(
-            "text_html",
-            "too_long",
-            "The description is too long.",
-        ));
-    }
-    let body = sanitize(html);
-    if body.html.chars().count() > MAX_TEXT {
+    let body = sanitize_within(text_html.unwrap_or_default(), MAX_TEXT);
+    if body.is_none() {
         errors.push(FieldError::new(
             "text_html",
             "too_long",
@@ -174,7 +166,7 @@ fn validate_text(
     if errors.is_empty() {
         Ok(Text {
             title: title.map(str::to_owned),
-            body,
+            body: body.unwrap_or_default(),
         })
     } else {
         Err(errors)
@@ -635,7 +627,7 @@ pub async fn add_to_album(
     let author = viewer.require_profile()?;
     let uploads = lock_uploads(&mut *conn, viewer.account_id, media_ids, "media_ids").await?;
     let mut ids = Vec::with_capacity(uploads.len());
-    let empty = sanitize("");
+    let empty = RichText::default();
     // The album's picks are copied below, with its audience.
     let no_picks = una_content::Picks::default();
     let families = uploads
@@ -1103,4 +1095,32 @@ async fn delete_file(
 ) -> ApiResult<StatusCode> {
     delete(&state, viewer, ip, Family::File, id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn codes(body: &str) -> Vec<String> {
+        let errors = validate_text(Some("Title"), Some(body))
+            .err()
+            .unwrap_or_default();
+        errors.into_iter().map(|e| e.code).collect()
+    }
+
+    /// The limit is the column's, so what is kept is held to it too: escapes
+    /// and links' `rel` are written by the sanitizer.
+    #[test]
+    fn a_body_its_column_cannot_hold_is_too_long() {
+        for body in [
+            "a".repeat(MAX_TEXT + 1),
+            "&".repeat(MAX_TEXT / 5 + 1),
+            "<a href=/x>a</a>".repeat(MAX_TEXT / 50),
+            // Not read at all, so not found empty either.
+            "<p></p>".repeat(MAX_TEXT / 7 + 1),
+        ] {
+            assert_eq!(codes(&body), ["too_long"]);
+        }
+        assert!(codes(&"a".repeat(MAX_TEXT)).is_empty());
+    }
 }

@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT account_id AS \"account_id: Id\" FROM auth_tokens\n           WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "account_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "auth_tokens",
+            "name": "account_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        {
+          "Custom": {
+            "name": "token_purpose",
+            "kind": {
+              "Enum": [
+                "email_verify",
+                "password_reset",
+                "mfa_challenge",
+                "oauth_code",
+                "email_confirm"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "48e43063bc356b75db7a19ca38f556c5d6c3699eacc86ba2bafb23dcdb4f8631"
+}

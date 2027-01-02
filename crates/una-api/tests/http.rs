@@ -994,6 +994,69 @@ async fn api_document_and_docs_ui(pool: PgPool) {
     );
 }
 
+/// The value of an attribute of a tag as `/docs` writes it.
+fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let (_, rest) = tag.split_once(&format!(" {name}="))?;
+    let quote = rest.chars().next()?;
+    rest[1..].split(quote).next()
+}
+
+/// The viewer runs with the session of whoever opens `/docs`, so every
+/// script the page loads is one release, checked by its hash, and the page's
+/// policy refuses any other, those the viewer would add itself included.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn docs_ui_runs_only_a_pinned_viewer(pool: PgPool) {
+    let app = app(&pool).await;
+    let page = send(&app, get("/docs")).await.into_body();
+    let page = page.collect().await.unwrap().to_bytes();
+    let page = std::str::from_utf8(&page).unwrap();
+
+    let mut sources = Vec::new();
+    for tag in page.split("<script").skip(1) {
+        let (tag, _) = tag.split_once('>').unwrap();
+        let Some(source) = attribute(tag, "src") else {
+            // Data, which the browser doesn't run.
+            assert_eq!(attribute(tag, "type"), Some("application/json"), "{tag}");
+            continue;
+        };
+        let version = source
+            .strip_prefix("https://cdn.jsdelivr.net/npm/@scalar/api-reference@")
+            .and_then(|rest| rest.strip_suffix("/dist/browser/standalone.js"))
+            .unwrap_or_else(|| panic!("no version in {source}"));
+        let numbers: Vec<_> = version.split('.').map(str::parse::<u32>).collect();
+        assert!(
+            numbers.len() == 3 && numbers.iter().all(Result::is_ok),
+            "{version} is not one release"
+        );
+        let hash = attribute(tag, "integrity").and_then(|v| v.strip_prefix("sha384-"));
+        assert_eq!(hash.map(str::len), Some(64), "{tag}");
+        // Without it the browser can't check the hash and refuses the script.
+        assert_eq!(attribute(tag, "crossorigin"), Some("anonymous"), "{tag}");
+        sources.push(source);
+    }
+    assert_eq!(sources.len(), 1, "{sources:?}");
+
+    let (_, policy) = page
+        .split_once("<meta http-equiv=\"Content-Security-Policy\"")
+        .expect("the page has a policy");
+    let policy = attribute(policy, "content").unwrap();
+    let directives: Vec<_> = policy.split("; ").collect();
+    for directive in [
+        "default-src 'none'",
+        &format!("script-src {}", sources[0]),
+        "connect-src 'self'",
+    ] {
+        assert!(directives.contains(&directive), "{directive}: {policy}");
+    }
+
+    let (_, viewer) = page.split_once("id=\"api-reference\"").unwrap();
+    let options: Value =
+        serde_json::from_str(attribute(viewer, "data-configuration").unwrap()).unwrap();
+    // Its toolbar opens the page under an advertisement.
+    assert_eq!(options["showDeveloperTools"], "never");
+    assert_eq!(options["agent"]["disabled"], true);
+}
+
 fn at(host: &str, mut request: Request<Body>) -> Request<Body> {
     let host = HeaderValue::from_str(host).unwrap();
     request.headers_mut().insert(header::HOST, host);

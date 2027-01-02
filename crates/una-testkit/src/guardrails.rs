@@ -3805,6 +3805,7 @@ pub const PLATFORM_WORKSPACES: &[(&str, Belongs)] = &[
     ("thread_channel_follows", Profile("profile_id")),
     ("thread_channels", Profile("context_id")),
     ("thread_follows", Profile("profile_id")),
+    ("thread_marks", Profile("profile_id")),
     ("thread_messages", Item("content_id")),
     ("thread_revisions", Item("message_id")),
     ("totp_credentials", Account),

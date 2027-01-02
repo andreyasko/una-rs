@@ -34,6 +34,25 @@ fn clip(format: &str) -> Vec<u8> {
     std::fs::read(out).unwrap()
 }
 
+/// [`clip`] as a phone held another way stores it: the same frames, with a
+/// display matrix that turns them. `None` where ffmpeg is older than 6.0 and
+/// can't write one.
+fn turned_clip(degrees: f64) -> Option<Vec<u8>> {
+    let dir = tempfile::tempdir().unwrap();
+    let flat = dir.path().join("flat.mp4");
+    let out = dir.path().join("turned.mp4");
+    std::fs::write(&flat, clip("mp4")).unwrap();
+    let status = Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error"])
+        .args(["-display_rotation", &degrees.to_string(), "-i"])
+        .arg(&flat)
+        .args(["-c", "copy", "-y"])
+        .arg(&out)
+        .status()
+        .unwrap();
+    status.success().then(|| std::fs::read(out).unwrap())
+}
+
 async fn app(pool: &PgPool, transcode: bool) -> TestApp {
     TestApp::with_config(
         pool,
@@ -104,6 +123,50 @@ async fn videos_get_a_playable_copy_and_a_poster(pool: PgPool) {
     let id = broken.body["id"].as_str().unwrap();
     let media = app.get(&format!("/api/v1/media/{id}"), &ana.auth).await;
     assert_eq!(media.body["state"], "failed");
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_turned_video_has_the_size_it_shows_at(pool: PgPool) {
+    if !have_ffmpeg() {
+        eprintln!("ffmpeg isn't installed; skipping");
+        return;
+    }
+    let app = app(&pool, true).await;
+    let ana = app.member("ana").await;
+    let upright = ((960, 1280), (360, 480));
+    let lying = ((1280, 960), (640, 480));
+    // ffmpeg turns only by quarters: 45 degrees keeps the frame's size.
+    for (degrees, (source, copy)) in [
+        (90.0, upright),
+        (-90.0, upright),
+        (89.6, upright),
+        (-89.6, upright),
+        (180.0, lying),
+        (45.0, lying),
+        (0.0, lying),
+    ] {
+        let Some(bytes) = turned_clip(degrees) else {
+            eprintln!("this ffmpeg can't turn a clip; skipping");
+            return;
+        };
+        let uploaded = app.upload(&ana.auth, "turned.mp4", &bytes).await;
+        assert_eq!(uploaded.status, StatusCode::CREATED, "{}", uploaded.body);
+        app.kernel.run_pending().await.unwrap();
+
+        let id = uploaded.body["id"].as_str().unwrap();
+        let media = app.get(&format!("/api/v1/media/{id}"), &ana.auth).await;
+        assert_eq!(media.body["state"], "ready", "{degrees}: {}", media.body);
+        let size = |of: &serde_json::Value| (of["width"].clone(), of["height"].clone());
+        let expected = |(width, height): (i32, i32)| (json!(width), json!(height));
+        let variants = &media.body["variants"];
+        assert_eq!(size(&variants["mp4"]), expected(copy), "{degrees}: mp4");
+        assert_eq!(
+            size(&variants["poster"]),
+            expected(copy),
+            "{degrees}: poster"
+        );
+        assert_eq!(size(&media.body), expected(source), "{degrees}: media");
+    }
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

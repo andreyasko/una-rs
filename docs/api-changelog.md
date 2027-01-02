@@ -15,6 +15,10 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Fixed: `Media.width` and `height` of a video filmed upright on a phone are
+  the size it shows at, as those of its `mp4` and `poster` in
+  `Media.variants` already were. They were those of the frames as stored, on
+  their side. Videos already stored are not changed.
 - Fixed: a photo whose EXIF says it is to be turned, as most phones' portrait
   photos do, has upright copies (`Media.variants`, `getImage` with a `size`,
   a link preview's picture), and `Media.width` and `height` are the upright

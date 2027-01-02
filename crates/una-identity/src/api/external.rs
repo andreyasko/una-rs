@@ -863,6 +863,7 @@ async fn sign_in(
         return Ok(Outcome::TwoFactor { challenge });
     }
     if let Some(identity) = link {
+        service::lock_account(conn, account).await?;
         // The address hears of the new way in, once.
         let id = resolve::link(conn, state, account, identity).await?;
         links::tell_added(conn, state, account, &identity.provider, id).await?;

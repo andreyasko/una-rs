@@ -232,10 +232,12 @@ async fn resolve(parts: &Parts, state: &AppState) -> std::result::Result<Option<
 /// Slides a session forward and records its account as in use. The cache
 /// lets one request of a server do it; the age is asked again here for
 /// other servers' and for sessions that aren't kept, which find it done
-/// once they have waited for the row.
+/// once they have waited for the row. The account comes first, as whatever
+/// signs its sessions out (a new password, a reset, its deletion) locks it.
 async fn mark_seen(state: &AppState, row: &SessionRow, settings: &IdentitySettings) -> Result<()> {
     let mut tx = state.db().rw().begin().await?;
-    let marked = sqlx::query!(
+    crate::service::mark_active(&mut tx, state, row.account_id).await?;
+    sqlx::query!(
         "UPDATE sessions SET last_seen_at = now(), expires_at = now() + make_interval(secs => $2)
          WHERE id = $1 AND last_seen_at < now() - make_interval(secs => $3)",
         row.id.get(),
@@ -244,9 +246,6 @@ async fn mark_seen(state: &AppState, row: &SessionRow, settings: &IdentitySettin
     )
     .execute(&mut *tx)
     .await?;
-    if marked.rows_affected() > 0 {
-        crate::service::mark_active(&mut tx, state, row.account_id).await?;
-    }
     tx.commit().await?;
     Ok(())
 }

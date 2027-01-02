@@ -120,6 +120,10 @@ pub struct SignInProvider {
 pub struct SignIn {
     /// Whether email and password sign in (`POST /auth/login`).
     pub password: bool,
+    /// Whether a code sent by email signs in (`POST /auth/email-code`), and
+    /// makes an account for someone invited or, where `registration` is
+    /// open to them, for anyone.
+    pub email_code: bool,
     /// Whether a visitor may make an account with email and password
     /// (`POST /auth/register`).
     pub registration: bool,

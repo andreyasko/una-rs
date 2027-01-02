@@ -52,6 +52,9 @@ pub struct SignInSettings {
     /// through providers, and `una admin password-sign-in on` turns it
     /// back on.
     pub password: bool,
+    /// A code sent by email signs in, and up where the site takes new
+    /// accounts or someone was invited: no password needed.
+    pub email_code: bool,
     /// Per provider, by its id in `una.toml`. A provider not listed is
     /// offered with its defaults; an id no provider has is ignored.
     pub providers: BTreeMap<String, ProviderSwitches>,
@@ -61,6 +64,7 @@ impl Default for SignInSettings {
     fn default() -> Self {
         Self {
             password: true,
+            email_code: false,
             providers: BTreeMap::new(),
         }
     }
@@ -200,6 +204,7 @@ pub(crate) fn sign_in(state: &AppState) -> SignIn {
     };
     SignIn {
         password: sign_in.password,
+        email_code: sign_in.email_code,
         registration: sign_in.password && identity.allow_registration,
         providers,
     }

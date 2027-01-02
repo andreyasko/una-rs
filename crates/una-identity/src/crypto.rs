@@ -158,6 +158,7 @@ pub(crate) struct Keys {
     csrf: [u8; 32],
     secrets: [u8; 32],
     mail_codes: [u8; 32],
+    sign_in_codes: [u8; 32],
 }
 
 impl Keys {
@@ -173,6 +174,7 @@ impl Keys {
             csrf: derive("una.csrf.v1"),
             secrets: derive("una.secrets.v1"),
             mail_codes: derive("una.mail-codes.v1"),
+            sign_in_codes: derive("una.sign-in-codes.v1"),
         }
     }
 
@@ -219,6 +221,23 @@ impl Keys {
         stored: &str,
     ) -> bool {
         self.mail_code_mac(account, session, code)
+            .as_bytes()
+            .ct_eq(stored.as_bytes())
+            .into()
+    }
+
+    /// What is kept of a code mailed to sign in with: a MAC of it with the
+    /// row it is for, as of a confirmation's.
+    pub(crate) fn sign_in_code_mac(&self, row: Id, code: &str) -> String {
+        let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(&self.sign_in_codes)
+            .unwrap_or_else(|_| unreachable!());
+        mac.update(&row.get().to_be_bytes());
+        mac.update(code.as_bytes());
+        URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+    }
+
+    pub(crate) fn sign_in_code_matches(&self, row: Id, code: &str, stored: &str) -> bool {
+        self.sign_in_code_mac(row, code)
             .as_bytes()
             .ct_eq(stored.as_bytes())
             .into()

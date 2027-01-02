@@ -5792,6 +5792,7 @@ dependencies = [
  "una-realtime",
  "una-social",
  "una-testkit",
+ "una-threads",
  "utoipa",
  "utoipa-axum",
 ]

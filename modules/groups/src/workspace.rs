@@ -28,6 +28,28 @@ pub async fn may_bring(
     Ok(())
 }
 
+/// The names of those of `groups` that `inviter` may still bring someone
+/// into, in the order they were given.
+pub async fn names(
+    conn: &mut PgConnection,
+    groups: &[Id],
+    inviter: Id,
+) -> Result<Vec<(Id, String)>> {
+    let ids: Vec<i64> = groups.iter().map(|id| id.get()).collect();
+    let rows = sqlx::query!(
+        r#"SELECT g.id AS "id: Id", p.display_name FROM groups g
+           JOIN profiles p ON p.id = g.id AND p.status = 'active'
+           JOIN group_members m ON m.group_id = g.id AND m.profile_id = $2 AND m.status = 'active'
+           WHERE g.id = ANY($1) AND (g.join_policy = 'open' OR m.role <> 'member')
+           ORDER BY array_position($1, g.id)"#,
+        &ids,
+        inviter.get(),
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.id, r.display_name)).collect())
+}
+
 /// Makes `profile` a member of those of `groups` that `inviter` may still
 /// bring someone into, and answers in how many it is now. One it is banned
 /// from stays closed to it.

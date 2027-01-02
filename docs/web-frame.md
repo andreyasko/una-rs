@@ -1336,7 +1336,9 @@ The web app's:
 | `web/src/pages/sign-in.tsx` | The password form and, under it, a button per provider offered. |
 | `web/src/pages/external.tsx` | `/auth/callback/{provider}`: where the provider sends the browser back. |
 | `web/src/pages/recover.tsx` | `/recover-account`: the way back in by mail where passwords are off. |
-| `web/src/pages/sign-up.tsx` | `/sign-up`: a new account with a password, and the providers under it. |
+| `web/src/pages/sign-up.tsx` | `/sign-up`: a new account with a password, and the providers under it; for a workspace's invitation where codes are mailed, `entry.tsx`. |
+| `web/src/pages/entry.tsx` | A workspace's invitation (`/sign-up?invite=ws_…`): who asks, into what, and the way in by a mailed code, or one press for somebody signed in. |
+| `web/src/pages/email-code.tsx` | Signing in by a mailed code: the address, the code, a new account's name, the second factor. The invitation's page and the sign-in page show it. |
 | `web/src/pages/account-mail.tsx` | `/forgot-password`, `/reset-password` and `/verify-email`: the reset mail asked for, and the pages a mailed link opens. |
 | `web/src/pages/form-fields.tsx` | A sign-up's fields as `GET /forms/{name}` hints them, and the agreement under them: the sign-up page's and the provider sign-up's. |
 | `web/src/pages/sign-in-parts.tsx`, `sign-in.css` | What these pages share: the providers' buttons, the second step's code, an outcome's heading, a problem in a live region. |

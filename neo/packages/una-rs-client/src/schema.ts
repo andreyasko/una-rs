@@ -2497,6 +2497,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/email-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Emails a code to sign in with, to an address that has an account or may
+         *     make one: with an invitation, or where the site takes new accounts. The
+         *     answer is the same either way, so it can't be used to find out which
+         *     addresses have accounts. With an invitation to a workspace it is refused
+         *     when the invitation can't be used with the address.
+         */
+        post: operations["sendSignInCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/email-code/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Signs in with the emailed code, which works once. An address nobody has
+         *     an account with gets one, with no password and its address confirmed,
+         *     where a sign-up would be taken. An account whose address nobody had
+         *     confirmed loses its password and every other way in: whoever set them may
+         *     never have read its mail. Five wrong codes end the flow.
+         */
+        post: operations["signInWithCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/email/resend": {
         parameters: {
             query?: never;
@@ -9355,6 +9401,50 @@ export interface components {
              */
             minutes: number;
         };
+        EmailCodeRequest: {
+            email: string;
+            /**
+             * @description The language of the mail to someone without an account: normally the
+             *     device's. An account's mail is in its own.
+             */
+            locale?: string | null;
+            /** @description An invitation's code, for someone who may not have an account. */
+            invite?: string | null;
+        };
+        EmailCodeResult: components["schemas"]["EmailCodeResultSignedIn"] | components["schemas"]["EmailCodeResultTwoFactorRequired"];
+        EmailCodeSent: {
+            /**
+             * @description The secret the client keeps (the web app in `sessionStorage`) and
+             *     sends with the code, which works with no other.
+             */
+            flow: string;
+            /**
+             * Format: int64
+             * @description How long the code works, in seconds.
+             */
+            expires_in: number;
+        };
+        EmailCodeSignIn: {
+            /** @description The secret `sendSignInCode` answered. */
+            flow: string;
+            /** @description The code from the mail, with or without its dash. */
+            code: string;
+            client?: components["schemas"]["ClientKind"];
+            /**
+             * @description What someone without an account is called. Left out, they are asked
+             *     for it (`422`, `display_name`), and the code still works.
+             */
+            display_name?: string | null;
+            /** @description A new account's language, as in `register`. */
+            locale?: string | null;
+            /**
+             * @description The invitation's code, which a new account takes with it. Somebody who
+             *     has an account takes it once signed in (`acceptWorkspaceInvitation`).
+             */
+            invite?: string | null;
+            /** @description A new account's fields, as in `register`. */
+            fields?: components["schemas"]["FieldInput"][];
+        };
         EmergencyStopRequest: {
             stopped: boolean;
             reason?: string | null;
@@ -10191,6 +10281,10 @@ export interface components {
         InstallAppPackRequest: {
             /** @example 0000000000000000000000000000000000000000000000000000000000000000 */
             digest: string;
+        };
+        InvitationGroup: {
+            id: components["schemas"]["Id"];
+            name: string;
         };
         InvitationRequest: {
             id: components["schemas"]["Id"];
@@ -12784,7 +12878,7 @@ export interface components {
          * @description What went wrong, for clients to localize. Field errors carry their own codes.
          * @enum {string}
          */
-        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "agent_budget_exceeded" | "agent_high_severity_limit" | "agent_stopped" | "already_member" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "approval_digest_mismatch" | "approval_not_pending" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "category_taken" | "channel_archived" | "channel_limit" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_closed" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "feature_off" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "guest_out_of_reach" | "guests_post_in_groups" | "handle_taken" | "has_subcategories" | "home_only" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_ended" | "invitation_other_address" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "message_under_review" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_refundable" | "not_repostable" | "not_resolvable" | "one_profile" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payment_unknown" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "profile_tabs_full" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "refunded" | "registration_closed" | "replaced" | "requests_closed" | "required_by" | "revision_conflict" | "saved_views_full" | "revision_digest_mismatch" | "revision_not_draft" | "revision_not_published" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "subscribed" | "subscription_ended" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "thread_too_deep" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "type_digest_mismatch" | "type_disabled" | "type_incompatible_change" | "type_not_draft" | "pack_digest_mismatch" | "pack_not_draft" | "signal_key_taken" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken" | "workflow_not_active" | "workflow_not_waiting" | "workspace_limit" | "workspace_required" | "workspaces_off";
+        ProblemCode: "account_not_active" | "account_suspended" | "admin_holds_everything" | "admins_only" | "agent_budget_exceeded" | "agent_high_severity_limit" | "agent_stopped" | "already_member" | "already_published" | "already_reported" | "already_reposted" | "already_voted" | "anonymous_disabled" | "approval_digest_mismatch" | "approval_not_pending" | "banned" | "block_limit" | "blocked" | "category_not_empty" | "category_taken" | "channel_archived" | "channel_limit" | "comments_closed" | "confirm_with_password" | "confirmation_required" | "contact_closed" | "contact_restricted" | "contended" | "context_conversation" | "core_module" | "csrf_failed" | "discussion_locked" | "email_code_off" | "email_taken" | "email_unverified" | "event_ended" | "event_full" | "event_not_published" | "export_in_progress" | "external_identity_mismatch" | "external_identity_taken" | "external_link_required" | "external_provider_linked" | "external_signup_off" | "external_state_invalid" | "external_token_invalid" | "feature_off" | "field_limit" | "field_list_in_use" | "field_list_limit" | "field_list_taken" | "field_list_value_in_use" | "field_list_value_limit" | "field_list_value_taken" | "field_name_in_other_form" | "field_name_taken" | "field_not_searchable" | "field_value_taken" | "field_values_dont_fit" | "gone" | "group_limit" | "guest_out_of_reach" | "guests_post_in_groups" | "handle_taken" | "has_subcategories" | "home_only" | "idempotency_in_progress" | "idempotency_key_other_profile" | "idempotency_key_reused" | "ids_unavailable" | "internal" | "invalid_body" | "invalid_code" | "invalid_credentials" | "invalid_email_code" | "invalid_filter" | "invalid_idempotency_key" | "invalid_input" | "invalid_path" | "invalid_query" | "invalid_token" | "invitation_ended" | "invitation_other_address" | "invitation_required" | "invite_required" | "job_running" | "job_unique_key_taken" | "language_builtin" | "language_exists" | "language_is_default" | "language_limit" | "last_admin" | "last_owner" | "last_profile" | "last_sign_in_method" | "locale_not_served" | "malformed_json" | "message_under_review" | "missing_dependency" | "not_a_group" | "not_a_member" | "not_a_repost" | "not_album_author" | "not_author" | "not_conversation_owner" | "not_found" | "not_pending" | "not_ready" | "not_refundable" | "not_repostable" | "not_resolvable" | "one_profile" | "origin_not_allowed" | "overloaded" | "own_admin_role" | "owner_holds_everything" | "owner_must_transfer" | "owners_only" | "owns_groups" | "passkey_required" | "password_sign_in_off" | "payload_too_large" | "payment_provider_unavailable" | "payment_unknown" | "payments_off" | "permission_denied" | "pin_limit" | "poll_exists" | "polls_not_allowed" | "price_limit" | "price_off" | "price_ordered" | "profile_limit" | "profile_pending" | "profile_required" | "profile_restricted" | "profile_tabs_full" | "provider_disabled" | "provider_in_use" | "provider_unavailable" | "provider_unknown" | "push_service_unreachable" | "quota_used_up" | "rate_limited" | "refunded" | "registration_closed" | "replaced" | "requests_closed" | "required_by" | "revision_conflict" | "saved_views_full" | "revision_digest_mismatch" | "revision_not_draft" | "revision_not_published" | "role_built_in" | "role_held" | "role_in_use" | "role_not_for_sale" | "role_taken" | "role_too_high" | "selected_not_friend" | "sign_in_with_provider" | "signature_invalid" | "signup_token_invalid" | "slug_taken" | "spam" | "staff_profile" | "staff_role" | "staff_self_membership" | "standard_field" | "standard_field_list" | "storage_full" | "studio_permission" | "subscribed" | "subscription_ended" | "system_page" | "system_page_path" | "talk_too_large" | "thread_full" | "thread_too_deep" | "timeout" | "too_large" | "too_many_filters" | "totp_enabled" | "totp_not_enabled" | "totp_not_pending" | "two_factor_required" | "type_digest_mismatch" | "type_disabled" | "type_incompatible_change" | "type_not_draft" | "pack_digest_mismatch" | "pack_not_draft" | "signal_key_taken" | "unauthenticated" | "unknown_field" | "unsupported_media_type" | "unsupported_operator" | "unsupported_type" | "uri_taken" | "workflow_not_active" | "workflow_not_waiting" | "workspace_limit" | "workspace_required" | "workspaces_off";
         /** @description A profile as anyone allowed to see it sees it. */
         Profile: {
             id: components["schemas"]["Id"];
@@ -13778,6 +13872,12 @@ export interface components {
             /** @description Whether email and password sign in (`POST /auth/login`). */
             password: boolean;
             /**
+             * @description Whether a code sent by email signs in (`POST /auth/email-code`), and
+             *     makes an account for someone invited or, where `registration` is
+             *     open to them, for anyone.
+             */
+            email_code: boolean;
+            /**
              * @description Whether a visitor may make an account with email and password
              *     (`POST /auth/register`).
              */
@@ -14661,7 +14761,7 @@ export interface components {
         };
         /**
          * @description What an invitation is to, for the page its link opens. Everything but
-         *     `valid` is `null` for one that can't be taken.
+         *     `valid` is `null` or empty for one that can't be taken.
          */
         WorkspaceInvitationCheck: {
             valid: boolean;
@@ -14670,6 +14770,11 @@ export interface components {
             role: components["schemas"]["WorkspaceRole"] | null;
             /** @description The address it was sent to, which the account that takes it has. */
             email: string | null;
+            /**
+             * @description The groups it puts whoever takes it into, 20 at most: where to go
+             *     once in.
+             */
+            groups: components["schemas"]["InvitationGroup"][];
         };
         /** @enum {string} */
         WorkspaceInvitationStatus: "pending" | "accepted" | "expired" | "revoked";
@@ -19002,6 +19107,28 @@ export interface components {
              * @enum {string}
              */
             kind: "set_module";
+        };
+        EmailCodeResultSignedIn: {
+            session: components["schemas"]["SessionInfo"];
+            /** @description The account was made by this sign-in. */
+            new_account: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "signed_in";
+        };
+        /**
+         * @description Send a code from the authenticator app (or a recovery code) to
+         *     `/auth/2fa/verify` with this challenge within five minutes.
+         */
+        EmailCodeResultTwoFactorRequired: {
+            challenge: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "two_factor_required";
         };
         ExternalResultSignedIn: {
             session: components["schemas"]["SessionInfo"];
@@ -27772,6 +27899,123 @@ export interface operations {
             };
             /** @description `contended`: the provider's person this sign-in links was linked to an account since. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts. */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    sendSignInCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailCodeSent"];
+                };
+            };
+            /** @description `email_code_off`: the site doesn't sign people in this way; `invitation_ended` or `invitation_other_address`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid fields. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many codes asked for, for the address or from here. */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    signInWithCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailCodeSignIn"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailCodeResult"];
+                };
+            };
+            /** @description `invalid_code`, or `invalid_token`: the flow is unknown, spent or expired, and a new code is needed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `email_code_off`, `account_suspended`, `account_not_active`, or `sign_in_with_provider`: the account signs in through its provider. For a new account also `registration_closed`, `invite_required`, `invitation_ended` or `invitation_other_address`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid fields of a new account; `display_name` is `required`. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

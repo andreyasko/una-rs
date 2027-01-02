@@ -74,7 +74,9 @@ name every key an entry has, and parse when uncommented. An empty table
 counts as unset, so it is commented out.
 
 **Settings.** `SignInSettings` (key `sign_in`) is what Studio may switch:
-`password`, and per provider id `enabled`, `allow_signup` and
+`password`, `email_code` (a code sent by email signs in; off by default,
+[workspaces.md](workspaces.md), "Coming in without a password"), and per
+provider id `enabled`, `allow_signup` and
 `link_by_verified_email` (`null` takes the kind's default). An id no provider
 has is ignored, with a warning when the server starts.
 
@@ -113,8 +115,8 @@ counts calls by the provider's kind, never its id. `GET
 /admin/sign-in/providers` shows each provider, whether it is on, whether its
 document and keys were fetched, and the code of the last failure.
 
-**Discovery.** `sign_in` says `password`, `registration` (password on and
-the site taking accounts) and `providers`: those configured, switched on,
+**Discovery.** `sign_in` says `password`, `email_code`, `registration`
+(password on and the site taking accounts) and `providers`: those configured, switched on,
 and of a kind the server signs in with (`external::flows_ready`: every
 kind but Apple until O6).
 

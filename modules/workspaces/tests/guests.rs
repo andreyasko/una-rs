@@ -319,3 +319,51 @@ async fn a_change_of_role_changes_what_is_seen(pool: PgPool) {
         }
     }
 }
+
+/// The threads of all one's groups (`/threads`) are a guest's own groups'
+/// alone, and the other's are not there by their addresses either.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_guests_threads_are_of_their_groups(pool: PgPool) {
+    let app = app(&pool).await;
+    let s = scene(&app).await;
+    let mut started = Vec::new();
+    let mut channels = Vec::new();
+    for group in [&s.shared, &s.other] {
+        let body = json!({ "context_id": group, "slug": "general", "name": "General" });
+        let path = "/threads/channels";
+        let made = call(&app, Method::POST, path, &s.owner.member.auth, Some(body)).await;
+        assert!(made.status.is_success(), "{}", made.body);
+        let channel = text(&made.body, "id");
+        let path = format!("/threads/channels/{channel}/messages");
+        let words = json!({ "body_html": "<p>Launch words</p>" });
+        let made = call(&app, Method::POST, &path, &s.owner.member.auth, Some(words)).await;
+        assert!(made.status.is_success(), "{}", made.body);
+        started.push(text(&made.body, "id"));
+        channels.push(channel);
+    }
+    app.sync().await;
+    for path in ["/threads", "/threads?q=launch"] {
+        assert_eq!(listed(&app, &s.owner.member, path).await, sorted(&started));
+        assert_eq!(listed(&app, &s.guest, path).await, started[..1], "{path}");
+    }
+    let groups = call(&app, Method::GET, "/threads/groups", &s.guest.auth, None).await;
+    assert_eq!(groups.status, StatusCode::OK, "{}", groups.body);
+    let said = groups.body.to_string();
+    assert!(
+        said.contains(&s.shared) && !said.contains(&s.other),
+        "{said}"
+    );
+    let path = format!("/threads/channels?context_id={}", s.other);
+    assert!(listed(&app, &s.guest, &path).await.is_empty());
+    for path in [
+        format!("/threads/channels/{}", channels[1]),
+        format!("/threads/channels/{}/messages", channels[1]),
+        format!("/threads/messages/{}", started[1]),
+    ] {
+        assert_eq!(
+            status(&app, &s.guest, &path).await,
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
+}

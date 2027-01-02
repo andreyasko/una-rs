@@ -41,6 +41,7 @@ una-posts = { workspace = true }
 una-realtime = { workspace = true }
 una-social = { workspace = true }
 una-testkit = { workspace = true }
+una-threads = { workspace = true }
 tokio = { workspace = true }
 
 [lints]

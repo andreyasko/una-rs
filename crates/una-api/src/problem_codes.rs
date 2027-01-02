@@ -40,6 +40,7 @@ pub const PROBLEM_CODES: &[&str] = &[
     "core_module",
     "csrf_failed",
     "discussion_locked",
+    "email_code_off",
     "email_taken",
     "email_unverified",
     "event_ended",

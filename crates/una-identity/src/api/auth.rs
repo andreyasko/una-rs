@@ -30,12 +30,12 @@ use crate::{Identity, IdentitySettings, totp};
 pub(super) const VERIFY_TTL: Duration = Duration::from_hours(48);
 const RESET_TTL: Duration = Duration::from_hours(1);
 pub(crate) const CHALLENGE_TTL: Duration = Duration::from_mins(5);
-const MAX_CODE_ATTEMPTS: i32 = 5;
+pub(super) const MAX_CODE_ATTEMPTS: i32 = 5;
 const MINUTE: Duration = Duration::from_mins(1);
 const HOUR: Duration = Duration::from_hours(1);
 
 /// Whether the site signs people in with passwords (`sign_in.password`).
-fn passwords_on(state: &AppState) -> bool {
+pub(super) fn passwords_on(state: &AppState) -> bool {
     state
         .settings()
         .get::<crate::external::SignInSettings>()
@@ -149,10 +149,12 @@ pub(crate) async fn register(
     ))
 }
 
-/// What a sign-up gives, by a password or through a provider.
+/// What a sign-up gives, by a password, through a provider or with a mailed
+/// code.
 pub(crate) struct SignupInput {
     pub(crate) email: String,
-    /// `None` for an account made through a provider, which has none.
+    /// `None` for an account made through a provider or with a mailed code,
+    /// which has none.
     pub(crate) password: Option<String>,
     pub(crate) display_name: String,
     pub(crate) handle: Option<String>,
@@ -261,6 +263,9 @@ pub(crate) enum Credential<'a> {
     /// A provider's person, linked in the same transaction; the account has
     /// no password.
     External(&'a crate::external::flow::ExternalIdentity),
+    /// A code mailed to the address, which it just proved; the account has
+    /// no password.
+    Mailbox,
 }
 
 /// The account and its person profile, the verification email, and the
@@ -288,6 +293,7 @@ pub(crate) async fn create_account(
     };
     let (password_hash, verified) = match &credential {
         Credential::Password(hash) => (Some(hash.as_str()), placed.email_proven),
+        Credential::Mailbox => (None, true),
         Credential::External(identity) => (
             None,
             placed.email_proven
@@ -727,6 +733,7 @@ async fn check_challenge(
             challenge.data["provider"].as_str().unwrap_or_default(),
         )?,
         "recovery" => {}
+        "email_code" => super::email_code::require_email_code(state)?,
         _ => require_password_sign_in(state)?,
     }
     // A person to link by a verified email, linked only now that the
@@ -1248,7 +1255,7 @@ async fn reset_hash(
 
 /// Signs out every session and retires what would sign one back in; how
 /// many links to providers that don't vouch for the address went.
-async fn retire_ways_in(
+pub(super) async fn retire_ways_in(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
     account: &service::AccountRow,
@@ -1267,7 +1274,7 @@ async fn retire_ways_in(
     Ok(crate::external::resolve::forget_unvouched(conn, state, account.id, &account.email).await?)
 }
 
-async fn tell_two_factor_off(
+pub(super) async fn tell_two_factor_off(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
     account: &service::AccountRow,

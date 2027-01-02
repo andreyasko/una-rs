@@ -391,6 +391,23 @@ impl Job for PruneSessions {
         sqlx::query!("DELETE FROM auth_tokens WHERE expires_at < now() - interval '7 days'")
             .execute(db)
             .await?;
+        // Asked for by anyone, for addresses that may be nobody's: gone the
+        // day they stop working.
+        una_kernel::jobs::in_batches(
+            FLOW_PRUNE_BATCH as u64,
+            std::time::Duration::from_mins(1),
+            || async {
+                let done = sqlx::query!(
+                    "DELETE FROM sign_in_codes WHERE id IN (
+                         SELECT id FROM sign_in_codes WHERE expires_at < now() LIMIT $1)",
+                    FLOW_PRUNE_BATCH,
+                )
+                .execute(db)
+                .await?;
+                Ok(done.rows_affected())
+            },
+        )
+        .await?;
         // Sign-ins at providers last ten minutes, and the sign-up form a
         // callback leaves half an hour more. Guests start them, so there
         // may be many: a batch at a time.

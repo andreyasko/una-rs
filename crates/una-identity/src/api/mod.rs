@@ -7,6 +7,7 @@ pub use account::{
 pub use profiles::{ListClass, ProfileImage, check_shows, profile_to_edit, set_profile_image};
 pub(crate) use profiles::{move_sessions, take_profile_roles};
 mod auth;
+mod email_code;
 mod external;
 mod links;
 
@@ -356,6 +357,8 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(auth::register))
         .routes(routes!(auth::login))
+        .routes(routes!(email_code::send))
+        .routes(routes!(email_code::verify))
         .routes(routes!(oauth::get_client))
         .routes(routes!(oauth::authorize))
         .routes(routes!(oauth::token))

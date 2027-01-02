@@ -32,6 +32,7 @@ utoipa-axum = { workspace = true }
 
 [dev-dependencies]
 image = { workspace = true }
+proptest = { workspace = true }
 una-db = { workspace = true }
 una-testkit = { workspace = true }
 

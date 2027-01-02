@@ -2,7 +2,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use una_acl::Acl;
-use una_content::html::{RichText, sanitize};
+use una_content::html::{RichText, sanitize_within};
 use una_content::{Audience, ContentState, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate, search_words};
 use una_identity::{MaybeViewer, Viewer};
@@ -17,6 +17,7 @@ use crate::view::{self, __KIND_PASCAL__};
 use crate::{KIND, SPEC, __MODULE_PASCAL__Settings, permissions};
 
 const MAX_TITLE: usize = 200;
+/// Characters of HTML, as sent and as kept.
 const MAX_TEXT: usize = 50_000;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
@@ -117,14 +118,16 @@ impl Written {
             let message = format!("Use 1 to {MAX_TITLE} characters.");
             errors.push(FieldError::new("title", "invalid_length", message));
         }
-        let body = sanitize(text_html);
-        if body.text.is_empty() {
-            errors.push(FieldError::new("text_html", "empty", "Write something first."));
-        }
-        if text_html.chars().count().max(body.html.chars().count()) > MAX_TEXT {
-            errors.push(FieldError::new("text_html", "too_long", "The text is too long."));
+        let body = sanitize_within(text_html, MAX_TEXT);
+        match &body {
+            None => errors.push(FieldError::new("text_html", "too_long", "The text is too long.")),
+            Some(body) if body.text.is_empty() => {
+                errors.push(FieldError::new("text_html", "empty", "Write something first."));
+            }
+            Some(_) => {}
         }
         if errors.is_empty() {
+            let body = body.unwrap_or_default();
             Ok(Self { title, body })
         } else {
             Err(errors)

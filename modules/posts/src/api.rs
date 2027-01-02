@@ -4,7 +4,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_acl::Acl;
-use una_content::html::{RichText, sanitize};
+use una_content::html::{RichText, is_excerpt, sanitize_within};
 use una_content::{Audience, ContentState, ItemPublished, NewContent, ViewerCtx};
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
@@ -22,6 +22,8 @@ use crate::view::{self, Category, Post};
 use crate::{KIND, PostsSettings, SPEC, permissions};
 
 const SUMMARY_LENGTH: usize = 280;
+/// Characters of HTML, as sent and as kept.
+const MAX_BODY: usize = 200_000;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -155,21 +157,21 @@ fn validate_text(
             "Use 1 to 200 characters.",
         ));
     }
-    if body_html.chars().count() > 200_000 {
-        errors.push(FieldError::new(
+    let body = sanitize_within(body_html, MAX_BODY);
+    match &body {
+        None => errors.push(FieldError::new(
             "body_html",
             "too_long",
             "The body is too long.",
-        ));
-    }
-    let body = sanitize(body_html);
-    if body.text.is_empty() {
-        errors.push(FieldError::new(
+        )),
+        Some(body) if body.text.is_empty() => errors.push(FieldError::new(
             "body_html",
             "empty",
             "Write something first.",
-        ));
+        )),
+        Some(_) => {}
     }
+    let body = body.unwrap_or_default();
     let summary = match summary.map(str::trim) {
         Some(s) if s.chars().count() > 500 => {
             errors.push(FieldError::new(
@@ -483,8 +485,8 @@ async fn update_post(
 /// The summary the post's author wrote. `None` for one that is only the
 /// start of its text: an edit makes that anew from the text it saves.
 fn own_summary(current: &view::Row) -> Option<&str> {
-    let made = sanitize(&current.body_html).excerpt(SUMMARY_LENGTH);
-    (current.summary != made).then_some(&*current.summary)
+    let made = is_excerpt(&current.body_html, &current.summary, SUMMARY_LENGTH);
+    (!made).then_some(&*current.summary)
 }
 
 /// A post's fields after an edit, checked.
@@ -885,4 +887,31 @@ async fn audit_category(
         serde_json::json!({}),
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn codes(body: &str) -> Vec<String> {
+        let errors = validate_text("Title", None, body).err().unwrap_or_default();
+        errors.into_iter().map(|e| e.code).collect()
+    }
+
+    /// The limit is the column's, so what is kept is held to it too: escapes
+    /// and links' `rel` are written by the sanitizer.
+    #[test]
+    fn a_body_its_column_cannot_hold_is_too_long() {
+        for body in [
+            "a".repeat(MAX_BODY + 1),
+            "&".repeat(MAX_BODY / 5 + 1),
+            "<a href=/x>a</a>".repeat(MAX_BODY / 50),
+            // Not read at all, so not found empty either.
+            "<p></p>".repeat(MAX_BODY / 7 + 1),
+        ] {
+            assert_eq!(codes(&body), ["too_long"]);
+        }
+        assert!(codes(&"a".repeat(MAX_BODY)).is_empty());
+        assert_eq!(codes("<p></p>"), ["empty"]);
+    }
 }

@@ -11,6 +11,7 @@ Guides marked **binary** are compiled into `una` and printed by `una docs <name>
 - [access-model.md](access-model.md) (**binary**): member roles, Studio roles, elevations and the audit log
 - [sync-design.md](sync-design.md) (**binary**): prebuilt feeds, the change stream, local-first clients
 - [sign-in-providers.md](sign-in-providers.md): signing in with Google, Microsoft and other providers
+- [threads.md](threads.md): channels in groups, who reads them and who is told
 - [payments.md](payments.md): paid roles and subscriptions through Stripe
 - [i18n-russian.md](i18n-russian.md): the Russian catalog's vocabulary and typography
 - [una-types](../crates/una-types/README.md): content types defined as data

@@ -7,7 +7,7 @@
       "name": "MIT",
       "identifier": "MIT"
     },
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "paths": {
     "/activities/{id}": {
@@ -35815,6 +35815,1350 @@
         ]
       }
     },
+    "/threads/channels": {
+      "get": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "The channels of a group that the viewer may read, in the group's order:\nall of them for its members, and those open to everyone for anyone else\nwhile the group is public.",
+        "operationId": "listThreadChannels",
+        "parameters": [
+          {
+            "name": "context_id",
+            "in": "query",
+            "description": "The group.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "description": "The archived channels, in place of the others.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ThreadChannel"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Makes a channel in a group, as its admin. Staff who manage every group\nmay too, audited.",
+        "operationId": "createThreadChannel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewThreadChannel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadChannel"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Forbidden."
+          },
+          "409": {
+            "description": "`slug_taken` or `channel_limit`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/threads/channels/{id}": {
+      "get": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "A channel the viewer may read.",
+        "operationId": "getThreadChannel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadChannel"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Changes a channel, as an admin of its group. Staff who manage every\ngroup may too, audited.",
+        "operationId": "updateThreadChannel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadChannelChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadChannel"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Forbidden."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`slug_taken`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/channels/{id}/follow": {
+      "put": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Follows a channel: its new threads are told of.",
+        "operationId": "followThreadChannel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Stops following a channel, also one the viewer may no longer read.",
+        "operationId": "unfollowThreadChannel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/channels/{id}/messages": {
+      "get": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "The messages that start a channel's threads. One that was deleted stays\nlisted, without what it said, while it has replies.",
+        "operationId": "listThreadMessages",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How a channel's threads are listed.",
+              "enum": [
+                "newest",
+                "active"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ThreadMessage"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Starts a thread in a channel.",
+        "operationId": "createThreadMessage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewThreadMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadMessage"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`not_a_member`, `admins_only`, `channel_archived` or `permission_denied`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/messages/{id}": {
+      "get": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "A message, with what it answers all the way up and the channel it is in.\nOne that was deleted is still there while it has replies.",
+        "operationId": "getThreadMessage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadMessageInPlace"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Deletes a message: its author, a moderator of its group, or staff. The\nreplies under it stay, and its place with them.",
+        "operationId": "deleteThreadMessage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Forbidden."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Edits a message: its author, while they may post in the group and the\nchannel isn't archived, or staff. What it said before is kept\n(`listThreadRevisions`).",
+        "operationId": "updateThreadMessage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadMessageChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadMessage"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `not_a_member`, `admins_only` or `channel_archived`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`revision_conflict`: someone edited it meanwhile.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/messages/{id}/follow": {
+      "put": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Follows the thread a message heads: every reply under it is told of,\nhowever deep.",
+        "operationId": "followThread",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Stops telling of replies under a message, also while a message above it\nis followed. Writing there again doesn't undo it; following does.",
+        "operationId": "unfollowThread",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/messages/{id}/replies": {
+      "get": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Direct replies to a message, in the order they were written. Each that\nhas replies heads a thread of its own, listed the same way.",
+        "operationId": "listThreadReplies",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ThreadMessage"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Replies to a message, which may be a reply itself.",
+        "operationId": "createThreadReply",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewThreadMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadMessage"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`not_a_member`, `admins_only`, `channel_archived` or `permission_denied`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`thread_too_deep`, or `message_under_review`: a moderator hasn't approved it yet.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/messages/{id}/revisions": {
+      "get": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "What a message says and said, the last revision first, for whoever may\nread it.",
+        "operationId": "listThreadRevisions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ThreadRevision"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/types": {
       "get": {
         "tags": [
@@ -48284,6 +49628,75 @@
           }
         }
       },
+      "NewThreadChannel": {
+        "type": "object",
+        "required": [
+          "context_id",
+          "slug",
+          "name"
+        ],
+        "properties": {
+          "context_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The group to make it in."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Its name in addresses, unique in the group: 1 to 60 lowercase\nletters, digits and dashes."
+          },
+          "name": {
+            "type": "string",
+            "description": "1 to 80 characters."
+          },
+          "purpose": {
+            "type": "string",
+            "description": "What it is for, up to 500 characters."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "readers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadReaders",
+                "description": "`members` unless given."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "starters": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadStarters",
+                "description": "`members` unless given."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "NewThreadMessage": {
+        "type": "object",
+        "description": "A message says something, or shows something, or both.",
+        "properties": {
+          "body_html": {
+            "type": "string",
+            "description": "Rich text, up to 40,000 characters; sanitized to an allowlist of\nformatting tags. May be empty when there are uploads."
+          },
+          "media_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Uploads of the author's, in order."
+          }
+        }
+      },
       "NewTypeItem": {
         "type": "object",
         "required": [
@@ -48502,6 +49915,12 @@
             "$ref": "#/components/schemas/SocialReplyNotification"
           },
           {
+            "$ref": "#/components/schemas/ThreadsReplyNotification"
+          },
+          {
+            "$ref": "#/components/schemas/ThreadsStartedNotification"
+          },
+          {
             "$ref": "#/components/schemas/TimelineRepostedNotification"
           }
         ],
@@ -48522,6 +49941,8 @@
             "social.mentioned": "#/components/schemas/SocialMentionedNotification",
             "social.reacted": "#/components/schemas/SocialReactedNotification",
             "social.reply": "#/components/schemas/SocialReplyNotification",
+            "threads.reply": "#/components/schemas/ThreadsReplyNotification",
+            "threads.started": "#/components/schemas/ThreadsStartedNotification",
             "timeline.reposted": "#/components/schemas/TimelineRepostedNotification"
           }
         }
@@ -50354,6 +51775,29 @@
           }
         }
       },
+      "Page_ThreadChannel": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadChannel"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
       "Page_ThreadInfo": {
         "type": "object",
         "description": "A page of results.",
@@ -50366,6 +51810,52 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ThreadInfo"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
+      "Page_ThreadMessage": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadMessage"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
+      "Page_ThreadRevision": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadRevision"
             }
           },
           "next_cursor": {
@@ -51217,6 +52707,8 @@
           "blocked",
           "category_not_empty",
           "category_taken",
+          "channel_archived",
+          "channel_limit",
           "comments_closed",
           "confirm_with_password",
           "confirmation_required",
@@ -51286,6 +52778,7 @@
           "last_sign_in_method",
           "locale_not_served",
           "malformed_json",
+          "message_under_review",
           "missing_dependency",
           "not_a_group",
           "not_a_member",
@@ -51366,6 +52859,7 @@
           "system_page_path",
           "talk_too_large",
           "thread_full",
+          "thread_too_deep",
           "timeout",
           "too_large",
           "too_many_filters",
@@ -54939,6 +56433,169 @@
         },
         "description": "Where a menu item leads."
       },
+      "ThreadChannel": {
+        "type": "object",
+        "required": [
+          "id",
+          "context_id",
+          "slug",
+          "name",
+          "purpose",
+          "position",
+          "readers",
+          "starters",
+          "created_at",
+          "updated_at",
+          "archived_at",
+          "viewer"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "context_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The group it is in."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Its name in addresses, unique in its group."
+          },
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "description": "What it is for; empty when nobody said."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Channels are listed by this, then by when they were made."
+          },
+          "readers": {
+            "$ref": "#/components/schemas/ThreadReaders"
+          },
+          "starters": {
+            "$ref": "#/components/schemas/ThreadStarters"
+          },
+          "archived_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "An archived channel is read and written in no more."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadChannelViewer",
+                "description": "`null` for guests."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ThreadChannelChanges": {
+        "type": "object",
+        "description": "Fields to change; omitted ones stay.",
+        "properties": {
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 60 lowercase letters, digits and dashes."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 80 characters."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 500 characters."
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "readers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadReaders"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "starters": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadStarters"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "archived": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` closes it to new messages and edits; `false` opens it again."
+          }
+        }
+      },
+      "ThreadChannelViewer": {
+        "type": "object",
+        "description": "What the signed-in viewer may do in a channel.",
+        "required": [
+          "can_start",
+          "can_reply",
+          "can_manage",
+          "following"
+        ],
+        "properties": {
+          "can_start": {
+            "type": "boolean",
+            "description": "Start a thread."
+          },
+          "can_reply": {
+            "type": "boolean"
+          },
+          "can_manage": {
+            "type": "boolean",
+            "description": "Change the channel, as an admin of its group."
+          },
+          "following": {
+            "type": "boolean",
+            "description": "Whether they are told of new threads in it."
+          }
+        }
+      },
       "ThreadInfo": {
         "type": "object",
         "required": [
@@ -54963,6 +56620,281 @@
             "format": "date-time"
           }
         }
+      },
+      "ThreadMessage": {
+        "type": "object",
+        "description": "A message in its place: what it answers, and what answers it. The first\none heads a thread, and so does every reply that has replies.",
+        "required": [
+          "id",
+          "channel_id",
+          "root_id",
+          "depth",
+          "replies",
+          "active_at",
+          "created_at",
+          "parent_id",
+          "message",
+          "following"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "channel_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The message it replies to; `null` for one that starts a thread."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "root_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The message that started the thread: itself when it did."
+          },
+          "depth": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 for one that starts a thread, 1 for a reply to it, and so on."
+          },
+          "message": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadMessageContent",
+                "description": "What it says; `null` once it was deleted, or where the viewer may not\nread it. Its place stays for the replies under it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replies": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Direct replies."
+          },
+          "following": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the viewer is told of what is written under it, for following\nit or a thread it is in; `null` for guests."
+          },
+          "active_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was written or, of one that starts a thread, when the last\nreply was, however deep."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ThreadMessageChanges": {
+        "type": "object",
+        "description": "An edit. Fields left out stay.",
+        "required": [
+          "expected_revision"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The revision the edit was made from. When the message has been\nedited since, nothing changes and the answer is `409\nrevision_conflict`."
+          },
+          "body_html": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Rich text, up to 40,000 characters."
+          },
+          "media_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "All its uploads from now on, in order: those it keeps and new ones."
+          }
+        }
+      },
+      "ThreadMessageContent": {
+        "type": "object",
+        "required": [
+          "body_html",
+          "media",
+          "links",
+          "revision",
+          "moderation",
+          "reactions",
+          "author",
+          "edited_at",
+          "viewer"
+        ],
+        "properties": {
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body_html": {
+            "type": "string",
+            "description": "Sanitized HTML; empty when it is only its uploads."
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            },
+            "description": "Its uploads, in order."
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkPreview"
+            },
+            "description": "Previews of links in the text."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1, and one more with each edit. An edit names the one it was made\nfrom."
+          },
+          "edited_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "moderation": {
+            "$ref": "#/components/schemas/Moderation",
+            "description": "`pending` while it waits for a moderator, which only its author is\nshown."
+          },
+          "reactions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemViewer",
+                "description": "`null` for guests."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ThreadMessageInPlace": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ThreadMessage"
+          },
+          {
+            "type": "object",
+            "required": [
+              "ancestors",
+              "channel"
+            ],
+            "properties": {
+              "ancestors": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ThreadMessage"
+                },
+                "description": "The way down to it: the message that started the thread first, the\none it replies to last."
+              },
+              "channel": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ThreadChannel",
+                    "description": "`null` for someone who may read the message and not its channel: its\nauthor after leaving the group, a moderator it was reported to."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A message, where it is."
+      },
+      "ThreadReaders": {
+        "type": "string",
+        "description": "Who reads a channel.",
+        "enum": [
+          "members",
+          "everyone"
+        ]
+      },
+      "ThreadRevision": {
+        "type": "object",
+        "description": "What a message said at one time.",
+        "required": [
+          "revision",
+          "body_html",
+          "media",
+          "created_at",
+          "edited_by"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "body_html": {
+            "type": "string",
+            "description": "Sanitized HTML."
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            }
+          },
+          "edited_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "Who wrote it: the author, or staff."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ThreadStarters": {
+        "type": "string",
+        "description": "Who starts threads in a channel. Whoever may post in the group replies.",
+        "enum": [
+          "members",
+          "admins"
+        ]
       },
       "ThreadView": {
         "type": "object",
@@ -63248,6 +65180,209 @@
         },
         "description": "Someone replied to the recipient's comment."
       },
+      "ThreadReplyNote": {
+        "type": "object",
+        "description": "What a `threads.reply` notification carries. It is about the message the\nrecipient follows or, where that was deleted, about the reply.",
+        "required": [
+          "channel_id",
+          "thread_id",
+          "message_id"
+        ],
+        "properties": {
+          "channel_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "thread_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The message the recipient follows."
+          },
+          "message_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The reply."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ThreadsReplyNotification": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "actors",
+          "data",
+          "read",
+          "created_at",
+          "updated_at",
+          "actor",
+          "object_id",
+          "item"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "threads.reply"
+            ]
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "The latest actor; null for a notice of the site's own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many actors this notification stands for."
+          },
+          "object_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/ThreadReplyNote"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "Someone replied in a thread the recipient follows."
+      },
+      "ThreadStartedNote": {
+        "type": "object",
+        "description": "What a `threads.started` notification carries. It is about the message\nthat starts the thread.",
+        "required": [
+          "channel_id",
+          "channel",
+          "message_id"
+        ],
+        "properties": {
+          "channel_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "channel": {
+            "type": "string",
+            "description": "The channel's name when the thread was started."
+          },
+          "message_id": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ThreadsStartedNotification": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "actors",
+          "data",
+          "read",
+          "created_at",
+          "updated_at",
+          "actor",
+          "object_id",
+          "item"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "threads.started"
+            ]
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "The latest actor; null for a notice of the site's own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many actors this notification stands for."
+          },
+          "object_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/ThreadStartedNote"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "Someone started a thread in a channel the recipient follows."
+      },
       "RepostNote": {
         "type": "object",
         "description": "What a `timeline.reposted` notification carries.",
@@ -64489,6 +66624,10 @@
       "description": "Direct and group conversations."
     },
     {
+      "name": "threads",
+      "description": "Channels in a group, threads and replies at any depth, their revisions and following."
+    },
+    {
       "name": "payments",
       "description": "What the site sells, checkout through the payment provider, and orders."
     },
@@ -64718,6 +66857,12 @@
     },
     "payments.renewal_ahead": {
       "description": "The recipient's subscription will soon be charged."
+    },
+    "threads.reply": {
+      "description": "Someone replied in a thread the recipient follows."
+    },
+    "threads.started": {
+      "description": "Someone started a thread in a channel the recipient follows."
     }
   },
   "x-una-sync-types": {

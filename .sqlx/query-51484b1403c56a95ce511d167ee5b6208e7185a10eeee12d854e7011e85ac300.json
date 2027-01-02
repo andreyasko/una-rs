@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.revision, r.body_html, r.body_text, r.media_ids AS \"media_ids: Vec<Id>\"\n           FROM thread_messages m JOIN thread_revisions r ON r.message_id = m.id AND r.revision = m.revision\n           WHERE m.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revision",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "thread_revisions",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "body_html",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "thread_revisions",
+            "name": "body_html"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "body_text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "thread_revisions",
+            "name": "body_text"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "media_ids: Vec<Id>",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "thread_revisions",
+            "name": "media_ids"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "51484b1403c56a95ce511d167ee5b6208e7185a10eeee12d854e7011e85ac300"
+}

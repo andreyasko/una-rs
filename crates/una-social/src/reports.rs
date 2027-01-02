@@ -785,7 +785,7 @@ async fn pending(
     // before the cards are served.
     let ctx = ViewerCtx::load(&state, &MaybeViewer(Some(viewer.clone()))).await?;
     let ids: Vec<Id> = page.items.iter().map(|r| r.id).collect();
-    let shown = una_content::audience_shows(state.db(), &ctx, &ids).await?;
+    let shown = una_content::audience_shows(&state, &ctx, &ids).await?;
     let past: Vec<(String, una_acl::Subject)> = page
         .items
         .iter()

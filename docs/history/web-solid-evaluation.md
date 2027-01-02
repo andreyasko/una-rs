@@ -2,7 +2,7 @@
 
 > **Status:** history. The web app was built on Solid 2, with a router of its own and UI SDK: [web-frame.md](../web-frame.md) and [web-ui-sdk.md](../web-ui-sdk.md) say how it is.
 
-Measured on 20 Nov 2026 with a spike in [`spike/solid/`](https://github.com/andreyasko/una-rs/blob/c69a8d426ccb3c439496405065438ceec27145b6/spike/solid/README.md)
+Measured on 20 Nov 2026 with a spike in [`spike/solid/`](https://github.com/unacms/una-rs/blob/c69a8d426ccb3c439496405065438ceec27145b6/spike/solid/README.md)
 (removed since; the link goes to the last commit that had it).
 It's one Solid 2 app holding the member app and a Studio section. una-rs serves
 it on its own origin, renders a public post as HTML, and the client then takes

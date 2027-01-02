@@ -25,6 +25,7 @@ full = [
     "agents",
     "messages",
     "payments",
+    "threads",
 ]
 groups = ["dep:una-groups"]
 posts = ["dep:una-posts"]
@@ -38,6 +39,7 @@ events = ["dep:una-events"]
 agents = ["dep:una-agents"]
 messages = ["dep:una-messages"]
 payments = ["dep:una-payments"]
+threads = ["dep:una-threads", "groups"]
 # Builds the web app (web/dist) into the binary: docs/operations.md, "The web app".
 embed-web = ["una-web/embed"]
 # Exports OpenTelemetry traces when an endpoint is set: docs/operations.md, "Traces".
@@ -73,6 +75,7 @@ una-posts = { workspace = true, optional = true }
 una-realtime = { workspace = true }
 una-search = { workspace = true }
 una-social = { workspace = true }
+una-threads = { workspace = true, optional = true }
 una-timeline = { workspace = true, optional = true }
 una-types = { workspace = true }
 una-web = { workspace = true }

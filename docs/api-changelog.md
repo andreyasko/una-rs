@@ -15,6 +15,23 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Fixed: `Media.width` and `height` of a video filmed upright on a phone are
+  the size it shows at, as those of its `mp4` and `poster` in
+  `Media.variants` already were. They were those of the frames as stored, on
+  their side. Videos already stored are not changed.
+
+## 0.7.0 (31 December 2026)
+
+- New: threads. A group's admins make channels (`listThreadChannels`,
+  `createThreadChannel`), a message starts a thread in one
+  (`createThreadMessage`), and every reply takes replies of its own
+  (`createThreadReply`, `listThreadReplies`). An edit names the revision it
+  was made from and keeps the one before (`updateThreadMessage`,
+  `listThreadRevisions`). `followThread` and `followThreadChannel` say what
+  to be told of, in the notifications `threads.reply` and
+  `threads.started`. The new problem codes are `channel_archived`,
+  `channel_limit`, `message_under_review` and `thread_too_deep`. How it
+  works is in [threads.md](threads.md).
 - Changed: the starting site's dashboard page (`/dashboard`) is for everyone
   signed in, not members alone. `resolvePage` at `/` answers it, rather than
   the guests' page, for an account whose email isn't confirmed yet, a profile
@@ -62,10 +79,6 @@ before, and by reading the commits between them.
   `invalid_characters`, where a route that didn't check for one itself was
   `500 internal`. `chatWithAgent` refuses one before it answers, and a link's
   preview shows a page's as U+FFFD.
-- Fixed: `Media.width` and `height` of a video filmed upright on a phone are
-  the size it shows at, as those of its `mp4` and `poster` in
-  `Media.variants` already were. They were those of the frames as stored, on
-  their side. Videos already stored are not changed.
 - New: `ResolvedBlock.from_path`: whether a segment of the page's path is
   among the block's parameters, so that it is about what the address names. A
   person's, a group's or an item's own block that says so is what the page is

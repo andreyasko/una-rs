@@ -776,7 +776,7 @@ pub(crate) async fn still_wanted(
         let Some(ctx) = crate::recipients::recipient_ctx(state, profile).await? else {
             return Ok(Wanted::default());
         };
-        una_content::visible_ids(state.db(), &ctx, &objects)
+        una_content::visible_ids(state, &ctx, &objects)
             .await?
             .into_iter()
             .collect()

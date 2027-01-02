@@ -39,7 +39,7 @@ async fn record_reads(
         .collect();
     asked.sort_unstable();
     asked.dedup();
-    let seen: HashSet<Id> = una_content::audience_shows(state.db(), ctx, &asked)
+    let seen: HashSet<Id> = una_content::audience_shows(state, ctx, &asked)
         .await?
         .into_iter()
         .collect();
@@ -308,6 +308,11 @@ async fn hidden_by_own_block(
         .unwrap_or_default();
     let picked = item.audience == una_content::Audience::Selected
         && una_content::picked(&mut conn, item.id, me).await?;
+    let gate = item.gate.is_some()
+        && state
+            .ext::<una_content::Gates>()
+            .opens(&mut conn, ctx, &item)
+            .await?;
     let seen = una_content::can_view(
         ctx,
         &item,
@@ -316,6 +321,7 @@ async fn hidden_by_own_block(
             friends_with_author: ties.friends,
             blocked: false,
             picked,
+            gate,
         },
     );
     if !seen {

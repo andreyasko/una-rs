@@ -34,13 +34,15 @@ This page says what is built and what is left. How una-rs works is in [architect
 | **M12 Core gaps** | Polls, link previews, video transcoding, invitations, a spam check | Done |
 | **M13 Media** | Photos, videos, files, albums | Done |
 | **M14 Events and spaces** | Events, spaces, channels | In part: events are built; spaces and channels aren't started |
+| **Threads** | Channels in groups, where every reply can head a thread of its own | In progress: the API is in 0.7.0 ([threads.md](threads.md)); the web app's pages are left |
+| **Workspaces** | Several communities on one server that know nothing of each other, each with its members, roles and guests; off by default | In progress: nothing is merged yet |
 | **M15 Messaging** | Private and group conversations | Done; calls come later |
 | **M16 Payments** | Prices and checkout for paid roles, subscriptions, refunds, sellers | In progress: PAY1, PAY2, PAY2b and the refunds of PAY3 are built against a fake of Stripe's API and haven't run in Stripe's test mode ([payments.md](payments.md)) |
 | **M17 Paid content** | Donations, ads, market, jobs, courses and classes, paid group roles | Not started; needs M16 |
 | **Web client** | The Solid 2 app in `web/` that una-rs serves: Studio, guests' pages rendered by the server, the member app, offline | Built ([web-frame.md](web-frame.md), [web-public.md](web-public.md), [web-member.md](web-member.md), [web-offline.md](web-offline.md)). Pages it doesn't answer yet go to NEO web, or say they aren't here. |
 | **Sign-in providers** | Signing in with OpenID Connect and OAuth providers | In progress: O1 to O4 are built; Apple, native apps and the import of linked accounts aren't ([sign-in-providers.md](sign-in-providers.md)) |
 | **Native and desktop apps** | `desktop/`, `ios/`, `android/` | Early |
-| **Deploy** | Images, health checks, migrations as a release step, and a staging run on Linux before the first site moves | In part: the server's image is built from the `Dockerfile`, and a release's tag will publish it ([operations.md](operations.md#the-image)) |
+| **Deploy** | Images, health checks, migrations as a release step, and a staging run on Linux before the first site moves | In part: the server's image is built from the `Dockerfile`, and a release's tag publishes it, 0.7.0 first ([operations.md](operations.md#the-image)) |
 
 The web app was planned on Solid Router. It has a small router of its own (`web/src/app/router.tsx`) since, for what a first visit downloads.
 

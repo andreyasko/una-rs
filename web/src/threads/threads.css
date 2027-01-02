@@ -1,0 +1,153 @@
+/*
+ * Threads (docs/web-member-threads.md). Loaded with their chunk, never by a
+ * guest. The screen's own width decides the layout (a container query): from
+ * 960 px three columns, each scrolling on its own; from 680 px the channels
+ * beside the open channel or the open thread; below, one at a time. Every
+ * group's threads (`threads-all`) are the same with no channel between: the
+ * list stands where the channels do. What is not shown keeps its place in the grid, hidden, so a channel
+ * is where its reader left it when the thread is closed.
+ */
+.threads-room { container-type: inline-size; container-name: threads; }
+.threads {
+    display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+    block-size: calc(100dvh - var(--threads-top, var(--bar-height)));
+    min-block-size: 360px;
+}
+.threads > section { grid-area: 1 / 1; min-inline-size: 0; min-block-size: 0; }
+.threads-channels { overflow-y: auto; }
+.threads-channel, .threads-thread { display: flex; flex-direction: column; overflow: hidden; }
+.threads-empty { margin: auto; display: grid; gap: var(--space-3); justify-items: center; padding: var(--space-6); text-align: center; color: var(--muted); }
+
+@container threads (max-width: 679px) {
+    .threads[data-pane='channels'] { block-size: auto; min-block-size: 0; }
+    .threads[data-pane='channels'] > :not(.threads-channels) { display: none; }
+    .threads:not([data-pane='channels']) > .threads-channels,
+    .threads[data-pane='channel'] > .threads-thread,
+    .threads[data-pane='thread'] > .threads-channel { visibility: hidden; }
+}
+@container threads (min-width: 680px) {
+    /* A width the viewer dragged (widths.tsx) is held to a share of the screen, so what is read has the most room. */
+    .threads { --threads-first: min(var(--threads-channels, 220px), max(220px, 30%)); grid-template-columns: var(--threads-first) minmax(0, 1fr); }
+    .threads-all { --threads-first: min(var(--threads-list, 280px), max(280px, 45%)); }
+    .threads-channels { border-inline-end: 1px solid var(--line); }
+    .threads > :not(.threads-channels) { grid-area: 1 / 2; }
+    .threads-channel .tpane-back, .threads-all .tpane-back { display: none; }
+    /* View transitions (docs/web-transitions.md): the columns stay where they are and each one that changed crossfades;
+       one at a time (no names) the page slides as a route does. */
+    :root[data-vt] .threads-channels { view-transition-name: vt-channels; }
+    :root[data-vt]:not([data-vt~='list']) .threads-channel { view-transition-name: vt-channel; }
+    :root[data-vt]:not([data-vt~='list']) .threads-thread { view-transition-name: vt-thread; }
+}
+@container threads (min-width: 680px) and (max-width: 959px) {
+    .threads:not([data-pane='thread'], .threads-all) > .threads-thread,
+    .threads[data-pane='thread'] > .threads-channel { visibility: hidden; }
+}
+@container threads (min-width: 960px) {
+    .threads:not(.threads-all) { grid-template-columns: var(--threads-first) minmax(0, 1fr) min(var(--threads-thread, clamp(320px, 38%, 720px)), max(320px, 100% - var(--threads-first) - 320px)); }
+    .threads:not(.threads-all) > .threads-thread { grid-area: 1 / 3; border-inline-start: 1px solid var(--line); }
+    .threads:not(.threads-all) .tpane-back { display: none; }
+    .threads-all { --threads-first: min(var(--threads-list, 360px), max(360px, 45%)); }
+}
+/* The edges (widths.tsx), over the line between two columns and in no track of their own, so nothing moves when they come. */
+.threads > .threads-edge { z-index: 1; }
+.threads > .threads-edge[data-at='start'] { grid-area: 1 / 1; justify-self: end; margin-inline-end: -4px; }
+.threads > .threads-edge[data-at='end'] { grid-area: 1 / 3; justify-self: start; margin-inline-start: -4px; }
+@container threads (max-width: 679px) {
+    .threads > .threads-edge { display: none; }
+}
+@container threads (max-width: 959px) {
+    .threads > .threads-edge[data-at='end'] { display: none; }
+}
+/* The list's own change, its view, crossfades the list alone, and nothing beside it. */
+:root[data-vt~='list'] .threads-channels { view-transition-name: vt-channels; }
+::view-transition-group(vt-channels), :root:not([data-vt~='list'])::view-transition-new(vt-channels) { animation: none; }
+:root:not([data-vt~='list'])::view-transition-old(vt-channels) { display: none; }
+
+/* Phones: in a channel or a thread the composer takes the phone bar's place. */
+@media (max-width: 640px) {
+    body:has(.threads:not([data-pane='channels'])) .tabbar { display: none; }
+    body:has(.threads:not([data-pane='channels'])) .shell[data-phone-bar] { padding-block-end: 0; }
+}
+
+/* The head of the first column (head.tsx): a section's header, at the column's width. Search takes the title's room, as on a phone. */
+.threads-head { --head-size: var(--control-sm); --head-dur: 240ms; --head-ease: cubic-bezier(0.22, 1, 0.36, 1); flex-wrap: nowrap; gap: var(--space-1); }
+.threads-head > .page-head-lead { gap: var(--space-2); }
+/* Narrower than a section's: "Threads" is whole at the column's least width. */
+.threads-head > .page-head-actions { gap: var(--space-1); }
+.threads-head .page-head-title { font-size: var(--text-xl); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.threads-head:has(.page-head-search) > .page-head-lead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.threads-head > .page-head-actions:has(> .page-head-search), .threads-head .page-head-search { flex: 1 1 auto; }
+
+/* The channels. */
+.tch { display: grid; gap: var(--space-2); padding: var(--space-3); align-content: start; }
+.tch-back { display: flex; align-items: center; gap: var(--space-2); min-block-size: var(--control-sm); color: var(--muted); font-size: var(--text-s); text-decoration: none; min-inline-size: 0; }
+.tch-back:hover { color: var(--text); }
+.tch-back > span, .tch-list a > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
+.tch-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.tch-list a { display: flex; align-items: center; gap: var(--space-2); min-block-size: var(--row-menu-height); padding-inline: var(--space-2); border-radius: var(--radius-row); color: inherit; font-weight: 500; text-decoration: none; min-inline-size: 0; }
+.tch-list a > .icon { color: var(--muted); }
+.tch-list a:hover:not([aria-current='page']) { background: var(--row-hover); }
+.tch-list a[aria-current='page'] { background: var(--accent-soft); color: var(--accent-strong); }
+.tch-list a[aria-current='page'] > .icon { color: inherit; }
+.tch-archived { display: grid; gap: var(--space-2); justify-items: start; }
+.tch-archived > :not(button) { inline-size: 100%; }
+
+/* Every group's threads. */
+.tall { display: grid; gap: var(--space-2); padding: var(--space-3); align-content: start; }
+/* Display stays at the line's start; the tabs scroll by it where they don't fit. */
+.tall-filters { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+.tall-filters > .list-views-tools, .tall-filters > .button { flex: none; }
+.tall-filters > .u-tabs { flex: 0 1 auto; min-inline-size: 0; }
+.tall-filters > .button { margin-inline-start: auto; }
+.tall-failed { display: grid; gap: var(--space-2); justify-items: start; }
+.tall-empty { margin: 0; padding: var(--space-4) var(--space-2); }
+.tall-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.trow a { display: grid; line-height: 1.35; padding: var(--space-2); border-radius: var(--radius-row); color: inherit; text-decoration: none; min-inline-size: 0; }
+.trow a:hover:not([aria-current='page']) { background: var(--row-hover); }
+.trow a[aria-current='page'] { background: var(--accent-soft); }
+/* Two lines, and still a finger's height. */
+.tall[data-view='compact'] .trow a { padding-block: var(--space-1); min-block-size: var(--control-md, 44px); align-content: center; }
+.trow-line { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+.trow-text { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trow-small { font-size: var(--text-xs); color: var(--muted); }
+.trow-small time { flex: none; }
+.trow-title { font-weight: 500; }
+.trow[data-unread] .trow-title { font-weight: 700; }
+.trow .dot { flex: none; min-inline-size: 9px; block-size: 9px; padding: 0; }
+
+/* A column: its header, what scrolls, the composer at its foot. */
+.tpane { display: flex; flex-direction: column; flex: 1; min-block-size: 0; }
+.tpane-head { display: flex; align-items: center; gap: var(--space-2); min-block-size: 64px; padding: var(--space-2) var(--space-3); border-block-end: 1px solid var(--line); min-inline-size: 0; }
+.tpane-words { display: grid; flex: 1; min-inline-size: 0; }
+.tpane-words > * { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpane-words :is(h1, h2) { font-size: var(--text-l); }
+.tpane-words p { font-size: var(--text-xs); }
+.tpane-head .button[aria-pressed='true'] > .icon { fill: currentColor; }
+.tpane-scroll { flex: 1; min-block-size: 0; overflow-y: auto; overflow-anchor: none; padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
+.tpane-more { align-self: center; flex: none; }
+.tpane-empty { margin: auto; padding: var(--space-5); text-align: center; }
+.tpane-line { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-xs); color: var(--muted); }
+.tpane-line::after { content: ''; flex: 1; border-block-start: 1px solid var(--line); }
+.tmsgs { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+/* A channel's newest are at its foot, by the composer, however few there are. */
+.threads-channel .tmsgs { margin-block-start: auto; }
+
+/* A new thread. */
+.tnew { gap: var(--space-3); }
+.tnew p { margin: 0; }
+.tnew-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-3); }
+
+/* A message. */
+.tmsg { display: flex; gap: var(--space-3); padding: var(--space-2); border-radius: var(--radius-row); min-inline-size: 0; }
+.tmsg[data-open] { background: var(--accent-soft); }
+.tmsg .face { inline-size: var(--avatar-sm); block-size: var(--avatar-sm); }
+.tmsg-main { display: grid; gap: var(--space-1); flex: 1; min-inline-size: 0; align-content: start; }
+.tmsg-main > p { margin: 0; }
+.tmsg-by { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); font-size: var(--text-s); color: var(--muted); }
+.tmsg-by .author { color: var(--fg); font-weight: 600; text-decoration: none; }
+.tmsg-by .when { color: inherit; }
+.tmsg-body { overflow-wrap: anywhere; }
+.tmsg-body > :last-child { margin-block-end: 0; }
+.tmsg-main .social-bar { margin-block-start: var(--space-1); }
+.tmsg-edit { display: grid; gap: var(--space-2); }
+.tmsg-edit p { margin: 0; }

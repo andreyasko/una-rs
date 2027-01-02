@@ -1,6 +1,7 @@
 //! `threads.json` in a member's export: every message the account's profiles
-//! wrote, with all it said, and where, and what they follow. The item itself (its state, its
-//! dates) is in `content.json`, its uploads in `media.json`.
+//! wrote, with all it said, and where, what they follow, and how far they
+//! read. The item itself (its state, its dates) is in `content.json`, its
+//! uploads in `media.json`.
 
 use futures::future::BoxFuture;
 use una_core::Result;
@@ -50,7 +51,12 @@ impl ExportSource for ThreadsExport {
                                        'profile', f.profile_id::text, 'message', f.message_id::text,
                                        'following', f.following, 'at', f.created_at)
                                        ORDER BY f.profile_id, f.message_id), '[]')
-                                   FROM thread_follows f WHERE f.profile_id = ANY($1))) AS "rows!""#,
+                                   FROM thread_follows f WHERE f.profile_id = ANY($1)),
+                       'read', (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                                    'profile', k.profile_id::text, 'thread', k.thread_id::text,
+                                    'told', k.last_at, 'to', k.read_at)
+                                    ORDER BY k.profile_id, k.thread_id), '[]')
+                                FROM thread_marks k WHERE k.profile_id = ANY($1))) AS "rows!""#,
                 &scope.profile_ids(),
             )
             .fetch_one(state.db().rw())

@@ -141,25 +141,6 @@
 .msg-pending-actions { display: flex; gap: var(--space-1); }
 .msg[data-ui='message-pending'][data-state='sending'] .msg-bubble { opacity: 0.75; }
 
-/* The composer. */
-.writer { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); padding-block-end: calc(var(--space-2) + env(safe-area-inset-bottom)); border-block-start: 1px solid var(--line); background: var(--bg); }
-.writer-row { display: flex; align-items: flex-end; gap: var(--space-2); }
-.writer-field { flex: 1; min-inline-size: 0; }
-.writer-field .editor { gap: 4px; }
-.writer-field .editor[data-compact] { grid-template-columns: auto minmax(0, 1fr); align-items: end; }
-/* Compact: the marks, when shown, above the line of toggle and text, so attach, toggle, text and Send stay one row. */
-.writer-field .editor[data-compact] > :not(.editor-tools-toggle) { grid-column: 1 / -1; }
-.writer-field .editor[data-compact] > .editor-tools-toggle { grid-column: 1; grid-row: 2; }
-.writer-field .editor[data-compact] > .editor-text { grid-column: 2; grid-row: 2; }
-.writer-field .editor-tools[hidden] { display: none; }
-.writer-field .editor-text { min-block-size: 40px; max-block-size: calc(8lh + var(--space-4)); overflow-y: auto; }
-.writer-context { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--text-s); padding: var(--space-1) var(--space-2); border-inline-start: 3px solid var(--accent); background: var(--surface-2); border-radius: var(--radius-s); }
-.writer-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.writer-file { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-s); }
-.writer-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; flex: 1; }
-.writer-refused { margin: 0; padding: var(--space-3); border-block-start: 1px solid var(--line); color: var(--muted); text-align: center; }
-.writer-offline { margin: 0; font-size: var(--text-xs); }
-
 /* Details. */
 .thread-details { grid-row: 2; grid-column: 2; overflow-y: auto; border-inline-start: 1px solid var(--line); padding: var(--space-3); display: grid; gap: var(--space-2); align-content: start; background: var(--bg); }
 .details-head { display: flex; justify-content: space-between; align-items: center; }

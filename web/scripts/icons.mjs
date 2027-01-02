@@ -36,6 +36,8 @@ const NAMES = [
     'refresh-ccw-dot', 'circle-user-round', 'star', 'arrow-left', 'bookmark', 'chevron-right', 'eye', 'eye-off', 'folder', 'heart',
     'lock', 'message-square', 'pin', 'repeat-2', 'share-2', 'shield-alert', 'sparkles',
     'check', 'circle-check', 'plus', 'corner-down-right', 'hand', 'mail-check', 'pencil', 'user-check', 'user-round-check', 'user-round-plus',
+    // Threads' (threads/): a new one, and a message nobody has answered.
+    'message-circle-reply',
     // Payments' settings (settings/routes.ts).
     'credit-card',
     // An item's bar (social/actions.tsx): React, before the viewer has.
@@ -46,7 +48,7 @@ const NAMES = [
 // What the navigation draws (frame/nav.tsx): More, Studio, and the icons the seeded menus it may show have or had
 // (`main`, `application`, `visitor`, `tabbar`), as a site may have kept the older ones.
 const NAVIGATION = new Set([
-    'ellipsis', 'wrench', 'house', 'info', 'message-circle', 'rss', 'user', 'users', 'compass', 'file-text', 'messages-square',
+    'ellipsis', 'wrench', 'house', 'info', 'message-circle', 'message-square', 'rss', 'user', 'users', 'compass', 'file-text', 'messages-square',
     'image', 'images', 'camera', 'video', 'film', 'file', 'calendar', 'bell', 'handshake', 'shield-check', 'circle-gauge',
 ]);
 for (const name of NAVIGATION) if (!NAMES.includes(name)) throw new Error(`NAVIGATION has ${name}, which NAMES lacks`);

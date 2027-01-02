@@ -6,6 +6,9 @@
  *
  * app.css draws the columns from `--column-start` and `--column-end`, and holds a width kept on a wide window to a
  * share of this one, so the main column always has the most room; the widths here are read back from what it drew.
+ *
+ * A screen with columns of its own has the same edges (`Edge`): a child of its grid, for its first or last track
+ * (threads/widths.tsx).
  */
 import { createSignal, For, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
@@ -14,23 +17,26 @@ import type { remember as Remember } from '../app/storage';
 import { follow, glow, STEP } from './splitter';
 import './column-edge.css';
 
-/** As index.html takes them. */
-const MIN = 200;
-const MAX = 480;
-
 export type Side = 'start' | 'end';
 /** What the page hands its edges: importing them here would make this chunk wait for the app's entry. */
 type Deps = { t: typeof T; remember: typeof Remember };
+/** A column whose width is dragged: its grid draws it from the custom property `name`, and the browser keeps it as `kept`. */
+export type Column = { at: Side; name: `--${string}`; kept: string; min: number; max: number; ui: string };
 
+/** From 200 to 480 px, as index.html takes them. */
+const COLUMNS: Record<Side, Column> = {
+    start: { at: 'start', name: '--column-start', kept: 'una.column.start', min: 200, max: 480, ui: 'column-edge' },
+    end: { at: 'end', name: '--column-end', kept: 'una.column.end', min: 200, max: 480, ui: 'column-edge' },
+};
 const SIDES: Record<string, Side[]> = { sidebar_left: ['start'], sidebar_right: ['end'], three_columns: ['start', 'end'] };
 
 /** A page's edges, by its layout. */
 export function Edges(props: Deps & { layout: string }): JSX.Element {
-    return <For each={SIDES[props.layout] ?? []}>{(at) => <Edge t={props.t} remember={props.remember} at={at} />}</For>;
+    return <For each={SIDES[props.layout] ?? []}>{(at) => <Edge t={props.t} remember={props.remember} column={COLUMNS[at]} label={props.t(at === 'start' ? 'web.column.width_start' : 'web.column.width_end')} />}</For>;
 }
 
 const root = document.documentElement;
-const set = (at: Side, px: number | null) => (px === null ? root.style.removeProperty(`--column-${at}`) : root.style.setProperty(`--column-${at}`, `${px}px`));
+const set = (c: Column, px: number | null) => (px === null ? root.style.removeProperty(c.name) : root.style.setProperty(c.name, `${px}px`));
 
 /** The width the page drew the column at. */
 function drawn(page: HTMLElement, at: Side): number {
@@ -39,28 +45,29 @@ function drawn(page: HTMLElement, at: Side): number {
 }
 
 /** The widest this page draws it: asked of the style sheet, which holds it to a share of the page. */
-function widest(page: HTMLElement, at: Side): number {
-    const was = root.style.getPropertyValue(`--column-${at}`);
-    set(at, MAX);
-    const most = drawn(page, at);
-    if (was) root.style.setProperty(`--column-${at}`, was);
-    else set(at, null);
+function widest(page: HTMLElement, c: Column): number {
+    const was = root.style.getPropertyValue(c.name);
+    set(c, c.max);
+    const most = drawn(page, c.at);
+    if (was) root.style.setProperty(c.name, was);
+    else set(c, null);
     return most;
 }
 
-function Edge(props: Deps & { at: Side }): JSX.Element {
-    const { t, remember, at } = props;
+export function Edge(props: Deps & { column: Column; label: string }): JSX.Element {
+    const { t, remember, column } = props;
+    const { at, min } = column;
     // What it says of itself. A drag and a key go by `width` and `most`: a signal's write is read back only later, and
     // one that starts as the edge comes, before the observer's measure, would take the column to be 0 px wide.
     const [now, setNow] = createSignal(0);
-    const [max, setMax] = createSignal(MAX);
+    const [max, setMax] = createSignal(column.max);
     let width = 0;
-    let most = MAX;
+    let most = column.max;
     let edge!: HTMLElement;
     const page = () => edge.parentElement!;
     const measure = () => {
         if (!edge.isConnected || !edge.offsetParent) return;
-        setMax((most = widest(page(), at)));
+        setMax((most = widest(page(), column)));
         setNow((width = drawn(page(), at)));
     };
     // The page is as wide as the window and the sidebar leave it: measured where that comes to rest, not on the way.
@@ -71,14 +78,14 @@ function Edge(props: Deps & { at: Side }): JSX.Element {
     });
     onCleanup(() => (clearTimeout(rest), sized.disconnect()));
     const apply = (px: number, keep: boolean) => {
-        width = Math.round(Math.min(most, Math.max(MIN, px)));
-        set(at, width);
+        width = Math.round(Math.min(most, Math.max(min, px)));
+        set(column, width);
         setNow(width);
-        if (keep) remember(`una.column.${at}`, String(width));
+        if (keep) remember(column.kept, String(width));
     };
     const reset = () => {
-        set(at, null);
-        remember(`una.column.${at}`, null);
+        set(column, null);
+        remember(column.kept, null);
         setNow((width = drawn(page(), at)));
     };
     /** 1 when moving right widens the column. */
@@ -100,7 +107,7 @@ function Edge(props: Deps & { at: Side }): JSX.Element {
         const to =
             e.key === 'ArrowRight' ? width + right() * STEP
             : e.key === 'ArrowLeft' ? width - right() * STEP
-            : e.key === 'Home' ? MIN
+            : e.key === 'Home' ? min
             : e.key === 'End' ? most
             : null;
         if (to === null && e.key !== 'Enter') return;
@@ -114,14 +121,14 @@ function Edge(props: Deps & { at: Side }): JSX.Element {
                 edge = el;
                 queueMicrotask(() => edge.parentElement && sized.observe(edge.parentElement));
             }}
-            class="splitter column-edge"
+            class={`splitter ${column.ui}`}
             role="separator"
             tabindex="0"
-            data-ui="column-edge"
+            data-ui={column.ui}
             data-at={at}
             aria-orientation="vertical"
-            aria-label={t(at === 'start' ? 'web.column.width_start' : 'web.column.width_end')}
-            aria-valuemin={MIN}
+            aria-label={props.label}
+            aria-valuemin={min}
             aria-valuemax={max()}
             aria-valuenow={now()}
             title={t('web.column.width_hint')}

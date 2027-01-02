@@ -10,8 +10,8 @@
  *   group's join policy: Join, Ask to join, Cancel request, Leave. An
  *   invitation is a line of its own with Accept and Decline; a ban and an
  *   invite-only group say so instead of offering a button that would fail.
- * - Invite (for those `viewer.can_invite` says may) and Group chat (for
- *   members) beside it; Edit group (its Settings, for those who may), Share,
+ * - Invite (for those `viewer.can_invite` says may), Group chat and Threads
+ *   (for members) beside it; Edit group (its Settings, for those who may), Share,
  *   Leave and Report in the menu after them. The owner leaves only by giving the group away, so they have no Leave.
  *   Report, for everyone but its owner, asks with the dialog items are
  *   reported with (social/ask.tsx).
@@ -42,6 +42,7 @@ import * as api from './api';
 import { sectionPath, type Section } from './routes';
 import { groupMay, joined, left, sections, standing, type Group } from './model';
 import { groupOf, keepGroup } from './store';
+import { channelsPath } from '../threads/routes';
 import './groups.css';
 
 const Dialogs = lazy(patient(() => import('./dialogs').then((m) => ({ default: m.GroupDialog }))));
@@ -195,12 +196,15 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
 
     const waiting = () => (busy() ? 'true' : undefined);
     const s = () => standing(g());
+    /** Its members', on a site that has threads: the permission is there only then. */
+    const threads = () => may().chat && can('threads.post');
     const trigger = () => root()?.querySelector<HTMLElement>('[data-ui="menu-trigger"]') ?? null;
     /** Compact, the menu has what the line gives up: the invitation's Decline, and on a phone the chat beside Invite. */
     const entries = (compact: boolean): MenuEntry[] => [
         ...(g().viewer?.can_edit || g().viewer?.can_delete ? [{ kind: 'link', href: sectionPath(g().id, 'settings'), label: t('web.groups.edit') } as const] : []),
         ...(compact && s().kind === 'invited' ? [{ kind: 'action', value: 'decline', label: t('web.groups.decline') } as const] : []),
         ...(compact && may().chat && may().invite && screen() === 'phone' ? [{ kind: 'action', value: 'chat', label: t('web.groups.chat') } as const] : []),
+        ...(compact && threads() && may().invite && screen() === 'phone' ? [{ kind: 'link', href: channelsPath(g().id), label: t('web.threads.title') } as const] : []),
         { kind: 'action', value: 'share', label: t('web.groups.share') },
         ...(may().leave === 'leave' ? [{ kind: 'action', value: 'leave', label: t('web.groups.leave'), destructive: true } as const] : []),
         ...(!can('social.report') || (g().viewer?.status === 'active' && g().viewer?.role === 'owner') ? [] : [{ kind: 'action', value: 'report', label: t('web.social.report') } as const]),
@@ -264,6 +268,11 @@ export function GroupHeader(props: HeaderProps): JSX.Element {
                     <button type="button" class={`button ${size()}`} data-ui="group-chat" data-secondary={may().invite ? '' : undefined} aria-disabled={waiting()} onClick={() => void openChat()}>
                         {t('web.groups.chat')}
                     </button>
+                </Show>
+                <Show when={threads()}>
+                    <a class={`button ${size()}`} data-ui="group-threads" data-secondary={may().invite ? '' : undefined} href={channelsPath(g().id)}>
+                        {t('web.threads.title')}
+                    </a>
                 </Show>
                 <Show when={may().invite}>
                     <button type="button" class={`button primary ${size()}`} data-ui="group-invite" aria-haspopup="dialog" onClick={(e) => ask('invite', e)}>

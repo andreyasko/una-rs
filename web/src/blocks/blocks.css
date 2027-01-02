@@ -444,10 +444,10 @@ ul.card-grid:empty { display: none; }
 .list-more { display: flex; justify-content: center; padding: var(--space-3); }
 .block:not([data-surface='canvas']) > .list-more { border-block-start: 1px solid var(--rows-line, var(--line)); }
 
-/* A list's views (lists/views.tsx, docs/list-navigation.md): Display ends the tabs' row, or a row of the
+/* A list's views (lists/views.tsx, docs/list-navigation.md): Display starts the tabs' row, or a row of the
    list's own where the page's header doesn't show it, inside a card's padding and at the canvas's edge. */
 .list-views-tools { display: flex; align-items: center; gap: var(--space-1); }
-.list-views-bar { display: flex; justify-content: flex-end; padding: var(--space-2) var(--rows-edge, var(--card-pad)); }
+.list-views-bar { display: flex; padding: var(--space-2) var(--rows-edge, var(--card-pad)); }
 .block[data-surface='canvas'] > .list-views-bar { padding-inline: var(--rows-edge, 0px); padding-block-start: 0; }
 /* The menu's foot stays in sight while a long menu (many categories, a phone) scrolls under it, over the popover's own padding. */
 .list-views-foot {

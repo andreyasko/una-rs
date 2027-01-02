@@ -52,6 +52,7 @@ una-realtime = { workspace = true }
 una-search = { workspace = true }
 una-social = { workspace = true }
 una-testkit = { workspace = true }
+una-threads = { workspace = true }
 una-timeline = { workspace = true }
 serde_json = { workspace = true }
 

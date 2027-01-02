@@ -2,7 +2,7 @@
  * The header every page has: an optional cover band; a line of its icon, its
  * title (or the places it is under), Search and its actions, those past
  * `actions_max_visible` in a More menu; and a line of its section's tabs, as
- * capsules or underlined, with the list's Display menu at its end. Driven by
+ * capsules or underlined, with the list's Display menu before them. Driven by
  * `ResolvedPage.header`, for members and guests alike
  * (crates/una-web/templates/page_header.html draws the same before the app
  * is in). An item's page, which has no header of its own, has the same band
@@ -25,7 +25,7 @@ import { headCompact, stickHead } from './head-stick';
 import type { MenuEntry } from '../ui/menu';
 import type { HeadTab, Subject } from '../blocks/subject';
 import { ListSearch } from '../lists/search';
-import { AddViewTab, hasViews, menusWhen, PersonalTabs, searchedBy, SearchIcon, useViews, ViewTools, type ViewsBlock } from '../lists/views';
+import { hasViews, menusWhen, PersonalTabs, searchedBy, SearchIcon, useViews, ViewTools, type ViewsBlock } from '../lists/views';
 
 type Header = Schemas['ResolvedPageHeader'];
 type MenuItem = Schemas['MenuItem'];
@@ -121,7 +121,7 @@ function toHeaderActions(header: Header): HeaderAction[] {
 }
 
 /**
- * `list`, the page's list that shows as views: its Display menu ends the tabs' row. `up`, an item's way back,
+ * `list`, the page's list that shows as views: its Display menu starts the tabs' row. `up`, an item's way back,
  * stands in the title's place: the item's own title is its page's heading. `at`, the address the page is shown at,
  * where that isn't yet the browser's (member/page.tsx). `buttons`, what a page of the app's own can do that isn't a
  * link, drawn at the header's size before its actions. `subject`, what the page is about.
@@ -356,6 +356,9 @@ export function PageHeader(props: {
                     data-size={tabSize()}
                     aria-label={title() || t('web.page.sections')}
                 >
+                    <Show when={listed()}>
+                        <ViewTools views={views} size={control()} />
+                    </Show>
                     <div class="u-tabs" data-vt-indicator-host="" data-variant={head().tabs_variant} data-size={tabSize()}>
                         {/* Keyed by where a tab goes: the page read again (a tab renamed) keeps its tabs, and focus on one. */}
                         <For each={tabs()} keyed={(item: MenuItem) => `${item.id}:${hrefOf(item) ?? ''}`}>
@@ -392,14 +395,8 @@ export function PageHeader(props: {
                         </For>
                         <Show when={listed()}>
                             <PersonalTabs views={views} />
-                            <AddViewTab views={views} size={control()} />
                         </Show>
                     </div>
-                    <Show when={listed()}>
-                        <div class="page-head-tabs-end">
-                            <ViewTools views={views} size={control()} />
-                        </div>
-                    </Show>
                 </nav>
             </Show>
         </header>

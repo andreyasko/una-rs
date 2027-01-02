@@ -12,12 +12,13 @@
  * nothing read. A new conversation, saved messages and a conversation's
  * details are chunks of their own.
  */
-import { createSignal, lazy, Loading, Match, onCleanup, onSettled, Switch } from 'solid-js';
+import { lazy, Loading, Match, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Me } from '../app/api';
 import { patient } from '../app/chunks';
 import { t } from '../app/i18n';
 import { useLocation } from '../app/router';
+import { createTop } from '../frame/fill';
 import { useTitle } from '../frame/title';
 import { InboxView } from './inbox';
 import { messageIn, type Screen } from './routes';
@@ -35,14 +36,7 @@ export function Messenger(props: { screen: Screen; me: Me }): JSX.Element {
     const open = () => (props.screen.kind === 'conversation' || props.screen.kind === 'details' ? props.screen.id : null);
     // The inbox and the empty pane name the page; a conversation names itself.
     useTitle(() => (pane() ? null : t('web.messages.title')));
-    let root: HTMLDivElement | undefined;
-    const [top, setTop] = createSignal(0);
-    const measure = () => {
-        if (root) setTop(Math.max(0, Math.round(root.getBoundingClientRect().top + scrollY)));
-    };
-    onSettled(measure);
-    addEventListener('resize', measure);
-    onCleanup(() => removeEventListener('resize', measure));
+    const { ref, top } = createTop();
     return (
         // The messenger fills the window: no footer under it (frame/footer.tsx).
         <div class="messenger-room" data-ui="messenger-room" data-footer="off">
@@ -50,8 +44,8 @@ export function Messenger(props: { screen: Screen; me: Me }): JSX.Element {
                 class="messenger"
                 data-ui="messenger"
                 data-pane={pane() ? props.screen.kind : undefined}
-                style={{ '--messenger-top': `${top()}px` }}
-                ref={(el: HTMLDivElement) => (root = el)}
+                style={{ '--messenger-top': top() }}
+                ref={ref}
             >
                 <section class="messenger-inbox" aria-labelledby="messages-heading">
                     <InboxView screen={props.screen} me={props.me} open={open()} />

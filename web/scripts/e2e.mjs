@@ -63,6 +63,7 @@ import { searchChecks } from './e2e-search.mjs';
 import { settingsChecks } from './e2e-settings.mjs';
 import { signUpChecks } from './e2e-sign-up.mjs';
 import { syncChecks } from './e2e-sync.mjs';
+import { threadChecks } from './e2e-threads.mjs';
 import { offlineChecks } from './e2e-offline.mjs';
 import { outboxChecks } from './e2e-outbox.mjs';
 import { paymentChecks } from './e2e-payments.mjs';
@@ -876,6 +877,8 @@ if (group('catalog')) {
 const formScenarios = () => formChecks({ API, api, go, js, until, typeText, clickOn, key, sleep, check, ui, send, signInAs, clearSession, viewport, sent, tag, writer, words });
 /** Stage 4h's scenarios (scripts/e2e-messages.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const messageScenarios = (me) => messagesChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, shot, tag, alone, errors, me, other, writer, admin, confirmed, stand });
+/** A group's threads (scripts/e2e-threads.mjs), as whoever the browser's session is (`me`); they stay in it. */
+const threadScenarios = (me) => threadChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, words, shot, tag, errors, me, other });
 /** Stage 4j's scenarios (scripts/e2e-search.mjs), as whoever the browser's session is (`me`); they stay in it. */
 const searchScenarios = (me) => searchChecks({ api, go, js, until, key, typeText, clickOn, check, ui, send, sleep, viewport, sent, words, focused, tag, alone, BASE, me, other, writer });
 /** Layout shift on a member's pages (scripts/e2e-layout.mjs), as whoever the browser's session is (`me`); they stay in it. */
@@ -940,11 +943,17 @@ async function guestScenarios() {
     const inside = await js(`!!document.activeElement?.closest('main')`);
     check(s, 'the skip link is the first Tab; Enter focuses the page, and the next Tab lands inside it', skip.includes(words['web.skip']) && onMain === 'main' && inside, { skip, onMain, next: await focused() });
 
-    // A section's list for a guest: Display, and no "+" to save a view, which needs an account (layout.save_views).
+    // A section's list for a guest: Display, and no way to save a view, which needs an account (layout.save_views).
     await go('/discussions');
     const listed = await until(`${ui('list-display-trigger')}`, 10000);
-    const noAdd = await js(`!${ui('list-views-add')}`);
-    check(s, 'a guest filters a section\'s list but has no "+" to save a view', !!listed && noAdd, { listed, noAdd });
+    await clickOn('[data-ui="list-display-trigger"]');
+    await until(`document.querySelector('[data-name="sort"] [data-value="recent"]')`, 8000);
+    await clickOn('[data-name="sort"] [data-value="recent"]');
+    await until(ui('list-views-reset'), 8000);
+    const offers = await js(`[...document.querySelectorAll('[data-ui="list-views-foot"] button')].map((b) => b.dataset.ui).join()`);
+    await clickOn('[data-ui="list-views-reset"]');
+    const whole = await until(`location.search === '' && !${ui('list-display')}`, 8000);
+    check(s, "a guest changes what a section's list shows and resets it, and isn't offered to save a view", !!listed && offers === 'list-views-reset' && !!whole, { listed, offers, whole });
     // Search in place is a guest's too (lists/search.tsx); an answer that comes after it was cleared is dropped.
     const listRows = () => js(`document.querySelectorAll('.block-discussion_list [data-id]').length + (document.querySelector('[data-ui="list-empty"][data-searched]') ? ' searched' : ' whole')`);
     const allRows = await listRows();
@@ -4371,6 +4380,12 @@ if (group('forms')) await formScenarios();
 if (group('messages')) {
     await as(admin);
     await messageScenarios(admin);
+}
+
+// ---------- A group's threads (scripts/e2e-threads.mjs), in the owner's session ----------
+if (group('threads')) {
+    await as(admin);
+    await threadScenarios(admin);
 }
 
 // ---------- Stage 4j: search (scripts/e2e-search.mjs), in the owner's session ----------

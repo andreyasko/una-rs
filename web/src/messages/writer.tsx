@@ -1,6 +1,7 @@
 /**
  * The composer at the foot of a conversation and of a new one
- * (docs/web-member-messenger.md, "The composer"): compose/editor.tsx, the
+ * (docs/web-member-messenger.md, "The composer"), and of a channel and a
+ * thread (docs/web-member-threads.md): compose/editor.tsx, the
  * post composer's editor, with its marks behind a button and the `@`
  * suggestions from the conversation's members.
  *
@@ -31,6 +32,7 @@ import { draftKey, readDraft, writeDraft } from '../compose/draft';
 import { Editor, type EditorHandle } from '../compose/editor';
 import { upload, type Upload } from '../compose/upload';
 import { enterSends, TYPING_EVERY_MS, type Message } from './model';
+import './writer.css';
 
 type Media = Schemas['Media'];
 type Attached = { key: string; file: File; progress: number; media?: Media; error?: unknown; up?: Upload };
@@ -164,6 +166,10 @@ export function Writer(props: {
             clear();
             // The message is on its way with its own copy: the draft is gone once it was handed over.
             writeDraft(key(), null);
+        } catch (x) {
+            // Not taken: the words stay in the field, to change or send again.
+            setError(x);
+            return;
         } finally {
             setBusy(false);
         }

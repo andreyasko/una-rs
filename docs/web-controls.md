@@ -99,8 +99,9 @@ Rules:
 - **Tooltips and toasts, as UNA's.** A tooltip is white 12 px 500 on
   `#18181b` with 8 px corners in both schemes. A toast is a card on the
   popover's surface and shadow (20 px corners, 320 wide, bottom right; across
-  the bottom above the tab bar on a phone) whose kind is an icon as well as
-  its words; an error stays until it is closed.
+  the bottom above the tab bar on a phone; above the composer where a page
+  ends in one, never over Send) whose kind is an icon as well as its words;
+  an error stays until it is closed.
 - **Blocks, as UNA's.** Cards and blocks are 60% white over the page
   (`--block`; zinc-800 at 60% in dark), shadow-only (`border: 0`) with 20 px
   corners (`--radius-card`, 16 compact) and UNA's shadow: a faint inner rim

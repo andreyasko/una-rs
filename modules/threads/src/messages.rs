@@ -22,10 +22,9 @@ use utoipa_axum::routes;
 
 use crate::channels::{self, Channel, ThreadChannel};
 use crate::events::{MessageDeleted, MessageEdited, MessagePosted};
-use crate::follows;
 use crate::gate::GATE;
 use crate::view::{self, ThreadMessage};
-use crate::{KIND, SPEC, ThreadsSettings, permissions};
+use crate::{KIND, SPEC, ThreadsSettings, follows, marks, permissions};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -336,7 +335,7 @@ async fn post(
     )
     .execute(&mut *tx)
     .await?;
-    follows::join(&mut tx, author, parent.unwrap_or(id)).await?;
+    let follows = follows::join(&mut tx, author, parent.unwrap_or(id)).await?;
     una_media::attach(&mut tx, viewer.account_id, id, &new.media).await?;
     let revision = Revision {
         number: 1,
@@ -359,6 +358,9 @@ async fn post(
         };
         publish(&mut tx, state.ids(), &posted).await?;
     }
+    // Once it is posted, for the thread's time with it in.
+    let thread = ancestors.first().map_or(id, |root| Id::from_raw(*root));
+    marks::wrote(&mut tx, author, thread, follows).await?;
     tx.commit().await?;
     Ok(id)
 }

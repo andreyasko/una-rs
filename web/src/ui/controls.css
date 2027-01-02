@@ -125,7 +125,7 @@
 @media (hover: hover) { .button.bordered:hover { background: var(--tint); } }
 .button.bordered:active:not(:disabled, [aria-disabled='true']) { background: var(--tint-hover); }
 .button.bordered:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [aria-current='true']) { background: var(--accent-soft); border-color: var(--accent); }
-/* The button at the end of a tab row (Display of a list): the tabs' two looks, so the row reads as one. The resting
+/* The button at the start of a tab row (Display of a list): the tabs' two looks, so the row reads as one. The resting
  * capsule's fill; open, or while its options differ from what it opens on (`data-changed`), the chosen tab's. How many
  * differ is on its corner. */
 .button.list-views-menu { background: var(--chip-rest); }
@@ -813,8 +813,10 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
 }
 :root[data-motion='full'] .page-head-search { transition: inline-size var(--dur) var(--head-ease); @starting-style { inline-size: var(--head-size); } }
 .page-head-tabs {
-    display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-inline-size: 0;
+    display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0;
 }
+/* Display stays at the row's start; the tabs scroll by it where they don't fit. */
+.page-head-tabs > .list-views-tools { flex: none; }
 .page-head-tabs[data-variant='underline'] { box-shadow: inset 0 -1px 0 var(--line); }
 .page-head-tabs[data-variant='underline'] > .u-tabs[data-variant='underline'] { box-shadow: none; flex: 1 1 auto; }
 /* A page header's underline tabs are padded, with a hover fill inside each tab, and the line bounces a little as it
@@ -860,7 +862,6 @@ input[type='checkbox'].ui-switch:focus-visible { outline: 2px solid var(--focus)
     .u-tabs[data-variant='underline']:not([data-orientation='vertical']), .page-head-tabs[data-variant='underline'] { border-block-end: 1px solid CanvasText; }
     .page-head-tabs[data-variant='underline'] > .u-tabs[data-variant='underline'] { border-block-end: 0; }
 }
-.page-head-tabs-end { display: flex; align-items: center; gap: var(--space-2); flex: none; }
 
 /*
  * A page about something (blocks/subject.tsx): a person, a group, an event. Its picture stands where a section has its

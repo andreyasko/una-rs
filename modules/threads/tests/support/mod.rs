@@ -115,6 +115,14 @@ pub fn said(list: &Value) -> Vec<String> {
         .collect()
 }
 
+pub fn png(shade: u8) -> Vec<u8> {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(8, 8, image::Rgb([shade; 3]))
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    bytes.into_inner()
+}
+
 impl World {
     /// A channel its owner makes, `with` besides its slug and name.
     pub async fn open(&self, slug: &str, with: Value) -> String {

@@ -3231,6 +3231,77 @@
       }
     },
     "/admin/discussions/categories": {
+      "get": {
+        "tags": [
+          "discussions"
+        ],
+        "summary": "Every category, in display order, for whoever may change them: those\nlimited to roles the viewer doesn't have too, which\n`listDiscussionCategories` leaves out. It says nothing of what is in them.",
+        "operationId": "listAdminDiscussionCategories",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DiscussionCategory"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.content",
+          "discussions.manage_categories"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      },
       "post": {
         "tags": [
           "discussions"
@@ -9423,6 +9494,77 @@
       }
     },
     "/admin/posts/categories": {
+      "get": {
+        "tags": [
+          "posts"
+        ],
+        "summary": "Every category, in display order, for whoever may change them.",
+        "operationId": "listAdminPostCategories",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminPostCategory"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied` or `two_factor_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "x-una-permission": [
+          "studio.content",
+          "posts.manage_categories"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      },
       "post": {
         "tags": [
           "posts"
@@ -40812,6 +40954,32 @@
               "$ref": "#/components/schemas/Refund"
             },
             "description": "Oldest first."
+          }
+        }
+      },
+      "AdminPostCategory": {
+        "type": "object",
+        "description": "A category as whoever may change it sees it.",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "position"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lower ones come first, those with the same one by name."
           }
         }
       },

@@ -307,6 +307,11 @@ list scrolled it away and dropped it), the item crossfades out.
 What the viewer did to a list may move it a little; what the stream brings
 never does.
 
+A row moved by its handle in Studio (`reorder.tsx`: blocks, menu items,
+languages, categories) is drawn in its new place with no transition. The
+pointer or the arrow keys carried it there, focus stays on its handle, and
+presses follow each other faster than a transition ends.
+
 - **Their own new post** (`same list`): the page as it is at once, the
   composer closed, and the new card fading in at the top. A post kept for
   later (offline, or with no answer: [web-offline.md](web-offline.md), "The

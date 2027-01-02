@@ -74,6 +74,7 @@ import { columnChecks } from './e2e-columns.mjs';
 import { sectionChecks } from './e2e-sections.mjs';
 import { hoverChecks } from './e2e-hover.mjs';
 import { transitionChecks } from './e2e-transitions.mjs';
+import { categoryChecks } from './e2e-studio-categories.mjs';
 import { forgetSelectedChecks, oversightListChecks } from './e2e-studio-lists.mjs';
 
 const BASE = process.env.BASE ?? 'http://localhost:8160';
@@ -1464,7 +1465,7 @@ if (group('admin')) {
     const areas = await js(`[...document.querySelectorAll('[data-ui="studio-app"]')].map((a) => a.dataset.area)`);
     const detached = await js(`!!${ui('studio-bar')} && !document.querySelector('[data-ui="rail"]')`);
     const chunks = await loadedChunks();
-    check(s, "Studio loads as its own OS shell chunk and lists the owner's thirteen apps", chunks.includes(STUDIO_CHUNK) && detached && areas.length === 13, { chunk: STUDIO_CHUNK, detached, areas });
+    check(s, "Studio loads as its own OS shell chunk and lists the owner's fourteen apps", chunks.includes(STUDIO_CHUNK) && detached && areas.length === 14, { chunk: STUDIO_CHUNK, detached, areas });
     await shot('studio-1280-light');
     await clickOn('[data-ui="studio-app"][href="/studio/accounts"]');
     await until(`document.querySelector('main h1')?.textContent === ${JSON.stringify(words['web.studio.area.accounts'])}`, 5000);
@@ -1608,7 +1609,7 @@ if (group('studio-areas')) {
     await go('/studio');
     const home = await until(`${ui('launcher')} && ${ui('dashboard')} && ${ui('notices')}`, 8000);
     const tiles = await js(`[...document.querySelectorAll('[data-ui="tile"]')].map((t) => t.dataset.area)`);
-    check(s, 'home: what waits, a tile for each app, and the dashboard', home && tiles.length === 13, { tiles, people: await js(`${ui('dashboard-people')}?.textContent ?? null`) });
+    check(s, 'home: what waits, a tile for each app, and the dashboard', home && tiles.length === 14, { tiles, people: await js(`${ui('dashboard-people')}?.textContent ?? null`) });
     await shot('studio-home-1280-light');
     await js(`document.querySelector('[data-ui="tile"][data-area="audit"] [data-ui="pin"]').focus()`);
     await key('Enter');
@@ -2821,7 +2822,7 @@ if (group('studio-content')) {
     await go('/studio');
     await until(`${ui('studio')} && ${ui('launcher')}`, 8000);
     const areas = await js(`[...document.querySelectorAll('[data-ui="studio-app"]')].map((a) => a.dataset.area).sort()`);
-    check(s, 'Studio shows only the apps studio.content opens: settings and modules (any part lists them)', link && areas.join() === 'modules,settings', areas);
+    check(s, 'Studio shows only the apps studio.content opens: categories, settings and modules (any part lists them)', link && areas.join() === 'categories,modules,settings', areas);
     await go('/studio/settings');
     await until(`document.querySelector('[data-ui="settings-group"]')`, 8000);
     const groups = await js(`[...document.querySelectorAll('[data-ui="settings-group"]')].map((g) => g.dataset.group).sort()`);
@@ -2833,6 +2834,11 @@ if (group('studio-content')) {
     const after = await loadedChunks();
     const permissionsChunk = chunkOf('src/studio/permissions.tsx');
     check(s, 'an area it doesn\'t open says so and loads none of its code', !after.includes(permissionsChunk), { closed: await js(`${ui('area-closed')}?.textContent`), loaded: after.filter((c) => !before.includes(c)) });
+}
+
+// ---------- Categories, as the content editor, as someone holding one kind's permission alone, and refused ----------
+if (group('studio-categories')) {
+    await categoryChecks({ api, API, js, until, clickOn, typeText, key, pick, go, check, ui, viewport, media, shot, words, loadedChunks, chunkOf, STUDIO_CHUNK, clearSession, signInAs, verifyEmail, twoFactor, confirmed, nextCode, password, tag, errors, admin, editor, member });
 }
 
 // ---------- Staff whose member role holds admin.assign_roles, and no Studio role ----------
@@ -2863,7 +2869,7 @@ if (group('studio-tools')) {
     const cats = await js(`[...document.querySelectorAll('[data-ui="category-group"]')].map((g) => g.dataset.category)`);
     const detached = await js(`!!${ui('studio-bar')} && !document.querySelector('[data-ui="rail"]')`);
     const chunks = await loadedChunks();
-    check(s, "Studio loads as its own OS shell chunk with the owner's thirteen apps across seven categories", chunks.includes(STUDIO_CHUNK) && detached && apps.length === 13 && cats.length === 7, { chunk: STUDIO_CHUNK, detached, apps, cats });
+    check(s, "Studio loads as its own OS shell chunk with the owner's fourteen apps across seven categories", chunks.includes(STUDIO_CHUNK) && detached && apps.length === 14 && cats.length === 7, { chunk: STUDIO_CHUNK, detached, apps, cats });
     // Custom Launcher categories + accessible app-to-category placement + cleanup.
     await clickOn('[data-ui="launcher-customize"]');
     await until(`${ui('new-category')}`, 5000);
@@ -2905,7 +2911,7 @@ if (group('studio-tools')) {
     const meAgain = await until(`performance.getEntriesByType('resource').some((e) => e.name.endsWith('/api/v1/me'))`, 8000);
     await sleep(500);
     const sameTiles = await js(`[window.__tiles.length, ${tiles}.filter((e, i) => e === window.__tiles[i]).length]`);
-    check(s, 'settings saved elsewhere that change nothing for the viewer leave the Launcher as it was drawn', meAgain && sameTiles[0] === 13 && sameTiles[1] === 13, { meAgain, sameTiles });
+    check(s, 'settings saved elsewhere that change nothing for the viewer leave the Launcher as it was drawn', meAgain && sameTiles[0] === 14 && sameTiles[1] === 14, { meAgain, sameTiles });
     await clickOn('[data-ui="studio-app"][href="/studio/jobs"]');
     const jobsReady = await until(`${ui('jobs-overview')} && ${ui('studio-crumb-app')}?.getAttribute('href') === '/studio/jobs'`, 8000);
     check(s, 'Studio Jobs screen loads its queue overview with breadcrumb', jobsReady, { url: await js('location.pathname') });

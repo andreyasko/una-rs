@@ -33,6 +33,7 @@ export const GROUPS = {
     'studio-batch2': ['studio-batch2'],
     'studio-structure': ['studio-structure'],
     'studio-content': ['studio-content'],
+    'studio-categories': ['studio-categories'],
     'studio-staff': ['studio-staff'],
     'studio-tools': ['studio-tools'],
     navigation: ['navigation'],
@@ -76,7 +77,7 @@ export const EVERY_RUN = ['page'];
 /** CI's shards: each a job of its own, with its own server and database (`matrix.shard` of web-e2e). */
 export const SHARDS = {
     // Studio, and the frame as its owner has it: 250 s.
-    studio: ['studio-denied', 'admin', 'studio-areas', 'studio-batch2', 'studio-structure', 'studio-content', 'studio-staff', 'studio-tools', 'hover', 'frames', 'columns', 'sections', 'reflow', 'rtl', 'russian', 'dark', 'motion'],
+    studio: ['studio-denied', 'admin', 'studio-areas', 'studio-batch2', 'studio-structure', 'studio-content', 'studio-categories', 'studio-staff', 'studio-tools', 'hover', 'frames', 'columns', 'sections', 'reflow', 'rtl', 'russian', 'dark', 'motion'],
     // Guests, signing in, the navigation and what a page does when the network fails it, and the account's settings: 265 s.
     site: ['catalog', 'guest', 'landing', 'sign-up', 'account', 'two-tabs', 'public', 'me-unknown', 'navigation', 'palette', 'chunk-failure', 'stylesheet-gone', 'new-build', 'stalled-boot', 'providers', 'settings'],
     // What members do, and how a page moves: 260 s.

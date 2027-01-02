@@ -32,6 +32,7 @@ export type StudioIconName =
     | 'pages'
     | 'fields'
     | 'moderation'
+    | 'categories'
     | 'accounts'
     | 'roles'
     | 'permissions'
@@ -69,6 +70,7 @@ export const AREAS: Area[] = [
     { slug: 'pages', opens: ['listPages'], app: 'pages', category: 'structure', icon: 'pages', built: true },
     { slug: 'fields', opens: ['listAdminFields'], app: 'forms', category: 'structure', icon: 'fields', built: true },
     { slug: 'moderation', opens: [], holds: ['social.moderate'], app: 'moderation', category: 'content', icon: 'moderation', notice: 'moderation', built: true },
+    { slug: 'categories', opens: ['listAdminDiscussionCategories', 'listAdminPostCategories'], app: 'categories', category: 'content', icon: 'categories', built: true },
     { slug: 'accounts', opens: ['listAccounts'], app: 'accounts', category: 'actors', icon: 'accounts', built: true },
     { slug: 'roles', opens: ['listRoles', 'listStudioRoles'], app: 'roles', category: 'actors', icon: 'roles', built: true },
     { slug: 'permissions', opens: ['listPermissions'], app: 'permissions', category: 'actors', icon: 'permissions', built: true },

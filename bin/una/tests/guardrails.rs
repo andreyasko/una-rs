@@ -955,6 +955,8 @@ fn every_list_route_has_a_budget() {
 /// fixes, or one capped where its handler reads it.
 const SHORT_LISTS: &[(&str, &str)] = &[
     ("getMyDashboard", "a tile per enabled module"),
+    ("listAdminDiscussionCategories", "set up by admins"),
+    ("listAdminPostCategories", "set up by admins"),
     (
         "listAccountExternalIdentities",
         "one account's links: one per provider configured",

@@ -19,7 +19,7 @@ where the choice matters, alternatives for the user to pick.
 |---|---|
 | `web/src/studio/studio.tsx` | Studio's standalone OS shell (detached from the user site's top bar and rail): renders `StudioBar` above the full-width app workspace, lazy-loading each app chunk only when the viewer's permissions open it. |
 | `web/src/studio/bar.tsx`, `popovers.tsx`, `account-menu.tsx` | Dedicated Studio Top Bar: Studio launcher link + inline app filter (on `/studio`) or Breadcrumb + categorized App Switcher (inside an app), horizontal Dock (`featured + bookmarks | recent`, with sliding active indicator), Studio-scoped `⌘K` search, Studio operational notices, Back to site, Display settings, and Operator account menu. |
-| `web/src/studio/areas.ts`, `icons.tsx`, `launcher.ts`, `category-dialog.tsx` | The 12 Studio apps, 7 canonical single-word built-in categories (`Appearance`, `Structure`, `Content`, `Actors`, `System`, `Agents`, `Extensions`), custom Launcher categories and per-Studio-role visibility dialogs, vector app badges, and shared reactive launcher/notices/recent state. |
+| `web/src/studio/areas.ts`, `icons.tsx`, `launcher.ts`, `category-dialog.tsx` | The Studio apps, 7 canonical single-word built-in categories (`Appearance`, `Structure`, `Content`, `Actors`, `System`, `Agents`, `Extensions`), custom Launcher categories and per-Studio-role visibility dialogs, vector app badges, and shared reactive launcher/notices/recent state. |
 | `web/src/studio/access.ts` | `holds`, `may(me, route)`, `opens(area)`, `isOwner`: the one place that reads permissions in Studio. |
 | `web/src/studio/permissions.gen.ts` | Generated from `openapi.json`: each admin operation and its `x-una-permission`. |
 | `web/scripts/studio-permissions.mjs` | Writes that file (`--write`) and, in `npm test`, fails when it and `openapi.json` disagree; it also checks the API client's `UNKEYED` against the routes marked `x-una-secret`. |
@@ -34,24 +34,27 @@ where the choice matters, alternatives for the user to pick.
 | `web/src/studio/modules.tsx`, `packs.tsx`, `signals.tsx` | Modules toggle & dependency inspector, declarative App Packs (starter recipes, digest-bound atomic install, enable/disable), and budgeted Declared Signals (`types.item_created` / `config.changed`, per-day execution ceilings). |
 | `web/src/studio/agents.tsx`, `oversight.tsx` | Governed Agents (`/studio/agents`): Oversight-first landing view (Global Emergency Stop, daily token & high-severity budgets, digest-bound tool approvals queue with dry-run rehearsal, compiled `enforced` vs `advisory` rules), Agents list (with fixed tool severity badges), and Providers (Anthropic, OpenAI, Scripted). |
 | `web/src/studio/moderation.tsx`, `reports.ts` | Moderation: open reports of every type and what a moderator does with them ("Moderation", below). |
+| `web/src/studio/categories.tsx`, `content-categories.ts` | Categories: what discussions and posts are sorted into ("Categories", below). |
 | `web/src/studio/load.tsx`, `dialogs.tsx` | What the screens share: loading into a signal, a problem in place, the form and delete dialogs, a dialog's text field with its help and its error. |
 | `web/src/studio/numbers.ts` | Numbers as people type them (a decimal comma, spaces between thousands); what isn't one is a field error, never NaN, a whole-number field refuses any point or comma (`1.000`, `1,0000`), and in a decimal field a point or a comma before three digits (`1,000`, `10.000`) is refused as ambiguous rather than read as 1 or 10. |
 | `web/src/app/studio-openers.gen.ts` | Generated beside `permissions.gen.ts`: what opens Studio at all, for the first load. |
-| `web/scripts/test-studio.mjs` | In `npm test`: the number parser, `canOpenStudio`, and Moderation's opening, buttons and words. |
+| `web/scripts/test-studio.mjs` | In `npm test`: the number parser, `canOpenStudio`, Moderation's opening, buttons and words, and Categories' tree, moves and merges. |
 | `web/src/ui/grid.tsx` | The one new wrapper: a keyboard grid (UI SDK has none). |
 
 `canOpenStudio(me)` (`web/src/app/studio-access.ts`, first load) is "holds
-one of what the routes opening Studio's areas name", from a ten-entry list
-the generator writes from `openapi.json` and `areas.ts`
-(`studio-openers.gen.ts`): any `studio.*` permission, A3's Studio roles',
-and the member permissions those routes accept too, `admin.assign_roles`
-(Accounts, the member roles' list, the launcher) and `social.moderate` (the
-launcher). So staff a site gave `admin.assign_roles` through a member role
+one of what the routes opening Studio's areas name", from a short list the
+generator writes from `openapi.json` and `areas.ts`
+(`studio-openers.gen.ts`): any `studio.*` permission, A3's Studio roles'
+(`studio`, which each of them has, stands for them all there), and the
+member permissions those routes accept too: `admin.assign_roles` (Accounts,
+the member roles' list, the launcher), `social.moderate` (the launcher),
+and `discussions.manage_categories` and `posts.manage_categories`
+(Categories). So staff a site gave `admin.assign_roles` through a member role
 see Overview, Roles and Accounts, as una-rs answers them and as the Next
 Studio shows them; the fallbacks to `admin.manage` and the `admin` role
 went with A3. A member permission that opens only routes no area uses yet
-(`posts.manage_categories`, `invites.manage`) opens no Studio until an
-area uses them: an empty Studio would be no use to them.
+(`invites.manage`) opens no Studio until an area uses them: an empty
+Studio would be no use to them.
 
 ## What shows: the server's own lists
 
@@ -78,7 +81,9 @@ areas as tiles with a line about each, in the site's launcher order
 (`order`, which the Next Studio's admins arrange); the apps the site
 features for every admin come first, marked so, then the viewer's own
 pins: a pin on a tile is the launcher's bookmark (`bookmarkApp`,
-`unbookmarkApp`). The
+`unbookmarkApp`). Whom the launcher's route refuses (someone who holds only a
+kind's `manage_categories`) gets the tiles they may open in Studio's own
+order, with no pins. The
 dashboard (`getDashboard`) is people, queues, content, storage and the
 server, as figures.
 
@@ -937,6 +942,58 @@ chunk of its own; its rules in `reports.ts`, run by `test-studio.mjs`.
   the subject's pictures, and the live `queue.moderation` topic: the web
   app has no socket yet, so the list is as it was opened, asked again after
   each press.
+
+## Categories (29 December 2026)
+
+What discussions and posts are sorted into.
+`web/src/studio/categories.tsx`, a lazy chunk of its own; its rules in
+`content-categories.ts`, run by `test-studio.mjs`.
+
+**Jobs:** add a category; put them in the order people should meet them;
+keep one for some roles; take one away without losing what is in it.
+
+**Pattern:** an app under Content with a tab for each kind, a table in the
+order members see, and a dialog to add or edit.
+
+- **Who sees it.** Each tab opens by its own list's route
+  (`listAdminDiscussionCategories`, `listAdminPostCategories`):
+  `studio.content`, or the kind's own permission, which a site may give to a
+  member role. A kind whose module is off says so in its tab.
+- **What it lists.** Every category, those limited to roles the viewer
+  doesn't have too, with its place and its roles. The members' lists leave
+  the first out and don't say the second, so an edit made from them moved a
+  post's category to the front and couldn't reach a limited one. The admin
+  lists have names and settings, never the discussions inside. "Seen by"
+  counts the categories above it: una-rs asks for every one of them.
+- **Moving** is the one handle ("Moving things", above), among the
+  categories with the same parent; Inside, in the dialog, takes it to
+  another. A move writes the positions it must and no more. una-rs has no
+  route that writes them together, so each is a request: the list is asked
+  for again after, and says where they stand if one failed.
+- **An edit** asks for the list again and changes only what was changed in
+  the dialog, so a limit another admin put on it meanwhile stays.
+- **Limiting** a discussions' category ticks the site's roles. None ticked
+  is refused here: una-rs reads an empty list as nobody, staff included. One
+  stored so already is shown as seen by no one, and may stay so.
+- **Deleting** one with categories inside says to see to those first. One
+  with discussions in it asks which category they go to; a post's category
+  leaves its posts without one.
+- **No transition of its own.** A row that moved is drawn in its place at
+  once, as in the other lists the handle moves (web-transitions.md, "Lists").
+
+**Better than UNA's and the Next Studio's:** in UNA the discussions'
+categories are a values list in Studio's forms (their names and order),
+while each one's icon and who sees it are on the module's own page; the Next
+Studio asks for a position number and role keys to type. Here one screen has
+all of it, the order is the order on the page, and roles and icons are
+picked.
+
+**Alternatives:** a tab in each module's settings (the job is content work,
+and those pages need `studio.configuration`), or a panel in Pages and menus
+(they are not navigation). The owner chose an app of its own.
+
+**Not done.** Limits and nesting for posts' categories, which una-rs doesn't
+have, and moving a category by dragging it into another.
 
 ## Payments (24 December 2026)
 

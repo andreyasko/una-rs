@@ -81,6 +81,12 @@ before, and by reading the commits between them.
   a link preview's picture), and `Media.width` and `height` are the upright
   picture's. They were stored on their side. `Media.url` is still the file as
   it was uploaded, EXIF included. Pictures already stored are not changed.
+- New: `listAdminDiscussionCategories` and `listAdminPostCategories`, every
+  category for whoever may change them (`studio.content`, or the kind's own
+  `manage_categories`). The discussions' has those limited to roles the
+  caller doesn't have, which `listDiscussionCategories` leaves out; the
+  posts' says each one's `position`, which `updatePostCategory` writes and
+  `listPostCategories` doesn't tell.
 - Fixed: `getImage`, which anyone may call, never sends an upload as it was
   stored. Without a `size`, with `size=original`, and at any size until the
   upload's copies were made, it sent the file itself, with the EXIF that may

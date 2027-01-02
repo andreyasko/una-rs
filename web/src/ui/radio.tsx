@@ -24,13 +24,15 @@ export function RadioCards<T extends string>(props: {
     options: RadioCardOption<T>[];
     disabled?: boolean;
     columns?: 4 | 5;
+    /** The pictures alone, a control's square each; their labels are said and shown as a tooltip. */
+    icons?: boolean;
     ui?: string;
     onValueChange: (value: T) => void;
 }): JSX.Element {
     return (
         <RadioGroup<T>
             class="ui-radio-cards"
-            data-columns={props.columns ?? 4}
+            data-columns={props.icons ? 'icons' : (props.columns ?? 4)}
             data-ui={props.ui ?? 'radio-cards'}
             aria-label={props.label}
             value={props.value}
@@ -46,11 +48,14 @@ export function RadioCards<T extends string>(props: {
                         value={opt.value}
                         disabled={opt.disabled}
                         aria-label={opt.hint ? `${opt.label} (${opt.hint})` : opt.label}
+                        title={props.icons ? opt.label : undefined}
                         data-ui={props.ui ? `${props.ui}-option` : 'radio-card'}
                         data-value={opt.value}
                     >
                         <Show when={opt.visual}>{(v) => v()()}</Show>
-                        <span class="ui-radio-card-label">{opt.label}</span>
+                        <Show when={!props.icons}>
+                            <span class="ui-radio-card-label">{opt.label}</span>
+                        </Show>
                         <Show when={opt.hint}>{(h) => <span class="ui-radio-card-hint">{h()}</span>}</Show>
                     </Radio>
                 )}

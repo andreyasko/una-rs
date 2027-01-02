@@ -24094,8 +24094,8 @@
         "tags": [
           "media"
         ],
-        "summary": "Serves a profile's or a group's avatar or cover, or one of the site's\nimages. These pictures are public: anyone who has the address may load\nthose of an active profile or group, a closed or a secret group's too.",
-        "description": "What is sent is always a copy re-encoded without the upload's metadata\n(EXIF, and with it where a photo was taken): a JPEG, or a PNG when the\nupload can be transparent. An animated upload is its first frame. While\nthe copies of a new upload are being made, the answer is made for the\nrequest and sent with `Cache-Control: no-store`; it is `404`, not to be\nkept either, for an image too large for that or while many are asked for.",
+        "summary": "Serves a profile's or a group's avatar or cover, one of the site's\nimages, or the cover of a page or a page section. All but the last are\npublic: anyone who has the address may load those of an active profile or\ngroup, a closed or a secret group's too.",
+        "description": "A page's cover, its own or its section's, is for whoever may open a page\nthat shows it, and for who may change pages in Studio (`studio.structure`);\nit is `404` for anyone else. One that guests may not load needs the\nrequest's session, and is sent with `Cache-Control: private`.\n\nWhat is sent is always a copy re-encoded without the upload's metadata\n(EXIF, and with it where a photo was taken): a JPEG, or a PNG when the\nupload can be transparent. An animated upload is its first frame. While\nthe copies of a new upload are being made, the answer is made for the\nrequest and sent with `Cache-Control: no-store`; it is `404`, not to be\nkept either, for an image too large for that or while many are asked for.",
         "operationId": "getImage",
         "parameters": [
           {

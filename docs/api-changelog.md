@@ -54,6 +54,15 @@ before, and by reading the commits between them.
   image too large for that (over 32 MB, or about 50 megapixels) and while
   many are asked for at once, so ask again a little later. `Media.url` and
   `Media.download_url` are still the file as it was uploaded.
+- Fixed: the cover an admin sets on a page or a page section
+  (`ResolvedPageHeader.cover_image`, `PageDefinition.cover_image`,
+  `SectionDefinition.cover_image`) loads: `getImage` answered `404` for it
+  to everyone. It is sent to whoever may open a page that shows it, and to
+  who may change pages in Studio (`studio.structure`), and is `404` for
+  anyone else. Where guests may not open the page (`visible_to`), ask with
+  the session, as for the page: a browser's cookie goes along by itself, a
+  native client sends its `Authorization` header. The answer is then
+  `Cache-Control: private`. Every `404` of `getImage` is now `no-store`.
 
 ## 0.7.0 (31 December 2026)
 

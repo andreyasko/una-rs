@@ -1,18 +1,23 @@
 //! Avatars and covers: uploads a profile claims as its pictures, and the
-//! stable route that serves them.
+//! stable route that serves them, the site's images and its pages' covers.
 
 use axum::body::Body;
-use axum::extract::State;
-use axum::http::header;
+use axum::extract::{FromRequestParts, State};
+use axum::http::request::Parts;
+use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use futures::TryStreamExt;
 use object_store::ObjectStoreExt;
 use object_store::path::Path as StorePath;
 use serde::Deserialize;
 use sqlx::PgConnection;
+use una_acl::RoleSet;
+use una_admin::require_admin;
 use una_content::page_to_change;
 use una_core::{Error, Id, Result};
-use una_identity::{Profile, ProfileImage, Viewer, check_shows, load_profile, set_profile_image};
+use una_identity::{
+    MaybeViewer, Profile, ProfileImage, Viewer, check_shows, load_profile, set_profile_image,
+};
 use una_kernel::AppState;
 use una_kernel::http::{ApiError, ApiResult, ClientIp, Ext, Json, Path, Problem, Query};
 use utoipa::{IntoParams, ToSchema};
@@ -25,6 +30,13 @@ use crate::{MediaState, Storage, stand_in};
 
 /// Caches may keep an image this long; a new picture has a new id.
 const CACHE_SECS: u32 = 24 * 60 * 60;
+/// A browser may keep a cover this long that not everyone may load.
+const OWN_CACHE_SECS: u32 = 60 * 60;
+
+/// Whether someone with these roles may open a page that shows an upload as
+/// its cover. The layout module, which has the pages, registers it; without
+/// one no page's cover is sent.
+pub struct PageCovers(pub fn(&AppState, Id, &RoleSet) -> bool);
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -324,9 +336,15 @@ pub struct ImageQuery {
     pub size: ImageSize,
 }
 
-/// Serves a profile's or a group's avatar or cover, or one of the site's
-/// images. These pictures are public: anyone who has the address may load
-/// those of an active profile or group, a closed or a secret group's too.
+/// Serves a profile's or a group's avatar or cover, one of the site's
+/// images, or the cover of a page or a page section. All but the last are
+/// public: anyone who has the address may load those of an active profile or
+/// group, a closed or a secret group's too.
+///
+/// A page's cover, its own or its section's, is for whoever may open a page
+/// that shows it, and for who may change pages in Studio (`studio.structure`);
+/// it is `404` for anyone else. One that guests may not load needs the
+/// request's session, and is sent with `Cache-Control: private`.
 ///
 /// What is sent is always a copy re-encoded without the upload's metadata
 /// (EXIF, and with it where a photo was taken): a JPEG, or a PNG when the
@@ -344,15 +362,21 @@ async fn image(
     Ext(storage): Ext<Storage>,
     Path(id): Path<Id>,
     Query(query): Query<ImageQuery>,
+    mut request: Parts,
 ) -> ApiResult<Response> {
-    let picture = find(&state, id).await?;
+    let Some(picture) = find(&state, id).await? else {
+        return Ok(missing());
+    };
+    let Some(reach) = reach(&state, &mut request, id, &picture).await? else {
+        return Ok(missing());
+    };
     if let Some(copy) = picture.copy(query.size) {
-        return send_copy(&storage, copy).await;
+        return send_copy(&storage, copy, reach).await;
     }
     // Never the upload itself: it still has its metadata.
     let (MediaState::Processing, Some((_, edge))) = (picture.state, query.size.copies().last())
     else {
-        return Err(Error::not_found("image").into());
+        return Ok(missing());
     };
     let made = stand_in::make(&storage, &picture.storage_key, *edge)
         .await
@@ -371,21 +395,72 @@ async fn image(
         ));
     }
     // The copies may have been made while this waited its turn.
-    if let Some(copy) = find(&state, id).await?.copy(query.size) {
-        return send_copy(&storage, copy).await;
+    let copy = find(&state, id).await?.and_then(|p| p.copy(query.size));
+    match copy {
+        Some(copy) => send_copy(&storage, copy, reach).await,
+        None => Ok(missing()),
     }
-    Ok((
+}
+
+/// The same `404` whatever the reason, and not to be kept: it may be there
+/// for someone else, or a moment later.
+fn missing() -> Response {
+    (
         [(header::CACHE_CONTROL, "no-store")],
         ApiError::from(Error::not_found("image")),
     )
-        .into_response())
+        .into_response()
 }
 
-/// A public picture's upload and the copies made of it.
+/// Whom an answer may be kept for.
+#[derive(Debug, Clone, Copy)]
+enum Reach {
+    Everyone,
+    /// Who asked, alone.
+    Viewer,
+}
+
+/// Whom `picture` may be sent to on this request, `None` for nobody. The
+/// session is read only when guests may not load it: most pictures are
+/// everyone's, and cost no more for being asked for with one.
+async fn reach(
+    state: &AppState,
+    request: &mut Parts,
+    id: Id,
+    picture: &Picture,
+) -> ApiResult<Option<Reach>> {
+    let opens = |roles: &RoleSet| {
+        state
+            .try_ext::<PageCovers>()
+            .is_some_and(|covers| covers.0(state, id, roles))
+    };
+    if picture.public || opens(&RoleSet::guest()) {
+        return Ok(Some(Reach::Everyone));
+    }
+    let Some(viewer) = MaybeViewer::from_request_parts(request, state).await?.0 else {
+        return Ok(None);
+    };
+    let may = opens(&viewer.roles) || changes_pages(state, &viewer).await?;
+    Ok(may.then_some(Reach::Viewer))
+}
+
+/// Whether Studio shows the viewer every page, its cover included.
+async fn changes_pages(state: &AppState, viewer: &Viewer) -> Result<bool> {
+    match require_admin(state, viewer, una_admin::permissions::STRUCTURE).await {
+        Ok(_) => Ok(true),
+        Err(Error::Forbidden { .. }) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// The upload of a picture in use, and the copies made of it.
 struct Picture {
     storage_key: String,
     state: MediaState,
     variants: serde_json::Value,
+    /// A profile's or the site's. Otherwise a page's or a section's cover,
+    /// which [`PageCovers`] says who may load.
+    public: bool,
 }
 
 impl Picture {
@@ -399,36 +474,47 @@ impl Picture {
     }
 }
 
-async fn find(state: &AppState, id: Id) -> Result<Picture> {
-    sqlx::query_as!(
+/// The picture `id` is, `None` for an upload that nothing shows.
+async fn find(state: &AppState, id: Id) -> Result<Option<Picture>> {
+    Ok(sqlx::query_as!(
         Picture,
-        r#"SELECT m.storage_key, m.state AS "state: MediaState", m.variants FROM media m
+        r#"SELECT m.storage_key, m.state AS "state: MediaState", m.variants,
+                  shown.public AS "public!"
+           FROM media m CROSS JOIN LATERAL (
+               SELECT EXISTS (SELECT 1 FROM profiles WHERE avatar_media_id = m.id AND status = 'active')
+                      OR EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = m.id AND status = 'active')
+                      OR EXISTS (SELECT 1 FROM site_images WHERE media_id = m.id) AS public,
+                      EXISTS (SELECT 1 FROM pages WHERE cover_media_id = m.id)
+                      OR EXISTS (SELECT 1 FROM page_sections WHERE cover_media_id = m.id) AS on_a_page
+           ) shown
            WHERE m.id = $1 AND m.kind = 'image' AND m.state <> 'failed'
-             AND (EXISTS (SELECT 1 FROM profiles WHERE avatar_media_id = $1 AND status = 'active')
-                  OR EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = $1 AND status = 'active')
-                  OR EXISTS (SELECT 1 FROM site_images WHERE media_id = $1))"#,
+             AND (shown.public OR shown.on_a_page)"#,
         id.get(),
     )
     .fetch_optional(state.db().ro())
-    .await?
-    .ok_or(Error::not_found("image"))
+    .await?)
 }
 
-async fn send_copy(storage: &Storage, copy: StoredVariant) -> ApiResult<Response> {
-    let object = storage
-        .store
-        .get(&StorePath::from(copy.key.as_str()))
-        .await
-        .map_err(|_| Error::not_found("image"))?;
+async fn send_copy(storage: &Storage, copy: StoredVariant, reach: Reach) -> ApiResult<Response> {
+    let key = StorePath::from(copy.key.as_str());
+    let Ok(object) = storage.store.get(&key).await else {
+        return Ok(missing());
+    };
     let length = object.meta.size;
     let stream = object.into_stream().map_err(std::io::Error::other);
-    let cache = format!("public, max-age={CACHE_SECS}");
-    Ok(picture_response(
-        copy.mime,
-        length,
-        cache,
-        Body::from_stream(stream),
-    ))
+    let cache = match reach {
+        Reach::Everyone => format!("public, max-age={CACHE_SECS}"),
+        Reach::Viewer => format!("private, max-age={OWN_CACHE_SECS}"),
+    };
+    let mut response = picture_response(copy.mime, length, cache, Body::from_stream(stream));
+    if matches!(reach, Reach::Viewer) {
+        // Signed out, or as someone else, the browser asks again.
+        response.headers_mut().insert(
+            header::VARY,
+            HeaderValue::from_static("authorization, cookie"),
+        );
+    }
+    Ok(response)
 }
 
 fn picture_response(mime: String, length: u64, cache: String, body: Body) -> Response {

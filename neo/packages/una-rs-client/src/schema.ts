@@ -4187,10 +4187,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Serves a profile's or a group's avatar or cover, or one of the site's
-         *     images. These pictures are public: anyone who has the address may load
-         *     those of an active profile or group, a closed or a secret group's too.
-         * @description What is sent is always a copy re-encoded without the upload's metadata
+         * Serves a profile's or a group's avatar or cover, one of the site's
+         *     images, or the cover of a page or a page section. All but the last are
+         *     public: anyone who has the address may load those of an active profile or
+         *     group, a closed or a secret group's too.
+         * @description A page's cover, its own or its section's, is for whoever may open a page
+         *     that shows it, and for who may change pages in Studio (`studio.structure`);
+         *     it is `404` for anyone else. One that guests may not load needs the
+         *     request's session, and is sent with `Cache-Control: private`.
+         *
+         *     What is sent is always a copy re-encoded without the upload's metadata
          *     (EXIF, and with it where a photo was taken): a JPEG, or a PNG when the
          *     upload can be transparent. An animated upload is its first frame. While
          *     the copies of a new upload are being made, the answer is made for the

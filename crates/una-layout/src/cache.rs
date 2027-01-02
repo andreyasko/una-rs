@@ -274,6 +274,16 @@ impl LayoutCache {
         self.sections.load().get(name).cloned()
     }
 
+    /// The cover a page has: its own, or else its section's.
+    pub(crate) fn cover(&self, page: &PageRow) -> Option<Id> {
+        page.cover_media_id.or_else(|| {
+            self.sections
+                .load()
+                .get(page.section.as_deref()?)?
+                .cover_media_id
+        })
+    }
+
     pub(crate) fn blocks(&self, page: Id) -> Vec<BlockRow> {
         self.blocks.load().get(&page).cloned().unwrap_or_default()
     }

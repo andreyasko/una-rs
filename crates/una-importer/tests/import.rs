@@ -3858,7 +3858,8 @@ async fn profiles_and_items_bring_their_files(pool: PgPool) {
     let brook = sign_in(&app, "brook@example.test", "battery staple").await;
     let stored = |path: &str| std::fs::read(files.join(path)).unwrap();
 
-    // Profiles. Ada's are public; the image is the file UNA kept.
+    // Profiles. Ada's are public: the file UNA kept is stored as it was, and
+    // what anyone is sent is a copy made of it.
     let seen = app
         .get(&format!("/api/v1/profiles/{}", member(ADA)), &guest)
         .await;
@@ -3870,10 +3871,19 @@ async fn profiles_and_items_bring_their_files(pool: PgPool) {
         let url = seen.body[field]
             .as_str()
             .unwrap_or_else(|| panic!("Ada has no {field}: {}", seen.body));
-        let (status, headers, bytes) = app.raw(url).await;
+        let (status, headers, _) = app.raw(url).await;
         assert_eq!(status, StatusCode::OK, "{url}");
-        assert_eq!(headers["content-type"], "image/png");
-        assert_eq!(bytes, stored(file), "{field}");
+        assert_eq!(headers["content-type"], "image/jpeg");
+        let kept: (String, i64) = sqlx::query_as("SELECT mime, size FROM media WHERE id = $1")
+            .bind(url.rsplit('/').next().unwrap().parse::<i64>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            kept,
+            ("image/png".to_owned(), stored(file).len() as i64),
+            "{field}"
+        );
     }
     // Brook's profile is his friends': a guest gets his name and picture
     // and no cover, a friend the cover too.

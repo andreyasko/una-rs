@@ -35,6 +35,16 @@ fn jpeg(width: u32, height: u32) -> Vec<u8> {
     bytes
 }
 
+/// The image as a phone held upright stores it: on its side, with an EXIF
+/// orientation of 6.
+fn sideways_jpeg(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = jpeg(width, height);
+    let exif =
+        b"\xff\xe1\0\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    bytes.splice(2..2, exif.iter().copied());
+    bytes
+}
+
 fn png_with_alpha() -> Vec<u8> {
     let image = RgbaImage::from_pixel(400, 300, Rgba([10, 20, 30, 100]));
     let mut bytes = Vec::new();
@@ -132,6 +142,35 @@ async fn images_get_variants_behind_signed_urls(pool: PgPool) {
             .unwrap()
             .contains("image%2Fpng")
     );
+}
+
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_phones_portrait_photo_is_kept_upright(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let photo = sideways_jpeg(800, 400);
+    let upload = app.upload(&ana.auth, "a.jpg", &photo).await.body;
+    app.kernel.run_pending().await.unwrap();
+    let media = app
+        .get(
+            &format!("/api/v1/media/{}", upload["id"].as_str().unwrap()),
+            &ana.auth,
+        )
+        .await
+        .body;
+    let size = |of: &serde_json::Value| (of["width"].as_i64(), of["height"].as_i64());
+    assert_eq!(size(&media), (Some(400), Some(800)));
+    assert_eq!(size(&media["variants"]["thumb"]), (Some(160), Some(320)));
+    assert_eq!(size(&media["variants"]["medium"]), (Some(400), Some(800)));
+
+    // A copy is upright and says nothing of turning; the original is the
+    // file as it was, orientation included, for whoever shows it to apply.
+    let (_, _, copy) = app
+        .raw(media["variants"]["medium"]["url"].as_str().unwrap())
+        .await;
+    assert!(!copy.windows(4).any(|w| w == b"Exif"));
+    let (_, _, original) = app.raw(media["url"].as_str().unwrap()).await;
+    assert_eq!(original[..], photo[..]);
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]

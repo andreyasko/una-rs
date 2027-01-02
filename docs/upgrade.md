@@ -724,3 +724,16 @@ Threads have pages in the web app ([web-member-threads.md](web-member-threads.md
 `20261231000167_threads_marks.sql` makes the table of what each profile has read, in which whoever follows a thread has read it so far, and puts triggers on the module's own tables. `20261231000168_threads_latest_reply.sql` builds an index without locking writes, and `20261231000169_threads_membership_changes.sql` puts three triggers on `group_members`, which holds up joining and leaving for a moment.
 
 **In a rolling upgrade** what a server or worker of the last release tells followers about doesn't mark the thread unread, and a thread followed there is missing under Following. Both are put right by the next message in the thread, or by following it again.
+
+## From 0.7: photos are turned upright
+
+Most phones store a portrait photo on its side and say in its EXIF how to turn it. The resized copies were made without reading that, so such a photo showed sideways. From this release the copies of a new upload, and the pictures of new link previews, are upright, and the upload's `width` and `height` are those of the upright picture. Originals are kept and served as they were uploaded, EXIF included.
+
+**Pictures already stored are not changed.** One that shows sideways is put right by uploading it again. No migration and no setting belongs to this.
+
+## From 0.7: avatars and covers no longer send the upload
+
+`GET /api/v1/images/{id}`, which serves avatars, covers and the site's images to anyone, sent the uploaded file itself when no `size` was asked for or its copies weren't made yet, with the EXIF that may say where a photo was taken. From this release it sends re-encoded copies only. No migration and no setting belongs to this, and pictures already stored are covered too.
+
+- **Purge `/api/v1/images/*` from a CDN or a caching proxy after the upgrade.** The files sent before could be kept for a day.
+- **An animated logo, avatar or cover shows its first frame** where an address without a `size` used to show it moving, and an opaque PNG is sent as a JPEG.

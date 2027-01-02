@@ -19,6 +19,22 @@ before, and by reading the commits between them.
   the size it shows at, as those of its `mp4` and `poster` in
   `Media.variants` already were. They were those of the frames as stored, on
   their side. Videos already stored are not changed.
+- Fixed: a photo whose EXIF says it is to be turned, as most phones' portrait
+  photos do, has upright copies (`Media.variants`, `getImage` with a `size`,
+  a link preview's picture), and `Media.width` and `height` are the upright
+  picture's. They were stored on their side. `Media.url` is still the file as
+  it was uploaded, EXIF included. Pictures already stored are not changed.
+- Fixed: `getImage`, which anyone may call, never sends an upload as it was
+  stored. Without a `size`, with `size=original`, and at any size until the
+  upload's copies were made, it sent the file itself, with the EXIF that may
+  say where a photo was taken. `original` and no `size` are now the largest
+  copy (at most 2560 pixels on the longer side, a JPEG, or a PNG when the
+  upload can be transparent), so an animated GIF or WebP is its first frame
+  there too. Until the copies are made the answer is made for the request,
+  with `Cache-Control: no-store`; it is a `404` with the same header for an
+  image too large for that (over 32 MB, or about 50 megapixels) and while
+  many are asked for at once, so ask again a little later. `Media.url` and
+  `Media.download_url` are still the file as it was uploaded.
 
 ## 0.7.0 (31 December 2026)
 

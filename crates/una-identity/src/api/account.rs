@@ -1179,6 +1179,7 @@ pub(crate) async fn revoke_other_sessions(
     ip: ClientIp,
 ) -> ApiResult<Json<RevokedSessions>> {
     let mut tx = state.db().rw().begin().await?;
+    service::lock_account(&mut tx, viewer.account_id).await?;
     let revoked = sqlx::query!(
         "UPDATE sessions SET revoked_at = now()
          WHERE account_id = $1 AND revoked_at IS NULL AND id <> $2",
@@ -1347,6 +1348,7 @@ pub(crate) async fn confirm_totp(
     .await?;
     let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     let mut tx = state.db().rw().begin().await?;
+    service::lock_account(&mut tx, account.id).await?;
     let pending = sqlx::query!(
         "SELECT secret_enc, enabled_at FROM totp_credentials WHERE account_id = $1 FOR UPDATE",
         viewer.account_id.get(),
@@ -1424,6 +1426,7 @@ pub(crate) async fn renew_recovery_codes(
     .await?;
     let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     let mut tx = state.db().rw().begin().await?;
+    service::lock_account(&mut tx, account.id).await?;
     // Locked, so two-factor can't go off between the check and the codes.
     let on = sqlx::query_scalar!(
         r#"SELECT enabled_at IS NOT NULL AS "on!" FROM totp_credentials
@@ -1753,7 +1756,9 @@ async fn confirm_by_mail(
             service::find_token(&mut tx, TokenPurpose::EmailConfirm, token).await?
         }
         // The one open: a new mail retires the one before.
-        MailProof::Code(_) => sqlx::query_as!(
+        MailProof::Code(_) => {
+            service::lock_account(&mut tx, account.id).await?;
+            sqlx::query_as!(
             service::OpenToken,
             r#"SELECT id AS "id: Id", account_id AS "account_id: Id", data, attempts FROM auth_tokens
                WHERE account_id = $1 AND purpose = 'email_confirm' AND used_at IS NULL
@@ -1763,7 +1768,8 @@ async fn confirm_by_mail(
             account.id.get(),
         )
         .fetch_optional(&mut *tx)
-        .await?,
+        .await?
+        }
     };
     let Some(open) = open else {
         return Err(invalid().into());

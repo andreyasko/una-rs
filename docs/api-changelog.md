@@ -36,6 +36,10 @@ before, and by reading the commits between them.
 - New: a workspace's guest sees the groups they are in, the people in them
   and their own conversations; the rest of it answers as what doesn't
   exist.
+- Fixed: two changes of one account at the same moment (two sign-ins, a
+  second step beside a new password, new recovery codes beside two-factor
+  going off or the account's deletion) could answer one of them `500
+  internal`. Each waits for the one before it now.
 - Fixed: `Media.width` and `height` of a video filmed upright on a phone are
   the size it shows at, as those of its `mp4` and `poster` in
   `Media.variants` already were. They were those of the frames as stored, on

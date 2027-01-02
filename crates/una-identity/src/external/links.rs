@@ -9,7 +9,8 @@
 //! other one. Every change is serialized on the account's row, and the
 //! account's address is mailed.
 //!
-//! Locks are taken account first, then its links, as a password reset
+//! Locks are taken account first (`service::lock_account`), then its links
+//! and tokens, as a password reset
 //! (which updates the account, then drops links), the trigger that drops a
 //! deleted account's links, and a sign-in through a link
 //! (`resolve::find`) take them. A link made here locks only its own

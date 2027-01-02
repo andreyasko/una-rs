@@ -32,14 +32,6 @@ pub async fn erase_accounts_in(
     delete_content: bool,
 ) -> Result<()> {
     let accounts: Vec<i64> = accounts.iter().map(|id| id.get()).collect();
-    // Before the accounts' rows: a reset or a confirmation locks its token
-    // first and the account after.
-    sqlx::query!(
-        "UPDATE auth_tokens SET used_at = now() WHERE account_id = ANY($1) AND used_at IS NULL",
-        &accounts,
-    )
-    .execute(&mut *conn)
-    .await?;
     // Marking one deleted also drops its links to sign-in providers and the
     // answers kept under its writes' `Idempotency-Key`s (triggers, so every
     // path that deletes an account does).
@@ -52,6 +44,14 @@ pub async fn erase_accounts_in(
         &accounts,
     )
     .fetch_all(&mut *conn)
+    .await?;
+    // After the accounts' rows, as a reset or a confirmation locks its
+    // token (`service::lock_account`).
+    sqlx::query!(
+        "UPDATE auth_tokens SET used_at = now() WHERE account_id = ANY($1) AND used_at IS NULL",
+        &accounts,
+    )
+    .execute(&mut *conn)
     .await?;
     // A group outlives the account that created it; its owner is a member.
     let suspended = sqlx::query_scalar!(

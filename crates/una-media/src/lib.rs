@@ -3,9 +3,10 @@
 //! - The type of an upload is sniffed from its bytes; the client's name and
 //!   type are never trusted. SVG and other active formats are served as
 //!   downloads only.
-//! - Images are decoded with dimension and memory limits, then re-encoded
-//!   into variants, which drops EXIF and other metadata. Videos get an MP4
-//!   copy and a poster from ffmpeg in the worker.
+//! - Images are decoded with dimension and memory limits, turned upright as
+//!   their EXIF says, then re-encoded into variants, which drops EXIF and
+//!   other metadata. Videos get an MP4 copy and a poster from ffmpeg in the
+//!   worker.
 //! - Files are served through short-lived signed URLs, so serving needs no
 //!   database work and a URL can't be widened to another file.
 //! - Avatars, covers and the site's images are public at a stable address,

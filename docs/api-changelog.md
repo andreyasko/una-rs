@@ -15,6 +15,11 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Fixed: a photo whose EXIF says it is to be turned, as most phones' portrait
+  photos do, has upright copies (`Media.variants`, `getImage` with a `size`,
+  a link preview's picture), and `Media.width` and `height` are the upright
+  picture's. They were stored on their side. `Media.url` is still the file as
+  it was uploaded, EXIF included. Pictures already stored are not changed.
 - Fixed: `getImage`, which anyone may call, never sends an upload as it was
   stored. Without a `size`, with `size=original`, and at any size until the
   upload's copies were made, it sent the file itself, with the EXIF that may

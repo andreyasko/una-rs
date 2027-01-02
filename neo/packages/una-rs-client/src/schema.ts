@@ -553,7 +553,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Every category, in display order, for whoever may change them: those
+         *     limited to roles the viewer doesn't have too, which
+         *     `listDiscussionCategories` leaves out. It says nothing of what is in them.
+         */
+        get: operations["listAdminDiscussionCategories"];
         put?: never;
         post: operations["createDiscussionCategory"];
         delete?: never;
@@ -1580,7 +1585,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Every category, in display order, for whoever may change them. */
+        get: operations["listAdminPostCategories"];
         put?: never;
         post: operations["createPostCategory"];
         delete?: never;
@@ -4234,9 +4240,21 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Serves a profile's or a group's avatar or cover. These pictures are
+         * Serves a profile's or a group's avatar or cover, one of the site's
+         *     images, or the cover of a page or a page section. All but the last are
          *     public: anyone who has the address may load those of an active profile or
          *     group, a closed or a secret group's too.
+         * @description A page's cover, its own or its section's, is for whoever may open a page
+         *     that shows it, and for who may change pages in Studio (`studio.structure`);
+         *     it is `404` for anyone else. One that guests may not load needs the
+         *     request's session, and is sent with `Cache-Control: private`.
+         *
+         *     What is sent is always a copy re-encoded without the upload's metadata
+         *     (EXIF, and with it where a photo was taken): a JPEG, or a PNG when the
+         *     upload can be transparent. An animated upload is its first frame. While
+         *     the copies of a new upload are being made, the answer is made for the
+         *     request and sent with `Cache-Control: no-store`; it is `404`, not to be
+         *     kept either, for an image too large for that or while many are asked for.
          */
         get: operations["getImage"];
         put?: never;
@@ -6783,6 +6801,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The threads of the groups the viewer is in, the one last replied to
+         *     first: all of them, those with something unread, or those the viewer
+         *     follows. A thread is unread to whoever was told of it, for following it
+         *     or its channel, and hasn't read it since. Archived channels are left out.
+         *     With `q`, those in which a message the viewer may read has the words. A
+         *     page may have fewer than `limit` and still a cursor.
+         */
+        get: operations["listThreads"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/threads/channels": {
         parameters: {
             query?: never;
@@ -6868,6 +6910,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/threads/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The groups the viewer is in that have channels, by name: whose threads
+         *     `GET /threads` lists, and where they may start one. What they may do in a
+         *     channel is said with the group's channels (`GET /threads/channels`).
+         */
+        get: operations["listThreadGroups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/threads/messages/{id}": {
         parameters: {
             query?: never;
@@ -6921,6 +6984,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/threads/messages/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Says the viewer has read the thread the message is in, as far as it went
+         *     at `active_at`. What was written since stays unread. Read to its end, its
+         *     notifications are read too, and the one of new threads in its channel once
+         *     each of those is. Of a thread the viewer isn't told of, nothing is kept.
+         */
+        put: operations["readThread"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/threads/messages/{id}/replies": {
         parameters: {
             query?: never;
@@ -6956,6 +7041,23 @@ export interface paths {
         get: operations["listThreadRevisions"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/threads/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Says the viewer has read all they were told of, in every thread. */
+        post: operations["readAllThreads"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7762,6 +7864,17 @@ export interface components {
             /** @description Oldest first. */
             refunds: components["schemas"]["Refund"][];
         };
+        /** @description A category as whoever may change it sees it. */
+        AdminPostCategory: {
+            id: components["schemas"]["Id"];
+            slug: string;
+            name: string;
+            /**
+             * Format: int32
+             * @description Lower ones come first, those with the same one by name.
+             */
+            position: number;
+        };
         /**
          * @description One of an account's person and organization profiles, with the member
          *     roles given to it.
@@ -8379,7 +8492,7 @@ export interface components {
             blocks: components["schemas"]["ResolvedBlock"][];
         };
         /** @description An entity that changed, or a tombstone for one the viewer may no longer see. */
-        Change: components["schemas"]["ActivityChange"] | components["schemas"]["ConnectionsChange"] | components["schemas"]["ConversationChange"] | components["schemas"]["MessagesChange"] | components["schemas"]["NotificationChange"] | components["schemas"]["PageChange"] | components["schemas"]["SavedViewsChange"];
+        Change: components["schemas"]["ActivityChange"] | components["schemas"]["ConnectionsChange"] | components["schemas"]["ConversationChange"] | components["schemas"]["MessagesChange"] | components["schemas"]["NotificationChange"] | components["schemas"]["PageChange"] | components["schemas"]["SavedViewsChange"] | components["schemas"]["ThreadMessageChange"] | components["schemas"]["ThreadsChange"];
         ChangeEmailRequest: {
             email: string;
             /**
@@ -10124,7 +10237,8 @@ export interface components {
         Id: string;
         /**
          * @description An image served at a stable path, `/api/v1/images/{id}`, relative to the
-         *     API's origin. Add `?size=thumb`, `medium` or `large` for a smaller copy.
+         *     API's origin. Add `?size=thumb`, `medium` or `large` for a copy of that size;
+         *     without one it is the largest. Never the upload itself.
          * @example /api/v1/images/1203897410298712064
          */
         ImagePath: string;
@@ -12358,6 +12472,17 @@ export interface components {
             next_cursor: string | null;
         };
         /** @description A page of results. */
+        Page_Profile: {
+            items: components["schemas"]["Profile"][];
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
+            next_cursor: string | null;
+        };
+        /** @description A page of results. */
         Page_ProfileRow: {
             items: components["schemas"]["ProfileRow"][];
             /**
@@ -12448,6 +12573,17 @@ export interface components {
         /** @description A page of results. */
         Page_ThreadRevision: {
             items: components["schemas"]["ThreadRevision"][];
+            /**
+             * @description Send it as `cursor` for the next page; `null` on the last one. A list
+             *     that bounds the work one page may do (people filtered by their
+             *     fields) may answer a page with fewer items than `limit`, or none,
+             *     and still a cursor: keep paging until it is `null`.
+             */
+            next_cursor: string | null;
+        };
+        /** @description A page of results. */
+        Page_ThreadSummary: {
+            items: components["schemas"]["ThreadSummary"][];
             /**
              * @description Send it as `cursor` for the next page; `null` on the last one. A list
              *     that bounds the work one page may do (people filtered by their
@@ -14112,6 +14248,12 @@ export interface components {
             /** @description `true` closes it to new messages and edits; `false` opens it again. */
             archived?: boolean | null;
         };
+        /** @description The channel a thread is in. */
+        ThreadChannelName: {
+            id: components["schemas"]["Id"];
+            slug: string;
+            name: string;
+        };
         /** @description What the signed-in viewer may do in a channel. */
         ThreadChannelViewer: {
             /** @description Start a thread. */
@@ -14121,6 +14263,23 @@ export interface components {
             can_manage: boolean;
             /** @description Whether they are told of new threads in it. */
             following: boolean;
+        };
+        /** @description The start of a message. */
+        ThreadExcerpt: {
+            id: components["schemas"]["Id"];
+            author: components["schemas"]["Profile"] | null;
+            /**
+             * @description Plain text on one line, up to 280 characters; empty when it is only
+             *     its uploads.
+             */
+            text: string;
+            /**
+             * Format: int32
+             * @description How many uploads it shows.
+             */
+            uploads: number;
+            /** Format: date-time */
+            created_at: string;
         };
         ThreadInfo: {
             id: components["schemas"]["Id"];
@@ -14164,6 +14323,11 @@ export interface components {
             active_at: string;
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description Changes when anything the viewer sees of it does; held as
+             *     `thread_message` in the change stream.
+             */
+            version: string;
         };
         /** @description An edit. Fields left out stay. */
         ThreadMessageChanges: {
@@ -14213,6 +14377,16 @@ export interface components {
             ancestors: components["schemas"]["ThreadMessage"][];
             channel: components["schemas"]["ThreadChannel"] | null;
         };
+        /** @description How far a thread was read. */
+        ThreadRead: {
+            /**
+             * Format: date-time
+             * @description `active_at` of the message that started the thread (`root_id`), word
+             *     for word as the API answered it with what is shown: cut to
+             *     milliseconds it is a time before the last message.
+             */
+            active_at: string;
+        };
         /**
          * @description Who reads a channel.
          * @enum {string}
@@ -14234,6 +14408,35 @@ export interface components {
          * @enum {string}
          */
         ThreadStarters: "members" | "admins";
+        /** @description A thread in a list of them. */
+        ThreadSummary: {
+            /** @description The message that started it. */
+            id: components["schemas"]["Id"];
+            channel: components["schemas"]["ThreadChannelName"];
+            /** @description The group its channel is in. */
+            group: components["schemas"]["Profile"];
+            message: components["schemas"]["ThreadExcerpt"] | null;
+            last_reply: components["schemas"]["ThreadExcerpt"] | null;
+            found: components["schemas"]["ThreadExcerpt"] | null;
+            /**
+             * Format: int32
+             * @description Direct replies to the first message.
+             */
+            replies: number;
+            /** @description Whether the viewer follows it, or a part of it. */
+            following: boolean;
+            /** @description Whether it has something the viewer was told of and hasn't read. */
+            unread: boolean;
+            /**
+             * Format: date-time
+             * @description When it was last replied to, however deep, or started.
+             */
+            active_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Changes when anything the viewer sees of it does. */
+            version: string;
+        };
         ThreadView: {
             id: components["schemas"]["Id"];
             title: string;
@@ -18846,6 +19049,42 @@ export interface components {
             /** @description The viewer may no longer see it: drop it. */
             gone?: boolean;
         };
+        /** @description A message in a thread, as `GET /threads/messages/{id}` answers it. */
+        ThreadMessageChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "thread_message";
+            id: components["schemas"]["Id"];
+            /** @description Send it back in `holds`. Absent on tombstones. */
+            version: string | null;
+            /**
+             * @description The entity as its own endpoint answers it (an `activity` is shaped
+             *     like `getActivity`'s answer). Absent on tombstones.
+             */
+            data: components["schemas"]["ThreadMessage"] | null;
+            /** @description The viewer may no longer see it: drop it. */
+            gone?: boolean;
+        };
+        /** @description The first page of `GET /threads?limit=30`, held with the id of the profile the viewer acts as. */
+        ThreadsChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "threads";
+            id: components["schemas"]["Id"];
+            /** @description Send it back in `holds`. Absent on tombstones. */
+            version: string | null;
+            /**
+             * @description The entity as its own endpoint answers it (an `activity` is shaped
+             *     like `getActivity`'s answer). Absent on tombstones.
+             */
+            data: components["schemas"]["Page"] | null;
+            /** @description The viewer may no longer see it: drop it. */
+            gone?: boolean;
+        };
         /** @description Replace a typed settings group with the JSON object in `value_json`. */
         ConfigOperationSetSetting: {
             /** @example feature_switches */
@@ -20987,6 +21226,50 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAdminDiscussionCategories: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscussionCategory"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -24479,6 +24762,50 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAdminPostCategories: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPostCategory"][];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description `permission_denied` or `two_factor_required`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };
@@ -32867,7 +33194,10 @@ export interface operations {
     getImage: {
         parameters: {
             query?: {
-                /** @description A resized copy, when one exists; otherwise the original. */
+                /**
+                 * @description At most 320 (`thumb`), 1280 (`medium`) or 2560 (`large`) pixels on the
+                 *     longer side; the largest when left out, as for `original`.
+                 */
                 size?: "thumb" | "medium" | "large" | "original";
             };
             header?: never;
@@ -39708,6 +40038,52 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listThreads: {
+        parameters: {
+            query?: {
+                filter?: "all" | "unread" | "following";
+                /** @description Those of one group. */
+                context_id?: components["schemas"]["Id"];
+                /**
+                 * @description Those with a message, the first or a reply, that has these words: 2
+                 *     to 200 characters, the last word matching as the start of one.
+                 */
+                q?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ThreadSummary"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listThreadChannels: {
         parameters: {
             query: {
@@ -40074,6 +40450,46 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listThreadGroups: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: string;
+                /** @description Items per page, 1 to 100. Defaults to 20. */
+                limit?: number;
+            };
+            header?: {
+                /** @description The `ETag` of the copy the client has; `304` when it's current. */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Profile"];
+                };
+            };
+            /** @description Not Modified: the copy named by `If-None-Match` is current. */
+            304: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     getThreadMessage: {
         parameters: {
             query?: never;
@@ -40303,6 +40719,47 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    readThread: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThreadRead"];
+            };
+        };
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description Not Found. */
+            404: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listThreadReplies: {
         parameters: {
             query?: {
@@ -40462,6 +40919,31 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    readAllThreads: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A key the client makes up for this write, so that sending it again after a dropped connection answers as the first time did instead of doing it twice. Signed-in requests only. Kept for a week (the server's `http.idempotency_key_days`, never less) per account: sent again from any session of the account, one signed in since included, it answers as the first time; another account's same key is a key of its own. The same key acting as another profile answers `422 idempotency_key_other_profile`; with a different method, path, query or body, `422 idempotency_key_reused`; one still running answers `409 idempotency_in_progress`. Server errors, conflicts and rate limits aren't kept, so those can be retried, and neither are `403 confirmation_required` and `403 two_factor_required`, so the same key runs the write once the step is taken. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content. */
+            204: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["Problem"];
         };

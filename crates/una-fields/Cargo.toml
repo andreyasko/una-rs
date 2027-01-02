@@ -31,6 +31,7 @@ utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 
 [dev-dependencies]
+proptest = { workspace = true }
 una-graph = { workspace = true }
 una-layout = { workspace = true }
 una-search = { workspace = true }

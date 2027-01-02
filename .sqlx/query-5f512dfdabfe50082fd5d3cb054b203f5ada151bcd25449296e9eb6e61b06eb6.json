@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO thread_follows (message_id, profile_id, following) VALUES ($1, $2, true)\n         ON CONFLICT (message_id, profile_id) DO UPDATE SET following = thread_follows.following\n         RETURNING following",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "following",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "thread_follows",
+            "name": "following"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5f512dfdabfe50082fd5d3cb054b203f5ada151bcd25449296e9eb6e61b06eb6"
+}

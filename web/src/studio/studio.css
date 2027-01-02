@@ -371,3 +371,12 @@
 .studio-order .details dd { overflow-wrap: anywhere; }
 .order-unknown { display: grid; justify-items: start; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-m); background: var(--attention-soft); color: var(--attention); }
 .order-refund { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding-block: var(--space-2); }
+
+/* Categories: one inside another stands further in, on a phone's cards as in the table. */
+tr[data-depth='1'] .category-cell { padding-inline-start: var(--space-6); }
+tr[data-depth='2'] .category-cell { padding-inline-start: calc(var(--space-6) * 2); }
+tr[data-depth='3'] .category-cell { padding-inline-start: calc(var(--space-6) * 3); }
+/* One with nothing beside it has no place to say on a phone's card. */
+@media (max-width: 767px) {
+    .manage-table tbody > tr > td.category-order[data-alone] { display: none; }
+}

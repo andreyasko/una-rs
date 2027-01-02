@@ -273,6 +273,18 @@ is the messenger's own container query, which names the panes only when
 they are side by side. A conversation whose history is still loading
 slides in with its header and composer, its messages after.
 
+### Threads
+
+The same, by the screen's own container query
+([web-member-threads.md](web-member-threads.md), "The columns"): one at a
+time, a channel and a thread come in and go back as pages do; side by side,
+the channels (`vt-channels`) stay, and the channel (`vt-channel`) and the
+thread (`vt-thread`) crossfade. Every group's threads (`/threads`) do the
+same with their list in the channels' place, and its view, extended or
+compact, crossfades the list alone (`list`). A row that moves up when
+somebody answers, and a message that arrives, do so at once: the viewer
+didn't cause them.
+
 ### The detail pane
 
 In a window 1360 px wide or wider, and in the desktop app's window, a
@@ -294,6 +306,11 @@ list scrolled it away and dropped it), the item crossfades out.
 
 What the viewer did to a list may move it a little; what the stream brings
 never does.
+
+A row moved by its handle in Studio (`reorder.tsx`: blocks, menu items,
+languages, categories) is drawn in its new place with no transition. The
+pointer or the arrow keys carried it there, focus stays on its handle, and
+presses follow each other faster than a transition ends.
 
 - **Their own new post** (`same list`): the page as it is at once, the
   composer closed, and the new card fading in at the top. A post kept for

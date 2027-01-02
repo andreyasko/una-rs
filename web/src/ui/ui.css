@@ -166,6 +166,8 @@
 /* Radio card groups (ui/radio.tsx): visual pickers for page columns and max-widths. */
 .ui-radio-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: var(--space-2); }
 .ui-radio-cards[data-columns='5'] { grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr)); }
+.ui-radio-cards[data-columns='icons'] { grid-template-columns: repeat(auto-fill, minmax(var(--control-md), 1fr)); }
+.ui-radio-cards[data-columns='icons'] .ui-radio-card { min-block-size: var(--control-md); padding: 0; }
 .ui-radio-card {
     display: grid; gap: var(--space-1); justify-items: center; align-content: center;
     padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-row);

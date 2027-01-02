@@ -176,6 +176,8 @@ export function toRead(o: { newest: string | null; inView: boolean; visible: boo
 export type Plan = {
     /** Read what came after the newest shown (`listMessages?from=&order=newer`). */
     newer: boolean;
+    /** The messages that arrived and aren't shown: what is read starts before the first of them (`readFrom`). */
+    created: string[];
     /** Messages shown to read again (`getMessage`): edited or reacted to. */
     again: string[];
     /** Messages shown that were deleted: marked, nothing asked. */
@@ -196,7 +198,7 @@ type Hint = { type?: string; data?: Record<string, unknown> };
 
 /** Reads the hints of `frames` for conversation `id`; `shown` says which messages are on screen. Hints for other conversations are left alone. */
 export function plan(frames: Hint[], id: string, shown: ReadonlySet<string>, me: string | null | undefined): Plan {
-    const out: Plan = { newer: false, again: [], deleted: [], typing: [], read: [], cleared: null, saved: [], arrivedFrom: [] };
+    const out: Plan = { newer: false, created: [], again: [], deleted: [], typing: [], read: [], cleared: null, saved: [], arrivedFrom: [] };
     for (const f of frames) {
         const d = f.data ?? {};
         if (d.conversation_id !== id) continue;
@@ -204,6 +206,7 @@ export function plan(frames: Hint[], id: string, shown: ReadonlySet<string>, me:
         switch (f.type) {
             case 'messages.created':
                 out.newer = true;
+                if (message && !shown.has(message) && !out.created.includes(message)) out.created.push(message);
                 if (typeof d.author_id === 'string' && d.author_id !== me) out.arrivedFrom.push(d.author_id);
                 break;
             case 'messages.updated':
@@ -231,6 +234,20 @@ export function plan(frames: Hint[], id: string, shown: ReadonlySet<string>, me:
         }
     }
     return out;
+}
+
+/**
+ * The message to read on from: the newest shown, or the one shown before the first of `missing`. Messages don't
+ * arrive in the order of their ids: one of the viewer's own is answered, or another's is saved, before one with an
+ * earlier id, which is then no newer than the newest shown.
+ */
+export function readFrom(shown: readonly Pick<Message, 'id'>[], missing: readonly string[]): string | null {
+    const first = missing.reduce<string | null>((a, b) => (a === null || cmpId(b, a) < 0 ? b : a), null);
+    for (let i = shown.length - 1; i >= 0; i--) {
+        const { id } = shown[i]!;
+        if (first === null || cmpId(id, first) < 0) return id;
+    }
+    return null;
 }
 
 /** Whether a plan asks for nothing. */

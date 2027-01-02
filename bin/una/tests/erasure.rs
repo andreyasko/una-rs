@@ -27,6 +27,7 @@ const THEIRS: &[&str] = &[
     "discussion_reads WHERE profile_id = $1",
     "thread_channel_follows WHERE profile_id = $1",
     "thread_follows WHERE profile_id = $1",
+    "thread_marks WHERE profile_id = $1",
     "dismissed_profiles WHERE $1 IN (profile_id, dismissed_id)",
     "profile_roles WHERE profile_id = $1",
     "studio_bookmarks WHERE account_id = $2",
@@ -114,6 +115,7 @@ async fn fill(app: &TestApp, pool: &PgPool, who: &Member, other: &Member) {
         "INSERT INTO thread_messages (id, channel_id, root_id) SELECT $1, $1, $1 WHERE $2::bigint > 0",
         "INSERT INTO thread_channel_follows (channel_id, profile_id) SELECT $1, $1 WHERE $2::bigint > 0",
         "INSERT INTO thread_follows (message_id, profile_id, following) SELECT $1, $1, true WHERE $2::bigint > 0",
+        "INSERT INTO thread_marks (thread_id, profile_id, following, last_at) SELECT $1, $1, true, now() WHERE $2::bigint > 0",
         "INSERT INTO studio_bookmarks (account_id, app) SELECT $2, 'jobs' WHERE $1::bigint > 0",
         "INSERT INTO permission_usage (account_id, permission, window_start, used)
          SELECT $2, 'groups.create', 'epoch', 1 WHERE $1::bigint > 0",

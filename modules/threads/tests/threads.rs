@@ -8,7 +8,7 @@ mod support;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::{World, id_of, said, world};
+use support::{World, id_of, png, said, world};
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_groups_channels_are_its_admins_to_make(pool: PgPool) {
@@ -236,14 +236,6 @@ async fn two_edits_at_once_dont_overwrite_each_other(pool: PgPool) {
     assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT]);
 }
 
-fn png(shade: u8) -> Vec<u8> {
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    image::RgbImage::from_pixel(8, 8, image::Rgb([shade; 3]))
-        .write_to(&mut bytes, image::ImageFormat::Png)
-        .unwrap();
-    bytes.into_inner()
-}
-
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_revision_shows_the_uploads_it_had(pool: PgPool) {
     let w = world(&pool, "closed").await;
@@ -452,16 +444,16 @@ async fn a_deleted_group_takes_its_channels(pool: PgPool) {
         w.app.travel(std::time::Duration::from_mins(1)).await;
     }
     w.app.kernel.run_pending().await.unwrap();
-    let left: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+    let left: (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM content WHERE gate = 'threads'), (SELECT count(*) FROM thread_messages),
                 (SELECT count(*) FROM thread_follows), (SELECT count(*) FROM thread_channel_follows),
-                (SELECT count(*) FROM thread_channels),
+                (SELECT count(*) FROM thread_marks), (SELECT count(*) FROM thread_channels),
                 (SELECT count(*) FROM profiles WHERE kind = 'group')",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(left, (0, 0, 0, 0, 0, 0));
+    assert_eq!(left, (0, 0, 0, 0, 0, 0, 0));
 }
 
 /// A message a moderator has yet to approve is its author's alone, counts

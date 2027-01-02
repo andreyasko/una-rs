@@ -2,7 +2,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use una_acl::Acl;
-use una_content::html::{RichText, sanitize};
+use una_content::html::{RichText, sanitize_within};
 use una_content::{Audience, ContentState, NewContent, ViewerCtx};
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
@@ -130,9 +130,8 @@ fn validate_text(
             "Use 1 to 200 characters.",
         ));
     }
-    let html = text_html.unwrap_or_default();
-    let body = sanitize(html);
-    if html.chars().count() > MAX_TEXT || body.html.chars().count() > MAX_TEXT {
+    let body = sanitize_within(text_html.unwrap_or_default(), MAX_TEXT);
+    if body.is_none() {
         errors.push(FieldError::new(
             "text_html",
             "too_long",
@@ -140,7 +139,10 @@ fn validate_text(
         ));
     }
     if errors.is_empty() {
-        Ok(Text { title, body })
+        Ok(Text {
+            title,
+            body: body.unwrap_or_default(),
+        })
     } else {
         Err(errors)
     }
@@ -477,4 +479,30 @@ async fn add_items(
     tx.commit().await?;
     let items = una_files::items(&state, &ctx, &ids, lists::ALBUM_ITEMS).await?;
     Ok((StatusCode::CREATED, Json(items)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn codes(body: &str) -> Vec<String> {
+        let errors = validate_text("Title", Some(body)).err().unwrap_or_default();
+        errors.into_iter().map(|e| e.code).collect()
+    }
+
+    /// The limit is the column's, so what is kept is held to it too: escapes
+    /// and links' `rel` are written by the sanitizer.
+    #[test]
+    fn a_body_its_column_cannot_hold_is_too_long() {
+        for body in [
+            "a".repeat(MAX_TEXT + 1),
+            "&".repeat(MAX_TEXT / 5 + 1),
+            "<a href=/x>a</a>".repeat(MAX_TEXT / 50),
+            // Not read at all, so not found empty either.
+            "<p></p>".repeat(MAX_TEXT / 7 + 1),
+        ] {
+            assert_eq!(codes(&body), ["too_long"]);
+        }
+        assert!(codes(&"a".repeat(MAX_TEXT)).is_empty());
+    }
 }

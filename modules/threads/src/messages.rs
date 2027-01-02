@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_acl::Acl;
-use una_content::html::{RichText, sanitize};
+use una_content::html::{RichText, sanitize_within};
 use una_content::{ContentMeta, ContentState, Moderation, NewGated, ViewerCtx};
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
@@ -22,10 +22,9 @@ use utoipa_axum::routes;
 
 use crate::channels::{self, Channel, ThreadChannel};
 use crate::events::{MessageDeleted, MessageEdited, MessagePosted};
-use crate::follows;
 use crate::gate::GATE;
 use crate::view::{self, ThreadMessage};
-use crate::{KIND, SPEC, ThreadsSettings, permissions};
+use crate::{KIND, SPEC, ThreadsSettings, follows, marks, permissions};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -53,16 +52,19 @@ pub struct CheckedMessage {
     media: Vec<Id>,
 }
 
+/// Characters of HTML, as sent and as kept.
 const MAX_BODY: usize = 40_000;
 
-fn check_body(checks: &mut Checks, body_html: &str) -> RichText {
+/// The text, sanitized; `None` when it is too long, which `checks` keeps.
+fn check_body(checks: &mut Checks, body_html: &str) -> Option<RichText> {
+    let body = sanitize_within(body_html, MAX_BODY);
     checks.fail_if(
-        body_html.chars().count() > MAX_BODY,
+        body.is_none(),
         "body_html",
         "too_long",
         "The message is too long.",
     );
-    sanitize(body_html)
+    body
 }
 
 fn check_says_something(checks: &mut Checks, text: &RichText, media: &[Id]) {
@@ -81,8 +83,10 @@ impl Validate for NewThreadMessage {
         let mut checks = Checks::default();
         let text = check_body(&mut checks, &self.body_html);
         let media = una_media::with_cover(None, &self.media_ids);
-        check_says_something(&mut checks, &text, &media);
-        checks.finish(CheckedMessage { text, media })
+        if let Some(text) = &text {
+            check_says_something(&mut checks, text, &media);
+        }
+        checks.finish_taken(text.map(|text| CheckedMessage { text, media }))
     }
 }
 
@@ -331,7 +335,7 @@ async fn post(
     )
     .execute(&mut *tx)
     .await?;
-    follows::join(&mut tx, author, parent.unwrap_or(id)).await?;
+    let follows = follows::join(&mut tx, author, parent.unwrap_or(id)).await?;
     una_media::attach(&mut tx, viewer.account_id, id, &new.media).await?;
     let revision = Revision {
         number: 1,
@@ -354,6 +358,9 @@ async fn post(
         };
         publish(&mut tx, state.ids(), &posted).await?;
     }
+    // Once it is posted, for the thread's time with it in.
+    let thread = ancestors.first().map_or(id, |root| Id::from_raw(*root));
+    marks::wrote(&mut tx, author, thread, follows).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -515,7 +522,9 @@ impl Validate for ThreadMessageChanges {
 
     fn validate(self) -> std::result::Result<CheckedChanges, Vec<FieldError>> {
         let mut checks = Checks::default();
-        let text = self.body_html.map(|body| check_body(&mut checks, &body));
+        let text = self
+            .body_html
+            .and_then(|body| check_body(&mut checks, &body));
         let media = self.media_ids.map(|ids| una_media::with_cover(None, &ids));
         checks.finish(CheckedChanges {
             expected: self.expected_revision,
@@ -747,4 +756,35 @@ async fn list_revisions(
         edited_by: editors.iter().find(|p| Some(p.id) == r.edited_by).cloned(),
         created_at: r.created_at,
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn codes(body: &str) -> Vec<String> {
+        let message = NewThreadMessage {
+            body_html: body.to_owned(),
+            media_ids: Vec::new(),
+        };
+        let errors = message.validate().err().unwrap_or_default();
+        errors.into_iter().map(|e| e.code).collect()
+    }
+
+    /// What is kept is held to the limit too: escapes and links' `rel` are
+    /// written by the sanitizer.
+    #[test]
+    fn a_body_its_column_cannot_hold_is_too_long() {
+        for body in [
+            "a".repeat(MAX_BODY + 1),
+            "&".repeat(MAX_BODY / 5 + 1),
+            "<a href=/x>a</a>".repeat(MAX_BODY / 50),
+            // Not read at all, so not found empty either.
+            "<p></p>".repeat(MAX_BODY / 7 + 1),
+        ] {
+            assert_eq!(codes(&body), ["too_long"]);
+        }
+        assert!(codes(&"a".repeat(MAX_BODY)).is_empty());
+        assert_eq!(codes("<p></p>"), ["empty"]);
+    }
 }

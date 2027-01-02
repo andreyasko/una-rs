@@ -23,10 +23,17 @@ use crate::permissions;
 
 const MAX_DEPTH: usize = 4;
 
+/// Who sees every category and changes them: Studio's content part, or the
+/// member permission a site may give any role.
+const MANAGERS: [&str; 2] = [
+    una_admin::permissions::CONTENT,
+    permissions::MANAGE_CATEGORIES,
+];
+
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_categories))
-        .routes(routes!(create_category))
+        .routes(routes!(list_admin_categories, create_category))
         .routes(routes!(update_category, delete_category))
 }
 
@@ -225,6 +232,19 @@ async fn list_categories(
     Ok(Json(visible.map(listed).collect()))
 }
 
+/// Every category, in display order, for whoever may change them: those
+/// limited to roles the viewer doesn't have too, which
+/// `listDiscussionCategories` leaves out. It says nothing of what is in them.
+#[utoipa::path(get, path = "/admin/discussions/categories", tag = "discussions", operation_id = "listAdminDiscussionCategories", extensions(("x-una-permission" = json!(["studio.content", "discussions.manage_categories"]))), responses((status = 200, body = Vec<Category>), (status = 403, description = "`permission_denied` or `two_factor_required`.", body = Problem, content_type = "application/problem+json")))]
+async fn list_admin_categories(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> ApiResult<Json<Vec<Category>>> {
+    una_admin::require_admin_any(&state, &viewer, &MANAGERS).await?;
+    let mut conn = state.db().ro().acquire().await?;
+    Ok(Json(Tree::load(&mut conn).await?.0))
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[schema(as = DiscussionCategoryInput)]
 pub struct CategoryInput {
@@ -353,13 +373,7 @@ async fn admin_tx(
     state: &AppState,
     viewer: &Viewer,
 ) -> Result<(sqlx::Transaction<'static, sqlx::Postgres>, Id)> {
-    // Studio's content part, or the member permission a site may give any
-    // role.
-    let parts = [
-        una_admin::permissions::CONTENT,
-        permissions::MANAGE_CATEGORIES,
-    ];
-    let account = una_admin::require_admin_change_any(state, viewer, &parts)
+    let account = una_admin::require_admin_change_any(state, viewer, &MANAGERS)
         .await?
         .account;
     let mut tx = state.db().rw().begin().await?;

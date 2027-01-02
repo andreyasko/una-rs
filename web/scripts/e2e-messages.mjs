@@ -131,7 +131,14 @@ export async function messagesChecks(t) {
     const replied = await theirs(`/conversations/${cid}/messages`, { text: reply });
     const arrived = await until(`${messageWith(reply)}`, 8000);
     await sleep(400);
-    const gets = sent.slice(mark).filter((r) => r.method === 'GET' && r.url.includes('/api/v1/')).map((r) => new URL(r.url).pathname + new URL(r.url).search);
+    const heard = sent.slice(mark).filter((r) => r.method === 'GET' && r.url.includes('/api/v1/')).map((r) => new URL(r.url).pathname + new URL(r.url).search);
+    // The page reads the member, the branding and the menus again, the three together and up to two seconds late, when
+    // its stream opens again or a setting was saved (realtime.ts's `reconfigure`). That isn't the message's doing either:
+    // it is left out, and said, with what the stream did on this page.
+    const site = ['/api/v1/me', '/api/v1/branding', '/api/v1/layout/navigation'];
+    const reconfigured = site.every((u) => heard.includes(u));
+    if (reconfigured) console.log('the page read the site again meanwhile:', await js(`performance.getEntriesByType('mark').filter((m) => /^una-(sync|realtime)/.test(m.name)).map((m) => m.name + '@' + Math.round(m.startTime)).join(' ')`));
+    const gets = reconfigured ? heard.filter((u) => !site.includes(u)) : heard;
     check(s, "the other side's message arrives with no request but listMessages from the newest shown", arrived && gets.length >= 1 && gets.every((u) => /^\/api\/v1\/conversations\/\d+\/messages\?.*from=\d+.*order=newer/.test(u)), gets);
     const said = await textOf('[data-ui="thread-said"]');
     check(s, 'and is said once in the live region, by name', said === fill('web.messages.new_from', { name: otherName }), said);

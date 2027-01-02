@@ -828,6 +828,16 @@ pub(crate) fn may_have_for_guests(state: &AppState, path: &str) -> bool {
     }
 }
 
+/// Whether a page that `roles` may open has this upload as its cover: who may
+/// load it at the address [`resolve`] names ([`una_media::PageCovers`]).
+pub(crate) fn shows_cover(state: &AppState, media: Id, roles: &una_acl::RoleSet) -> bool {
+    let cache = state.ext::<LayoutCache>();
+    cache
+        .pages()
+        .iter()
+        .any(|page| cache.cover(page) == Some(media) && allows(page.visible_to.as_deref(), roles))
+}
+
 /// The item's page a path of one of its parts names, when the layout has no
 /// page of its own for it, and the part: `/events/12/attendees` is
 /// `/events/12`, for the event's block says it has attendees.
@@ -1889,10 +1899,7 @@ fn resolve_header(
     }
     let icon = page_icon(cache, page, sec.as_ref(), &tabs);
     let (title, title_key, breadcrumbs) = header_title_and_crumbs(page, sec.as_ref(), ph, &tabs);
-    let cover_image = page
-        .cover_media_id
-        .or_else(|| sec.as_ref().and_then(|s| s.cover_media_id))
-        .map(una_identity::ImagePath);
+    let cover_image = cache.cover(page).map(una_identity::ImagePath);
     let header = ResolvedPageHeader {
         section: page.section.clone(),
         title,

@@ -765,13 +765,16 @@ async fn check_challenge(
     Ok(link)
 }
 
-/// Accepts a TOTP code (once per time step) or an unused recovery code.
+/// Accepts a TOTP code (once per time step) or an unused recovery code. Locks
+/// the account first ([`service::lock_account`]): the two kinds of code lock
+/// different rows, and what turns two-factor off locks both.
 pub(crate) async fn check_second_factor(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
     account_id: Id,
     code: &str,
 ) -> ApiResult<bool> {
+    service::lock_account(conn, account_id).await?;
     let code = code.trim();
     if code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()) {
         let Some(credential) = sqlx::query!(
@@ -1130,7 +1133,7 @@ pub(crate) async fn reset_password(
                 email_verified_at = CASE WHEN a.email = ($3::text)::citext
                                          THEN COALESCE(a.email_verified_at, now())
                                          ELSE a.email_verified_at END
-           FROM (SELECT email_verified_at FROM accounts WHERE id = $1 FOR UPDATE) before
+           FROM (SELECT email_verified_at FROM accounts WHERE id = $1 FOR NO KEY UPDATE) before
            WHERE a.id = $1
            RETURNING (before.email_verified_at IS NULL AND a.email_verified_at IS NOT NULL) AS "confirmed!""#,
         account.id.get(),

@@ -17,7 +17,10 @@
 //!   each other unseen. Whoever may read a message may read what it said.
 //! - **People are told where they take part** ([`follows`]): of replies under
 //!   what they wrote or answered, and of new threads in a channel they
-//!   follow.
+//!   follow. What they were told of and haven't read is marked ([`marks`]).
+//! - **One list for all of a member's groups** ([`list`]), and both it and
+//!   the messages on screen are kept current by the change stream
+//!   ([`stream`]).
 //! - **A deleted group's channels go with it**, a batch at a time
 //!   ([`removal`]).
 
@@ -26,9 +29,14 @@ pub mod events;
 mod export;
 mod follows;
 mod gate;
+mod list;
+mod marks;
 mod messages;
 mod removal;
+mod stream;
 mod view;
+
+pub use stream::ThreadsSync;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -65,7 +73,7 @@ pub(crate) const SPEC: KindSpec = KindSpec {
     delete_any: permissions::DELETE_ANY,
     spam_kind: "forum-post",
     review_exempt: una_social::permissions::MODERATE,
-    path: "",
+    path: "/threads/{id}",
 };
 
 pub struct ThreadsModule;
@@ -76,7 +84,7 @@ impl Module for ThreadsModule {
             name: "threads",
             version: env!("CARGO_PKG_VERSION"),
             core: false,
-            depends_on: &["content", "social", "media", "notify", "groups"],
+            depends_on: &["content", "social", "media", "notify", "realtime", "groups"],
         }
     }
 
@@ -87,6 +95,7 @@ impl Module for ThreadsModule {
         r.requires::<Gates>();
         r.requires::<una_groups::Dependents>();
         r.requires::<una_identity::export::ExportSources>();
+        r.requires::<una_realtime::SyncSources>();
         r.requires::<una_social::ModerationRegistry>();
         r.settings::<ThreadsSettings>();
         install(r);
@@ -99,11 +108,15 @@ impl Module for ThreadsModule {
         );
         r.job::<removal::DeleteContext>();
         follows::register(r);
+        marks::register(r);
+        stream::register(r);
         r.routes(
             OpenApiRouter::new()
                 .merge(channels::routes())
                 .merge(messages::routes())
-                .merge(follows::routes()),
+                .merge(follows::routes())
+                .merge(marks::routes())
+                .merge(list::routes()),
         );
         r.translations("en", include_str!("../i18n/en.json"));
         r.translations("ru", include_str!("../i18n/ru.json"));
@@ -126,6 +139,9 @@ fn install(r: &mut Registrar<'_>) {
         state
             .ext::<una_identity::export::ExportSources>()
             .install(Arc::new(export::ThreadsExport))?;
+        state
+            .ext::<una_realtime::SyncSources>()
+            .install(Arc::new(stream::ThreadsSync));
         una_social::kind::install_path(&state, &SPEC);
         Ok(())
     });

@@ -32,6 +32,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub use about::NotificationItem;
+pub use recipients::recipients;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -529,6 +530,33 @@ pub async fn forget(conn: &mut sqlx::PgConnection, recipient: Id, group_key: &st
     .execute(conn)
     .await?;
     Ok(gone.rows_affected())
+}
+
+/// Marks `recipient`'s notifications of `kind` in the app read, all of them
+/// or those under `group_keys`: what they are about has been read, as its
+/// module knows. On `conn`, the caller's transaction.
+pub async fn seen(
+    conn: &mut sqlx::PgConnection,
+    recipient: Id,
+    kind: &str,
+    group_keys: Option<&[String]>,
+) -> Result<()> {
+    let read = sqlx::query!(
+        "UPDATE notifications SET read_at = now()
+         WHERE recipient_id = $1 AND read_at IS NULL AND channels & 1 <> 0 AND kind = $2
+           AND ($3::text[] IS NULL OR group_key = ANY($3))",
+        recipient.get(),
+        kind,
+        group_keys,
+    )
+    .execute(&mut *conn)
+    .await?;
+    if read.rows_affected() == 0 {
+        return Ok(());
+    }
+    let unread = unread(conn, recipient).await?;
+    let data = json!({ "unread": unread });
+    una_realtime::publish(conn, recipient, "notifications_read", data).await
 }
 
 pub(crate) async fn unread(conn: &mut sqlx::PgConnection, recipient: Id) -> Result<i64> {

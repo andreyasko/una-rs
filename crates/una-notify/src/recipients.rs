@@ -13,12 +13,13 @@ use crate::Note;
 /// permissions (`content.view_unpublished` and the like) aren't asked, whoever
 /// holds them. `None` for a profile that isn't there.
 pub(crate) async fn recipient_ctx(state: &AppState, profile: Id) -> Result<Option<ViewerCtx>> {
-    Ok(contexts(state, &[profile]).await?.pop())
+    Ok(recipients(state, &[profile]).await?.pop())
 }
 
-/// [`recipient_ctx`] of each of `profiles` that is there, in as many
-/// queries as for one.
-async fn contexts(state: &AppState, profiles: &[Id]) -> Result<Vec<ViewerCtx>> {
+/// What each of `profiles` that is there may see as a recipient, in as many
+/// queries as for one: by the item's audience, whatever they may look at as
+/// staff. For a module that picks whom to tell before it sends notes.
+pub async fn recipients(state: &AppState, profiles: &[Id]) -> Result<Vec<ViewerCtx>> {
     let owned = una_identity::owned_beside(state.db(), profiles).await?;
     let mut memberships = state
         .ext::<una_content::Contexts>()
@@ -68,7 +69,7 @@ pub(crate) async fn retain_visible<T>(
     }
     let recipients: HashSet<Id> = told.values().flatten().copied().collect();
     let recipients: Vec<Id> = recipients.into_iter().collect();
-    let contexts: HashMap<Id, ViewerCtx> = contexts(state, &recipients)
+    let contexts: HashMap<Id, ViewerCtx> = self::recipients(state, &recipients)
         .await?
         .into_iter()
         .filter_map(|ctx| Some((ctx.acting?, ctx)))

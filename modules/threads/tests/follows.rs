@@ -353,11 +353,10 @@ async fn many_followers_are_told_by_several_jobs(pool: PgPool) {
     assert_eq!((told, most, left), (500, 1, false));
 }
 
-/// A message has no page yet. What is told of threads is shown in the app
-/// alone, and a mention, which goes out by email too, leads to whoever wrote
-/// it and not to a page that isn't there.
+/// What is told of threads is shown in the app alone, and leads to the
+/// message's own address, as a mention does, which goes out by email too.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
-async fn nothing_leads_to_a_page_a_message_lacks(pool: PgPool) {
+async fn what_is_told_leads_to_the_message(pool: PgPool) {
     let w = world(&pool, "closed").await;
     let settings = w
         .app
@@ -385,18 +384,18 @@ async fn nothing_leads_to_a_page_a_message_lacks(pool: PgPool) {
     let told = w.told(&w.ann).await;
     assert_eq!(told.len(), 2, "{told:?}");
     for note in &told {
-        assert!(note["item"].is_object(), "{note}");
-        assert_eq!(note["item"]["path"], Value::Null, "{note}");
+        let id = note["item"]["id"].as_str().unwrap();
+        assert_eq!(note["item"]["path"], format!("/threads/{id}"), "{note}");
     }
 
-    w.says(&w.ben, "@ann, look").await;
+    let mention = w.says(&w.ben, "@ann, look").await;
     let sent = emails(&w, "ann").await;
     assert_eq!(sent.len(), 1, "{sent:?}");
     let page = sent[0]
         .split_whitespace()
         .find(|word| word.starts_with("https://app.example/"));
-    let ben = format!("https://app.example/people/{}", w.ben.profile_id);
-    assert_eq!(page, Some(ben.as_str()), "{}", sent[0]);
+    let message = format!("https://app.example/threads/{mention}");
+    assert_eq!(page, Some(message.as_str()), "{}", sent[0]);
 }
 
 /// The words of the notification emails `member` got, once what was held

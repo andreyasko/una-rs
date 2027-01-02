@@ -537,6 +537,10 @@ async fn what_a_card_leaves_out_is_in_the_kinds_own_part(pool: PgPool) {
     assert_eq!(follows["threads"][0]["message"], json!(thread));
     assert_eq!(follows["threads"][0]["following"], true);
     assert_eq!(follows["threads"].as_array().unwrap().len(), 1, "{follows}");
+    let read = part("threads.json")["follows"]["read"].clone();
+    assert_eq!(read.as_array().unwrap().len(), 1, "{read}");
+    assert_eq!(read[0]["thread"], json!(thread));
+    assert!(read[0]["to"].is_string(), "{read}");
 
     let items = part("type_items.json")["items"].clone();
     assert_eq!(items.as_array().unwrap().len(), 1, "{items}");

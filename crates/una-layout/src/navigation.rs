@@ -360,6 +360,8 @@ pub(crate) fn count_of(state: &AppState, target: &Target) -> Option<ItemCount> {
         {
             badge("messages", "messages")
         }
+        // The list of one's threads: the unread ones (`threads`' sync source).
+        Target::Route { path } if path == "/threads" => badge("threads", "threads"),
         // Studio: what waits for its staff, invitation requests among it.
         Target::Action {
             action: Action::Studio,

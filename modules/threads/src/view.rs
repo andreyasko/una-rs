@@ -6,17 +6,22 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use serde_json::Value;
 use sqlx::{Postgres, QueryBuilder};
-use una_content::{Audience, Gates, Moderation, ViewerCtx, ViewerValues, push_visible_by_id};
+use una_content::{
+    Audience, Contexts, Gates, Moderation, VIEWER_COLUMNS, ViewerCtx, ViewerValues,
+    push_visible_by_id, viewer_row,
+};
 use una_core::{Id, Result};
 use una_identity::Profile;
 use una_kernel::AppState;
 use una_media::Media;
-use una_social::kind::{self, Needs, Subject};
+use una_social::kind::{self, Loaded, Needs, Subject};
 use una_social::{ItemViewer, LinkPreview};
 use utoipa::ToSchema;
 
 use crate::SPEC;
+use crate::gate::push_readable;
 
 /// A message in its place: what it answers, and what answers it. The first
 /// one heads a thread, and so does every reply that has replies.
@@ -42,6 +47,9 @@ pub struct ThreadMessage {
     /// reply was, however deep.
     pub active_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
+    /// Changes when anything the viewer sees of it does; held as
+    /// `thread_message` in the change stream.
+    pub version: String,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -94,43 +102,65 @@ pub(crate) struct Row {
 /// pushed with ` AND ` on `m`: [`Row`]'s columns. With `listed` only those
 /// there are to list: with a message the viewer may read, or with replies.
 pub(crate) fn select(state: &AppState, ctx: &ViewerCtx, listed: bool) -> QueryBuilder<Postgres> {
-    let mut query = QueryBuilder::new(
-        "SELECT * FROM (
-             SELECT m.id, m.channel_id, ch.context_id, ch.archived_at IS NOT NULL AS archived, m.parent_id,
-                    m.root_id, cardinality(m.ancestors) AS depth, m.replies, m.active_at, m.created_at,
-                    m.revision, c.author_id, c.moderation, r.body_html, r.media_ids,
-                    CASE WHEN m.revision > 1 THEN r.created_at END AS edited_at, s.reactions, v.seen,
-                    (SELECT f.following FROM thread_follows f
-                     WHERE f.message_id = ANY(m.ancestors || m.id) AND f.profile_id = ",
-    );
-    // The last choice on the way down to it.
-    query.push_bind(ctx.acting.map(Id::get)).push(
-        " ORDER BY array_position(m.ancestors || m.id, f.message_id) DESC LIMIT 1) AS following
-             FROM thread_messages m
-             JOIN thread_channels ch ON ch.id = m.channel_id
-             LEFT JOIN content c ON c.id = m.content_id
-             LEFT JOIN content_stats s ON s.content_id = m.content_id
-             LEFT JOIN thread_revisions r ON r.message_id = m.content_id AND r.revision = m.revision
-             CROSS JOIN LATERAL (SELECT COALESCE((",
-    );
-    // Asked by id: the message is behind the gate, which lists leave out.
-    push_visible_by_id(
-        &mut query,
-        "c",
-        ViewerValues::Bound(ctx),
-        &state.ext::<Gates>(),
-    );
-    query.push(
-        // `OFFSET 0` has it worked out once a row, not once for each use.
-        "), FALSE) AS seen OFFSET 0) v
-         ) m WHERE ",
-    );
+    let mut query = QueryBuilder::new("SELECT * FROM (SELECT ");
+    push_row(&mut query, state, ViewerValues::Bound(ctx), |query| {
+        query.push("thread_messages m");
+    });
+    query.push(") m WHERE ");
     query.push(if listed {
         "(m.seen OR m.replies > 0)"
     } else {
         "TRUE"
     });
     query
+}
+
+/// Pushes [`Row`]'s columns for `viewer` and what they are read from: the
+/// places `m` that `from` pushes, with the viewers when they are columns.
+fn push_row(
+    query: &mut QueryBuilder<Postgres>,
+    state: &AppState,
+    viewer: ViewerValues<'_>,
+    from: impl FnOnce(&mut QueryBuilder<Postgres>),
+) {
+    query.push(
+        "m.id, m.channel_id, ch.context_id, ch.archived_at IS NOT NULL AS archived, m.parent_id,
+         m.root_id, cardinality(m.ancestors) AS depth, m.replies, m.active_at, m.created_at,
+         m.revision, c.author_id, c.moderation, r.body_html, r.media_ids,
+         CASE WHEN m.revision > 1 THEN r.created_at END AS edited_at, s.reactions, see.seen,
+         (SELECT f.following FROM thread_follows f
+          WHERE f.message_id = ANY(m.ancestors || m.id) AND f.profile_id = ",
+    );
+    viewer.push_acting(query);
+    // The last choice on the way down to it.
+    query.push(
+        " ORDER BY array_position(m.ancestors || m.id, f.message_id) DESC LIMIT 1) AS following
+         FROM ",
+    );
+    from(query);
+    query.push(
+        " JOIN thread_channels ch ON ch.id = m.channel_id
+         LEFT JOIN content c ON c.id = m.content_id
+         LEFT JOIN content_stats s ON s.content_id = m.content_id
+         LEFT JOIN thread_revisions r ON r.message_id = m.content_id AND r.revision = m.revision",
+    );
+    push_seen(query, state, "c", "see", viewer);
+}
+
+/// Joins `as_name.seen`: whether the viewer may read the item `item`, which
+/// may be null.
+pub(crate) fn push_seen(
+    query: &mut QueryBuilder<Postgres>,
+    state: &AppState,
+    item: &str,
+    as_name: &str,
+    viewer: ViewerValues<'_>,
+) {
+    query.push(" CROSS JOIN LATERAL (SELECT COALESCE((");
+    // Asked by id: the message is behind the gate, which lists leave out.
+    push_visible_by_id(query, item, viewer, &state.ext::<Gates>());
+    // `OFFSET 0` has it worked out once a row, not once for each use.
+    query.push(format!("), FALSE) AS seen OFFSET 0) {as_name}"));
 }
 
 /// Turns places into messages with authors, uploads, links and the viewer's
@@ -146,10 +176,13 @@ pub(crate) async fn hydrate(
         polls: false,
         links: true,
     };
-    let mut loaded = kind::load(state, ctx, &subjects, &[], needs).await?;
+    let loaded = kind::load(state, ctx, &subjects, &[], needs).await?;
+    render(ctx, loaded, rows)
+}
+
+fn render(ctx: &ViewerCtx, mut loaded: Loaded<'_>, rows: Vec<Row>) -> Result<Vec<ThreadMessage>> {
     let any = loaded.allows(SPEC.edit_any);
-    Ok(rows
-        .into_iter()
+    rows.into_iter()
         .map(|row| {
             let message = subject(&row).map(|subject| {
                 let viewer = loaded.viewer(&SPEC, &subject, false).map(|mut v| {
@@ -170,7 +203,7 @@ pub(crate) async fn hydrate(
                     viewer,
                 }
             });
-            ThreadMessage {
+            let mut message = ThreadMessage {
                 id: row.id,
                 channel_id: row.channel_id,
                 parent_id: row.parent_id,
@@ -181,9 +214,77 @@ pub(crate) async fn hydrate(
                 following: ctx.acting.map(|_| row.following.unwrap_or(false)),
                 active_at: row.active_at,
                 created_at: row.created_at,
-            }
+                version: String::new(),
+            };
+            message.version = version_of(&message)?;
+            Ok(message)
         })
-        .collect())
+        .collect()
+}
+
+/// The version of something as a viewer sees it, its own `version` left out.
+pub(crate) fn version_of(shown: &impl Serialize) -> Result<String> {
+    let value = serde_json::to_value(shown).map_err(anyhow::Error::from)?;
+    Ok(una_realtime::view_version(&value))
+}
+
+/// A place, for the viewer in the row `n` of a batch.
+#[derive(sqlx::FromRow)]
+struct Asked {
+    n: i32,
+    #[sqlx(flatten)]
+    row: Row,
+}
+
+/// The messages each viewer asks for that it has open and may still see, in
+/// its channel or, where only the message is open to it, alone: as many
+/// queries for a batch of viewers as for one.
+pub(crate) async fn held(
+    state: &AppState,
+    asks: &[(&ViewerCtx, Vec<Id>)],
+) -> Result<Vec<Vec<ThreadMessage>>> {
+    let viewers = asks.iter().enumerate().map(|(n, (ctx, ids))| {
+        let mut row = viewer_row(ctx);
+        row.insert("n".into(), n.into());
+        let ids: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+        row.insert("holds".into(), ids.into());
+        Value::Object(row)
+    });
+    let viewers = Value::Array(viewers.collect());
+    let viewer = ViewerValues::Columns("v");
+    let mut query = QueryBuilder::new("SELECT * FROM (SELECT v.n, ");
+    push_readable(&mut query, &state.ext::<Contexts>(), "ch", viewer);
+    query.push(" AS open, ");
+    push_row(&mut query, state, viewer, |query| {
+        query
+            .push("jsonb_to_recordset(")
+            .push_bind(viewers)
+            .push(format!(
+                ") AS v(n integer, holds bigint[], {VIEWER_COLUMNS})
+                 JOIN thread_messages m ON m.id = ANY(v.holds)"
+            ));
+    });
+    query.push(") m WHERE m.seen OR (m.open AND m.replies > 0)");
+    let rows: Vec<Asked> = query.build_query_as().fetch_all(state.db().ro()).await?;
+    let mut subjects: Vec<Subject> = rows.iter().filter_map(|r| subject(&r.row)).collect();
+    subjects.sort_by_key(|s| s.id);
+    subjects.dedup_by_key(|s| s.id);
+    let ctxs: Vec<&ViewerCtx> = asks.iter().map(|(ctx, _)| *ctx).collect();
+    let loaded = kind::load_many(state, &ctxs, &subjects).await?;
+    let mut theirs: Vec<Vec<Row>> = asks.iter().map(|_| Vec::new()).collect();
+    for asked in rows {
+        if let Some(rows) = usize::try_from(asked.n)
+            .ok()
+            .and_then(|n| theirs.get_mut(n))
+        {
+            rows.push(asked.row);
+        }
+    }
+    ctxs.into_iter()
+        .zip(loaded)
+        .zip(theirs)
+        .map(|((ctx, loaded), rows)| render(ctx, loaded, rows))
+        .collect()
 }
 
 /// The message the viewer may read in the place.

@@ -10,7 +10,7 @@ use una_core::{Id, Result};
 use una_kernel::AppState;
 use utoipa::ToSchema;
 
-use crate::{permissions, reactions_of};
+use crate::permissions;
 
 /// What the signed-in viewer has done with an item and may do with it.
 /// Clients show actions by it; every action is still checked when made.
@@ -39,46 +39,91 @@ pub struct ViewerMarks {
     comment: bool,
 }
 
+/// One profile's reactions, favorites and votes, by item.
+type Made = (HashMap<Id, String>, HashSet<Id>, HashMap<Id, i16>);
+
 impl ViewerMarks {
     /// Two queries for a signed-in viewer; none for a guest.
     pub async fn load(state: &AppState, ctx: &ViewerCtx, ids: &[Id]) -> Result<Self> {
-        let Some(me) = ctx.acting else {
-            return Ok(Self {
-                signed_in: false,
-                reactions: HashMap::new(),
-                votes: HashMap::new(),
-                favorites: HashSet::new(),
-                react: false,
-                comment: false,
-            });
-        };
+        let mut all = Self::load_many(state, &[ctx], ids).await?;
+        Ok(all.pop().unwrap_or_else(Self::guest))
+    }
+
+    /// [`ViewerMarks::load`] of each of `viewers`, in order, in as many
+    /// queries as for one.
+    pub async fn load_many(
+        state: &AppState,
+        viewers: &[&ViewerCtx],
+        ids: &[Id],
+    ) -> Result<Vec<Self>> {
+        let acting: Vec<i64> = viewers
+            .iter()
+            .filter_map(|v| v.acting)
+            .map(Id::get)
+            .collect();
+        if acting.is_empty() {
+            return Ok(viewers.iter().map(|_| Self::guest()).collect());
+        }
         let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
-        let marks = async {
+        let reactions = async {
             let rows = sqlx::query!(
-                r#"SELECT 'f' AS "kind!", content_id AS "id!: Id", NULL::smallint AS val
-                   FROM favorites WHERE profile_id = $1 AND content_id = ANY($2)
-                   UNION ALL
-                   SELECT 'v', target_id, value
-                   FROM votes WHERE profile_id = $1 AND target_id = ANY($2)"#,
-                me.get(),
+                r#"SELECT profile_id AS "who: Id", target_id AS "id: Id", kind FROM reactions
+                   WHERE profile_id = ANY($1) AND target_id = ANY($2)"#,
+                &acting,
                 &raw,
             )
             .fetch_all(state.db().ro())
             .await?;
-            let mut favorites = HashSet::new();
-            let mut votes = HashMap::new();
-            for row in rows {
-                if row.kind == "f" {
-                    favorites.insert(row.id);
-                } else if let Some(val) = row.val {
-                    votes.insert(row.id, val);
-                }
-            }
-            Ok::<_, una_core::Error>((favorites, votes))
+            Ok::<_, una_core::Error>(rows)
         };
-        let (reactions, (favorites, votes)) =
-            futures::try_join!(reactions_of(state, me, ids), marks)?;
-        Ok(Self::from_parts(state, ctx, reactions, favorites, votes))
+        let marks = async {
+            let rows = sqlx::query!(
+                r#"SELECT 'f' AS "kind!", profile_id AS "who!: Id", content_id AS "id!: Id", NULL::smallint AS val
+                   FROM favorites WHERE profile_id = ANY($1) AND content_id = ANY($2)
+                   UNION ALL
+                   SELECT 'v', profile_id, target_id, value
+                   FROM votes WHERE profile_id = ANY($1) AND target_id = ANY($2)"#,
+                &acting,
+                &raw,
+            )
+            .fetch_all(state.db().ro())
+            .await?;
+            Ok::<_, una_core::Error>(rows)
+        };
+        let (reactions, marks) = futures::try_join!(reactions, marks)?;
+        let mut by: HashMap<Id, Made> = HashMap::new();
+        for row in reactions {
+            by.entry(row.who).or_default().0.insert(row.id, row.kind);
+        }
+        for row in marks {
+            let made = by.entry(row.who).or_default();
+            if row.kind == "f" {
+                made.1.insert(row.id);
+            } else if let Some(value) = row.val {
+                made.2.insert(row.id, value);
+            }
+        }
+        Ok(viewers
+            .iter()
+            .map(|ctx| {
+                let (reactions, favorites, votes) = ctx
+                    .acting
+                    .and_then(|me| by.get(&me).cloned())
+                    .unwrap_or_default();
+                Self::from_parts(state, ctx, reactions, favorites, votes)
+            })
+            .collect())
+    }
+
+    fn guest() -> Self {
+        Self {
+            signed_in: false,
+            reactions: HashMap::new(),
+            votes: HashMap::new(),
+            favorites: HashSet::new(),
+            react: false,
+            comment: false,
+        }
     }
 
     /// Marks from reactions, favorites and votes the caller loaded itself,
@@ -91,14 +136,7 @@ impl ViewerMarks {
         votes: HashMap<Id, i16>,
     ) -> Self {
         if ctx.acting.is_none() {
-            return Self {
-                signed_in: false,
-                reactions: HashMap::new(),
-                votes: HashMap::new(),
-                favorites: HashSet::new(),
-                react: false,
-                comment: false,
-            };
+            return Self::guest();
         }
         let roles = RoleSet::from_names(ctx.roles.iter().cloned());
         let acl = state.ext::<Acl>();

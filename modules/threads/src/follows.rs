@@ -1,7 +1,9 @@
 //! Who is told of what is written. Following a channel tells of each thread
 //! started in it. Following a message tells of every reply under it, however
 //! deep, until a choice further down says otherwise. Writing follows: the
-//! thread one starts, or the message one answers.
+//! thread one starts, or the message one answers. Being told marks the
+//! thread unread ([`marks`]), and only whoever hasn't read it by then is
+//! notified.
 
 use std::time::Duration;
 
@@ -24,10 +26,10 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::events::MessagePosted;
-use crate::{channels, messages};
+use crate::{channels, marks, messages};
 
-const REPLY: &str = "threads.reply";
-const STARTED: &str = "threads.started";
+pub(crate) const REPLY: &str = "threads.reply";
+pub(crate) const STARTED: &str = "threads.started";
 
 /// Followers one job tells ([`TellFollowers`]).
 const FAN_OUT_BATCH: usize = 500;
@@ -35,8 +37,7 @@ const FAN_OUT_BATCH: usize = 500;
 const BATCH: i64 = 1_000;
 
 pub(crate) fn register(r: &mut Registrar<'_>) {
-    // In the app alone until a message has a page for an email or a push to
-    // lead to.
+    // In the app alone: no email or push is worded for them.
     r.notification(
         NotificationSpec::new::<ThreadReplyNote>(
             REPLY,
@@ -129,13 +130,16 @@ async fn unfollow_channel(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     let profile = viewer.require_profile()?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "DELETE FROM thread_channel_follows WHERE channel_id = $1 AND profile_id = $2",
         id.get(),
         profile.get(),
     )
-    .execute(state.db().rw())
+    .execute(&mut *tx)
     .await?;
+    marks::left_channel(&mut tx, profile, id).await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -178,6 +182,7 @@ async fn choose(
     let profile = viewer.require_profile()?;
     let (_, ctx) = kind::viewer_ctx(state, viewer).await?;
     messages::heads(state, &ctx, message).await?;
+    let mut tx = state.db().rw().begin().await?;
     sqlx::query!(
         "INSERT INTO thread_follows (message_id, profile_id, following) VALUES ($1, $2, $3)
          ON CONFLICT (message_id, profile_id) DO UPDATE SET following = EXCLUDED.following",
@@ -185,22 +190,53 @@ async fn choose(
         profile.get(),
         following,
     )
-    .execute(state.db().rw())
+    .execute(&mut *tx)
     .await?;
+    marks::chose(&mut tx, profile, message, following).await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Has whoever writes under `message` follow it, unless they chose already.
-pub(crate) async fn join(conn: &mut PgConnection, profile: Id, message: Id) -> Result<()> {
-    sqlx::query!(
+/// Answers whether they are told of what is written there.
+pub(crate) async fn join(conn: &mut PgConnection, profile: Id, message: Id) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
         "INSERT INTO thread_follows (message_id, profile_id, following) VALUES ($1, $2, true)
-         ON CONFLICT DO NOTHING",
+         ON CONFLICT (message_id, profile_id) DO UPDATE SET following = thread_follows.following
+         RETURNING following",
         message.get(),
         profile.get(),
     )
-    .execute(conn)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// The group keys of the notifications `profile` gets of replies in
+/// `thread`: one for each message in it that it follows.
+pub(crate) async fn groups_in(
+    conn: &mut PgConnection,
+    profile: Id,
+    thread: Id,
+) -> Result<Vec<String>> {
+    // What is in a thread was written after its first message.
+    let followed = sqlx::query_scalar!(
+        r#"SELECT f.message_id AS "id: Id" FROM thread_follows f JOIN thread_messages m ON m.id = f.message_id
+           WHERE f.profile_id = $1 AND f.message_id >= $2 AND m.root_id = $2"#,
+        profile.get(),
+        thread.get(),
+    )
+    .fetch_all(conn)
     .await?;
-    Ok(())
+    Ok(followed.into_iter().map(replies_to).collect())
+}
+
+fn replies_to(followed: Id) -> String {
+    format!("{REPLY}:{followed}")
+}
+
+/// The group key of the notification of new threads in `channel`.
+pub(crate) fn started_in(channel: Id) -> String {
+    format!("{STARTED}:{channel}")
 }
 
 /// The channels of `context` that `profile` follows.
@@ -263,8 +299,9 @@ async fn queue(state: &AppState, e: Envelope<MessagePosted>) -> anyhow::Result<(
     Ok(())
 }
 
-/// Tells one page of followers of a message. Run again, it passes over those
-/// it reached: notifications record who heard of the event.
+/// Tells one page of followers of a message: their marks first, then a
+/// notification to whoever it is news to. Run again, it passes over those it
+/// reached: notifications record who heard of the event.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct TellFollowers {
     event: Id,
@@ -293,11 +330,14 @@ impl Job for TellFollowers {
             return Ok(());
         };
         let followers: Vec<i64> = self.followers.iter().map(|id| id.get()).collect();
-        let notes = if message.parent_id.is_some() {
+        let mut notes = if message.parent_id.is_some() {
             message.replied(&state, &followers).await?
         } else {
             message.started(&state, &followers).await?
         };
+        let told: Vec<Id> = notes.iter().map(|note| note.recipient).collect();
+        let news = marks::tell(&state, message.id, &told, message.parent_id.is_some()).await?;
+        notes.retain(|note| news.contains(&note.recipient));
         una_notify::deliver_all(&state, self.event, notes).await
     }
 }
@@ -323,7 +363,7 @@ impl Told {
         .fetch_all(state.db().ro())
         .await?;
         let data = json!({ "channel_id": self.channel_id, "channel": self.channel, "message_id": self.id });
-        let group = format!("{STARTED}:{}", self.channel_id);
+        let group = started_in(self.channel_id);
         Ok(followers
             .into_iter()
             .map(|recipient| Note {
@@ -360,15 +400,15 @@ impl Told {
                     f.recipient,
                     REPLY,
                     self.author_id,
-                    format!("{REPLY}:{}", f.thread_id),
+                    replies_to(f.thread_id),
                 )
             })
             .collect())
     }
 }
 
-/// Removes a batch of the choices made in the channels of `context`, and
-/// answers how many.
+/// Removes a batch of the choices made in the channels of `context`, and of
+/// the marks there, and answers how many.
 pub(crate) async fn delete_in(state: &AppState, context: i64, batch: i64) -> sqlx::Result<u64> {
     let gone = sqlx::query_scalar!(
         r#"WITH threads AS (
@@ -384,8 +424,16 @@ pub(crate) async fn delete_in(state: &AppState, context: i64, batch: i64) -> sql
                    JOIN thread_channel_follows f ON f.channel_id = ch.id
                    WHERE ch.context_id = $1 LIMIT $2)
                RETURNING 1
+           ), marks AS (
+               DELETE FROM thread_marks WHERE (thread_id, profile_id) IN (
+                   SELECT k.thread_id, k.profile_id FROM thread_channels ch
+                   JOIN thread_messages m ON m.channel_id = ch.id AND m.parent_id IS NULL
+                   JOIN thread_marks k ON k.thread_id = m.id
+                   WHERE ch.context_id = $1 LIMIT $2)
+               RETURNING 1
            )
-           SELECT (SELECT count(*) FROM threads) + (SELECT count(*) FROM channels) AS "n!""#,
+           SELECT (SELECT count(*) FROM threads) + (SELECT count(*) FROM channels)
+                + (SELECT count(*) FROM marks) AS "n!""#,
         context,
         batch,
     )
@@ -394,7 +442,7 @@ pub(crate) async fn delete_in(state: &AppState, context: i64, batch: i64) -> sql
     Ok(gone as u64)
 }
 
-/// Removes what a deleted profile followed.
+/// Removes what a deleted profile followed, and how far it read.
 async fn forget_profile(state: &AppState, profile: Id) -> anyhow::Result<()> {
     una_kernel::jobs::in_batches(BATCH as u64, Duration::MAX, || async {
         let gone = sqlx::query_scalar!(
@@ -406,8 +454,13 @@ async fn forget_profile(state: &AppState, profile: Id) -> anyhow::Result<()> {
                    DELETE FROM thread_channel_follows WHERE profile_id = $1 AND channel_id IN (
                        SELECT channel_id FROM thread_channel_follows WHERE profile_id = $1 LIMIT $2)
                    RETURNING 1
+               ), marks AS (
+                   DELETE FROM thread_marks WHERE profile_id = $1 AND thread_id IN (
+                       SELECT thread_id FROM thread_marks WHERE profile_id = $1 LIMIT $2)
+                   RETURNING 1
                )
-               SELECT (SELECT count(*) FROM threads) + (SELECT count(*) FROM channels) AS "n!""#,
+               SELECT (SELECT count(*) FROM threads) + (SELECT count(*) FROM channels)
+                    + (SELECT count(*) FROM marks) AS "n!""#,
             profile.get(),
             BATCH,
         )

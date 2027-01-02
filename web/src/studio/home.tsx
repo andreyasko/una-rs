@@ -32,6 +32,18 @@ export function Home(props: { shell: StudioShell }): JSX.Element {
     const [catDelete, setCatDelete] = createSignal<ResolvedCategory | null>(null);
     const canCustomize = () => may(me(), 'setLauncherOrder') || may(me(), 'featureApp') || canManageCategories();
 
+    const Library = () => (
+        <AppLibrary
+            shell={props.shell}
+            category={category()}
+            onCategory={setCategory}
+            editing={editing()}
+            roles={studioRoles}
+            onEditCategory={(c) => setCatDialog(c)}
+            onDeleteCategory={(c) => setCatDelete(c)}
+        />
+    );
+
     return (
         <>
             <header class="launcher-head">
@@ -72,18 +84,11 @@ export function Home(props: { shell: StudioShell }): JSX.Element {
                 )}
             </Show>
 
-            <Show when={props.shell.launcher}>
+            {/* Without the site's arrangement, for a viewer it isn't open to, the apps they may open in Studio's own order. */}
+            <Show when={props.shell.launcher} fallback={<Library />}>
                 {(l) => (
                     <Waiting loaded={l()}>
-                        <AppLibrary
-                            shell={props.shell}
-                            category={category()}
-                            onCategory={setCategory}
-                            editing={editing()}
-                            roles={studioRoles}
-                            onEditCategory={(c) => setCatDialog(c)}
-                            onDeleteCategory={(c) => setCatDelete(c)}
-                        />
+                        <Library />
                     </Waiting>
                 )}
             </Show>

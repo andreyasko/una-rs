@@ -3525,6 +3525,7 @@ pub const PLATFORM_ERASURE: &[(&str, Erasure)] = &[
         Kept("a group's, which outlives the account that made it"),
     ),
     ("thread_follows.profile_id", By("threads.forget_profile")),
+    ("thread_marks.profile_id", By("threads.forget_profile")),
     ("thread_revisions.edited_by", CONTENT),
     ("totp_credentials.account_id", DELETION),
     (
@@ -3808,6 +3809,7 @@ pub const PLATFORM_WORKSPACES: &[(&str, Belongs)] = &[
     ("thread_channel_follows", Profile("profile_id")),
     ("thread_channels", Profile("context_id")),
     ("thread_follows", Profile("profile_id")),
+    ("thread_marks", Profile("profile_id")),
     ("thread_messages", Item("content_id")),
     ("thread_revisions", Item("message_id")),
     ("totp_credentials", Account),
@@ -4086,6 +4088,7 @@ pub const PLATFORM_EXPORT: &[(&str, Exported)] = &[
     ("thread_channel_follows.profile_id", In("threads")),
     ("thread_channels.context_id", In("threads")),
     ("thread_follows.profile_id", In("threads")),
+    ("thread_marks.profile_id", In("threads")),
     ("thread_messages.content_id", In("threads")),
     ("thread_revisions.edited_by", BY_STAFF),
     ("totp_credentials.account_id", In("account")),

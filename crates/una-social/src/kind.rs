@@ -830,20 +830,27 @@ impl Period {
 /// words push nothing.
 pub fn push_words(sql: &mut QueryBuilder<Postgres>, words: Option<&str>) {
     let Some(words) = words else { return };
+    sql.push(
+        " AND EXISTS (SELECT 1 FROM content_search found WHERE found.content_id = c.id \
+         AND found.document @@ ",
+    );
+    push_words_query(sql, words);
+    sql.push(")");
+}
+
+/// Appends `words` as the `tsquery` [`push_words`] looks for.
+pub fn push_words_query(sql: &mut QueryBuilder<Postgres>, words: &str) {
     // The query as text ends in its last word's closing quote, which `:*`
     // after makes a prefix (the inner replacement). A compound is itself and
     // its parts, 'wi-f' <-> 'wi' <-> 'f':*, so half typed it needs the prefix
     // too (the outer one). One expression of a bound value and immutable
     // functions, so the planner still sees how much the words match.
-    sql.push(
-        " AND EXISTS (SELECT 1 FROM content_search found WHERE found.content_id = c.id \
-         AND found.document @@ regexp_replace(regexp_replace(websearch_to_tsquery('simple', ",
-    )
-    .push_bind(words.to_owned())
-    .push(
-        ")::text, '(^|[^!])(''[^'']+'')$', '\\1\\2:*'), \
-         '(''[^'']*[-/][^'']*'')(( <-> ''[^'']+'')+:\\*)$', '\\1:*\\2')::tsquery)",
-    );
+    sql.push("regexp_replace(regexp_replace(websearch_to_tsquery('simple', ")
+        .push_bind(words.to_owned())
+        .push(
+            ")::text, '(^|[^!])(''[^'']+'')$', '\\1\\2:*'), \
+         '(''[^'']*[-/][^'']*'')(( <-> ''[^'']+'')+:\\*)$', '\\1:*\\2')::tsquery",
+        );
 }
 
 /// A page of the ids of the items of `source` the viewer may see (its
@@ -1064,6 +1071,42 @@ pub async fn load<'a>(
         marks,
         selected,
     })
+}
+
+/// [`load`] for many viewers of a few items, each with the ones it is shown
+/// of `subjects`: what is each viewer's own is read in one query for all of
+/// them, and the rest once. For what the change stream sends to everyone who
+/// has an item open. Of items without polls and shown by no `selected`
+/// audience, which are read per viewer.
+pub async fn load_many<'a>(
+    state: &AppState,
+    viewers: &[&'a ViewerCtx],
+    subjects: &[Subject],
+) -> Result<Vec<Loaded<'a>>> {
+    let ids: Vec<Id> = subjects.iter().map(|s| s.id).collect();
+    let authors: Vec<Id> = subjects.iter().map(|s| s.author_id).collect();
+    let (profiles, media, links, marks) = futures::try_join!(
+        una_identity::load_profiles_by_ids(state, &authors),
+        una_media::for_content(state, &ids),
+        crate::links_for(state, &ids),
+        ViewerMarks::load_many(state, viewers, &ids),
+    )?;
+    let profiles: HashMap<Id, Profile> = profiles.into_iter().map(|p| (p.id, p)).collect();
+    Ok(viewers
+        .iter()
+        .zip(marks)
+        .map(|(ctx, marks)| Loaded {
+            ctx,
+            acl: state.ext::<Acl>(),
+            roles: RoleSet::from_names(ctx.roles.iter().cloned()),
+            profiles: profiles.clone(),
+            media: media.clone(),
+            polls: HashMap::new(),
+            links: links.clone(),
+            marks,
+            selected: HashMap::new(),
+        })
+        .collect())
 }
 
 impl Loaded<'_> {

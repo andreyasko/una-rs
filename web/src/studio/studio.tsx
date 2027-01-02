@@ -40,6 +40,7 @@ const Fields = lazy(patient(() => import('./fields').then((m) => ({ default: m.F
 const Modules = lazy(patient(() => import('./modules').then((m) => ({ default: m.Modules }))));
 const Agents = lazy(patient(() => import('./agents').then((m) => ({ default: m.Agents }))));
 const Moderation = lazy(patient(() => import('./moderation').then((m) => ({ default: m.Moderation }))));
+const ContentCategories = lazy(patient(() => import('./categories').then((m) => ({ default: m.ContentCategories }))));
 const LeaveDialog = lazy(patient(() => import('./leave').then((m) => ({ default: m.LeaveDialog }))));
 
 export function Studio(): JSX.Element {
@@ -145,6 +146,9 @@ export function Studio(): JSX.Element {
                                         </Match>
                                         <Match when={a().slug === 'moderation'}>
                                             <Moderation />
+                                        </Match>
+                                        <Match when={a().slug === 'categories'}>
+                                            <ContentCategories />
                                         </Match>
                                     </Switch>
                                 </Loading>

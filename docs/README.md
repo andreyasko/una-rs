@@ -60,6 +60,7 @@ Guides marked **binary** are compiled into `una` and printed by `una docs <name>
   - [web-member-forms.md](web-member-forms.md): forms that make an item
   - [web-member-groups.md](web-member-groups.md): groups
   - [web-member-messenger.md](web-member-messenger.md): messages
+  - [web-member-threads.md](web-member-threads.md): threads, a group's channels and every group's in one list
   - [web-member-notifications.md](web-member-notifications.md): notifications
   - [web-member-profiles.md](web-member-profiles.md): profiles and People
   - [web-member-search.md](web-member-search.md): search

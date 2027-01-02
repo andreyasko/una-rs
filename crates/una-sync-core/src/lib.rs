@@ -92,6 +92,8 @@ pub const HELD: &[&str] = &[
     "messages",
     "connections",
     "saved_views",
+    "threads",
+    "thread_message",
 ];
 
 /// The views a host keeps (docs/web-offline.md, "Pages from the store"), each on a list of its own

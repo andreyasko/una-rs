@@ -93,6 +93,7 @@ entities and lists through the `SyncSource` trait, as they do for cards.
 | `activity` | A feed entry with its item, as the viewer sees it | a digest of that, in every feed answer |
 | `notification` | One notification | the transaction that last wrote it |
 | `conversation` | A conversation as the viewer sees it: members, last message, unread count | a digest of that, in every answer that carries it |
+| `thread_message` | A message in a thread ([threads.md](threads.md)) as `getThreadMessage` answers it: what it says, how many replies it has, its reactions | a digest of that, in every answer that carries it |
 
 Each type is declared with `Registrar::sync_type`, which names the type of its `data`; the API document's `Change` is the union of them, tagged by `type`.
 
@@ -205,6 +206,7 @@ what it shows. These are held as views, each named by what it is about:
 |---|---|---|---|
 | `page` | An item's, a profile's or a group's layout page, as `resolvePage` answers it for the web | the item's or the profile's id (a group is a profile) | `GET /layout/resolve?platform=web&path=…`, the path the id's kind or type has its page at |
 | `messages` | A conversation's newest messages, as `listMessages` answers them with `limit=30` | the conversation's id | `GET /conversations/{id}/messages?limit=30`, for its members only |
+| `threads` | The first page of the threads of every group of the viewer's ([threads.md](threads.md)) | the id of the profile the viewer acts as | `GET /threads?limit=30`, by the module itself (`modules/threads/src/stream.rs`): one batch of queries for all who are asked about |
 | `connections` | A profile's counts and the acting profile's ties to it | the profile's id | `GET /profiles/{id}/connections` |
 
 A view's version is a digest of the answer as this viewer gets it

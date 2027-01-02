@@ -40,8 +40,9 @@ function draftOf(c: Category): Draft {
     };
 }
 
+/** The lists for whoever may change them: every category, those limited to roles the viewer lacks too, with its position. */
 function load(module: CategoryModule): Promise<{ data?: Category[]; error?: unknown }> {
-    return module === 'posts' ? api.GET('/api/v1/posts/categories') : api.GET('/api/v1/discussions/categories');
+    return module === 'posts' ? api.GET('/api/v1/admin/posts/categories') : api.GET('/api/v1/admin/discussions/categories');
 }
 
 function save(module: CategoryModule, id: string | null, d: Draft): Promise<{ error?: unknown }> {

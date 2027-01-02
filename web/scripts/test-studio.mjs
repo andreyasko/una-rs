@@ -26,6 +26,10 @@
 // - src/studio/paged.ts keeps only the last answer asked for: a slow one for
 //   a filter left since doesn't replace the rows of the one chosen; and it
 //   reads on from the cursor a page gave.
+// - src/studio/content-categories.ts draws the tree and who sees each category
+//   once the ones above it count, moves one with as few writes as will do and
+//   never past another by accident, keeps the tree within una-rs's depth, and
+//   sends what an edit left alone as it is now, not as it was when it opened.
 //
 //   node scripts/test-studio.mjs
 
@@ -265,6 +269,78 @@ expect('what was sent is left as it was', input.length === 1 && input[0].key ===
     // The queue's types are what the document says a report may name.
     const said = doc.components.schemas.NewReport.properties.subject_type.description ?? '';
     expect('each type the screen offers is one the document names', TYPES.every((k) => said.includes(`\`${k}\``)), said);
+}
+
+// ---------- Categories (src/studio/content-categories.ts, areas.ts) ----------
+{
+    const { readFileSync } = await import('node:fs');
+    const { AREAS } = await import('../src/studio/areas.ts');
+    const { ROUTE_PERMISSIONS } = await import('../src/studio/permissions.gen.ts');
+    const { CATEGORY_ICONS, lastPosition, merged, moved: moves, parents, rows, slugFrom, slugOk } = await import('../src/studio/content-categories.ts');
+
+    const area = AREAS.find((a) => a.slug === 'categories');
+    const needs = area.opens.map((r) => ROUTE_PERMISSIONS[r].join());
+    expect("Categories opens for studio.content or either kind's own permission", needs.join('|') === 'studio.content,discussions.manage_categories|studio.content,posts.manage_categories', needs);
+    for (const p of ['discussions.manage_categories', 'posts.manage_categories']) expect(`${p} alone opens Studio (Categories)`, canOpenStudio(me([p])), null);
+
+    const glyphs = readFileSync(new URL('../src/cards/glyphs.tsx', import.meta.url), 'utf8').match(/const CATEGORY_GLYPHS[^[]*\[([^\]]*)\]/)[1].match(/'[^']+'/g).map((x) => x.slice(1, -1));
+    // `msg` is that file's own name for an icon, not one of Lucide's.
+    expect("the icons offered are those the members' pages draw", [...CATEGORY_ICONS].sort().join() === glyphs.filter((g) => g !== 'msg').sort().join(), { offered: CATEGORY_ICONS, drawn: glyphs });
+    for (const l of ['en', 'ru']) {
+        const words = JSON.parse(readFileSync(new URL(`../../crates/una-web/i18n/${l}.json`, import.meta.url), 'utf8'));
+        const missing = CATEGORY_ICONS.filter((i) => !(`web.studio.content_categories.icon.${i}` in words));
+        expect(`each icon is named in ${l}`, missing.length === 0, missing);
+    }
+
+    const cat = (id, parent_id, position, visible_to = null) => ({ id, parent_id, position, visible_to, slug: id, name: id });
+    const all = [cat('a', null, 0), cat('b', null, 0, ['mod', 'premium']), cat('b1', 'b', 0, ['premium', 'admin']), cat('c', null, 0), cat('b2', 'b', 5), cat('b11', 'b1', 0, [])];
+    const shown = rows(all);
+    expect('each category is followed by those inside it', shown.map((r) => `${r.depth}${r.category.id}`).join() === '0a,0b,1b1,2b11,1b2,0c', shown);
+    const seen = Object.fromEntries(shown.map((r) => [r.category.id, r.seen && r.seen.join('+')]));
+    expect('a limit counts inside: both must let a role in, and an empty one lets nobody', seen.a === null && seen.b === 'mod+premium' && seen.b1 === 'premium' && seen.b2 === 'mod+premium' && seen.b11 === '', seen);
+    expect('a category whose parent is gone is shown at the top', rows([cat('x', 'gone', 0)]).length === 1, rows([cat('x', 'gone', 0)]));
+
+    const apply = (list, writes) => {
+        const at = new Map(writes.map((w) => [w.id, w.position]));
+        return list.map((c) => ({ ...c, position: at.get(c.id) ?? c.position })).sort((x, y) => x.position - y.position || x.name.localeCompare(y.name));
+    };
+    const tops = (list) => list.filter((c) => c.parent_id === null).map((c) => c.id).join('');
+    const flat = ['a', 'b', 'c', 'd'].map((id) => cat(id, null, 0));
+    const every = [];
+    for (const list of [flat, flat.map((c, i) => ({ ...c, position: i })), flat.map((c, i) => ({ ...c, position: i * 10 })), flat.map((c, i) => ({ ...c, position: i < 2 ? 0 : 1 }))]) {
+        for (let from = 0; from < 4; from += 1) {
+            for (let to = 0; to < 4; to += 1) {
+                const want = ['a', 'b', 'c', 'd'];
+                want.splice(to, 0, ...want.splice(from, 1));
+                const got = tops(apply(list, moves(list, list[from].id, to)));
+                if (got !== want.join('')) every.push({ positions: list.map((c) => c.position), from, to, got });
+            }
+        }
+    }
+    expect('a move lands where it was put, whatever the positions were', every.length === 0, every);
+    expect('where there is room, a move writes one position', moves(flat.map((c, i) => ({ ...c, position: i * 10 })), 'd', 1).length === 1, moves(flat.map((c, i) => ({ ...c, position: i * 10 })), 'd', 1));
+    expect('a move writes no category under another parent', moves(all, 'b2', 0).every((w) => w.id.startsWith('b')), moves(all, 'b2', 0));
+    expect('no move, no write', moves(flat, 'a', 0).length + moves(flat, 'a', -1).length + moves(flat, 'a', 4).length + moves(flat, 'gone', 1).length === 0, null);
+    // Cut short after any of its writes, the others are still in their order.
+    const cut = moves(flat, 'd', 1);
+    const kept = cut.map((_, n) => tops(apply(flat, cut.slice(0, n + 1))).replace('d', ''));
+    expect('a move cut short leaves the others in their order', kept.every((o) => o === 'abc'), kept);
+
+    const deep = [cat('1', null, 0), cat('2', '1', 0), cat('3', '2', 0), cat('4', '3', 0), cat('x', null, 1), cat('y', 'x', 0)];
+    const into = (id) => parents(deep, id).map((r) => r.category.id).join('');
+    expect('a new category goes inside any but the fourth level', into(null) === '123xy', into(null));
+    expect('one that holds another needs room for both, and never goes inside itself', into('x') === '12' && into('1') === '', [into('x'), into('1')]);
+    expect('a new one comes after its siblings', lastPosition(all, 'b') === 6 && lastPosition(all, 'a') === 0, [lastPosition(all, 'b'), lastPosition(all, 'a')]);
+
+    expect('a short name from a name', slugFrom('  Café & Crème — №2! ') === 'cafe-creme-no2', slugFrom('  Café & Crème — №2! '));
+    expect('none from a name with no Latin letters', slugFrom('Новости') === '' && !slugOk(''), slugFrom('Новости'));
+    expect('a long one is cut without a dash at its end', slugOk(slugFrom('word '.repeat(30))) && !slugFrom('word '.repeat(30)).endsWith('-'), slugFrom('word '.repeat(30)));
+
+    const opened = cat('a', null, 0);
+    const now = { ...opened, visible_to: ['mod'], position: 3 };
+    const sent = merged(opened, now, { name: 'New', slug: 'a', visible_to: null });
+    expect('an edit that leaves the limit alone keeps the one put on it meanwhile', sent.name === 'New' && sent.visible_to?.join() === 'mod' && sent.position === 3, sent);
+    expect('an edit that lifts a limit lifts it', merged(now, now, { visible_to: null }).visible_to === null, merged(now, now, { visible_to: null }));
 }
 
 if (failed > 0) process.exit(1);

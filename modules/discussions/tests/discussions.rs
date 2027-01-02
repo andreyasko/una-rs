@@ -1976,3 +1976,50 @@ async fn a_discussion_leaving_a_category_is_not_limited_with_it(pool: PgPool) {
     limited.assert_ok();
     assert_eq!(placed(&pool, &id).await, ("Plan".into(), None, None));
 }
+
+/// Whoever may change the categories sees every one, also those limited to
+/// roles they don't have, which the list members read leaves out: otherwise
+/// a category could be limited out of its own editor's reach.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn those_who_manage_categories_see_every_one(pool: PgPool) {
+    const PATH: &str = "/api/v1/admin/discussions/categories";
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let boss = owner(&app).await;
+    category(&app, &boss, "open", json!({ "position": 1 })).await;
+    let lounge = json!({ "position": 2, "visible_to": ["premium"], "icon": "coffee" });
+    category(&app, &boss, "lounge", lounge).await;
+    category(
+        &app,
+        &boss,
+        "closed",
+        json!({ "position": 3, "visible_to": [] }),
+    )
+    .await;
+    assert_eq!(counts(&app, &boss.auth).await, ["open 0"]);
+
+    assert_eq!(
+        app.get(PATH, &Auth::None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.get(PATH, &ana.auth).await.code(),
+        Some("permission_denied")
+    );
+    let listed = app.get(PATH, &boss.auth).await;
+    let slugs: Vec<_> = listed
+        .assert_ok()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["slug"].as_str().unwrap(), c["visible_to"].clone()))
+        .collect();
+    assert_eq!(
+        slugs,
+        [
+            ("open", Value::Null),
+            ("lounge", json!(["premium"])),
+            ("closed", json!([])),
+        ]
+    );
+}

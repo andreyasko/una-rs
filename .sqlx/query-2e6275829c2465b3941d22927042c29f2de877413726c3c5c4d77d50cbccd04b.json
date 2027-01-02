@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.storage_key, m.state AS \"state: MediaState\", m.variants,\n                  shown.public AS \"public!\"\n           FROM media m CROSS JOIN LATERAL (\n               SELECT EXISTS (SELECT 1 FROM profiles WHERE avatar_media_id = m.id AND status = 'active')\n                      OR EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = m.id AND status = 'active')\n                      OR EXISTS (SELECT 1 FROM site_images WHERE media_id = m.id) AS public,\n                      EXISTS (SELECT 1 FROM pages WHERE cover_media_id = m.id)\n                      OR EXISTS (SELECT 1 FROM page_sections WHERE cover_media_id = m.id) AS on_a_page\n           ) shown\n           WHERE m.id = $1 AND m.kind = 'image' AND m.state <> 'failed'\n             AND (shown.public OR shown.on_a_page)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "storage_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "storage_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "state: MediaState",
+        "type_info": {
+          "Custom": {
+            "name": "media_state",
+            "kind": {
+              "Enum": [
+                "processing",
+                "ready",
+                "failed"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "variants",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "variants"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "public!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "2e6275829c2465b3941d22927042c29f2de877413726c3c5c4d77d50cbccd04b"
+}

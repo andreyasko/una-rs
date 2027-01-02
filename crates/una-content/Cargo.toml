@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 ammonia = { workspace = true }
+# The version ammonia reads HTML with, so both read it the same way.
+html5ever = "0.40"
 una-acl = { workspace = true }
 una-core = { workspace = true }
 una-db = { workspace = true }
@@ -23,6 +25,7 @@ sqlx = { workspace = true }
 utoipa = { workspace = true }
 
 [dev-dependencies]
+proptest = { workspace = true }
 rand = { workspace = true }
 una-graph = { workspace = true }
 una-testkit = { workspace = true }

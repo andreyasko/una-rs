@@ -37,6 +37,7 @@ import {
     nameParts,
     openAt,
     plan,
+    readFrom,
     putChanged,
     readNow,
     seenAt,
@@ -266,6 +267,14 @@ test('a write lost on the way is tried again; a refusal is said', () => {
 });
 
 // ---------- Hints ----------
+test('what arrived out of order is read from before the first of it', () => {
+    const shown = [{ id: '9' }, { id: '10' }, { id: '12' }, { id: '14' }];
+    assert.equal(readFrom(shown, []), '14');
+    assert.equal(readFrom(shown, ['15']), '14');
+    assert.equal(readFrom(shown, ['13', '11', '15']), '10');
+    assert.equal(readFrom(shown, ['8']), null);
+    assert.equal(readFrom([], ['8']), null);
+});
 const f = (type, data) => ({ type, data: { conversation_id: '5', ...data } });
 test('hints for another conversation are left alone', () => {
     const p = plan([{ type: 'messages.created', data: { conversation_id: '6', message_id: '1', author_id: '2' } }], '5', new Set(), '1');
@@ -295,6 +304,7 @@ test('a burst asks once a kind: one read of what is newer, each message shown re
         '1',
     );
     assert.equal(p.newer, true);
+    assert.deepEqual(p.created, ['12', '13']);
     assert.deepEqual(p.again, ['10']);
     assert.deepEqual(p.deleted, ['11']);
     assert.deepEqual(p.typing, ['2']);

@@ -713,6 +713,18 @@ Studio's agents each have a profile of their own, but shared one account that ca
 
 **A module outside this repository** that calls `una_identity::create_service_profile` gets the same: an account for each profile, closed by `delete_service_profile`.
 
+## From 0.7: pages for threads
+
+Threads have pages in the web app ([web-member-threads.md](web-member-threads.md)): a group's channels, and `/threads`, where a member reads the threads of all their groups. Members see two new things: a Threads button on the page of each group they belong to, and Threads in the site menu and in the phone bar, after Messages.
+
+- **A site that sets `web.member_routes` itself** adds `/threads`, `/threads/new`, `/threads/{id}`, `/groups/{id}/threads`, `/groups/{id}/threads/{channel}` and `/groups/{id}/threads/{channel}/{message}`. Until it does, members are sent to `neo_url` from them, or told that the page isn't here yet.
+- **A site that changed its menus** keeps them as they are, and adds Threads in Studio, Menus, if it wants it. `20261231000170_layout_threads_menu.sql` adds it only to a menu still as it was seeded.
+- **Messages has another icon** in those two menus: the square bubble (`message-square`), since the round one is now Threads'. `20261231000171_layout_message_icons.sql` leaves an icon the site chose itself.
+
+`20261231000167_threads_marks.sql` makes the table of what each profile has read, in which whoever follows a thread has read it so far, and puts triggers on the module's own tables. `20261231000168_threads_latest_reply.sql` builds an index without locking writes, and `20261231000169_threads_membership_changes.sql` puts three triggers on `group_members`, which holds up joining and leaving for a moment.
+
+**In a rolling upgrade** what a server or worker of the last release tells followers about doesn't mark the thread unread, and a thread followed there is missing under Following. Both are put right by the next message in the thread, or by following it again.
+
 ## From 0.7: workspaces
 
 Everyone on a site, and what they write, is in the site's own workspace ([workspaces.md](workspaces.md)). Others are made only where a site lets people make them (the `workspaces` module's setting `enabled`, off by default), so members see nothing new, and no route answers anything else than before. Fourteen migrations, none of which needs anything done:
@@ -725,3 +737,20 @@ Everyone on a site, and what they write, is in the site's own workspace ([worksp
 - `20270101000185` adds the table of codes mailed to sign in with. Nobody is mailed one until a site switches `sign_in.email_code` on (Studio, Settings, Sign-in).
 
 **A module outside this repository** declares to `guardrails::workspaces_are_declared` which workspace its tables' rows are in, and its routes ask for the viewer's (docs/workspaces.md, "A new table or route"). `una_identity::load_profile` and `load_profile_facing` now take the viewer's place (`viewer.place()`), and `owned_profile_ids` and `create_service_profile` a workspace. A `Gate` that lets in more than the members of a context leaves guests out with `ViewerValues::push_guest`. A module that sends people somewhere on sign-up installs a `SignupPlace`.
+
+## From 0.7: photos are turned upright
+
+Most phones store a portrait photo on its side and say in its EXIF how to turn it. The resized copies were made without reading that, so such a photo showed sideways. From this release the copies of a new upload, and the pictures of new link previews, are upright, and the upload's `width` and `height` are those of the upright picture. Originals are kept and served as they were uploaded, EXIF included.
+
+**Pictures already stored are not changed.** One that shows sideways is put right by uploading it again. No migration and no setting belongs to this.
+
+## From 0.7: avatars and covers no longer send the upload
+
+`GET /api/v1/images/{id}`, which serves avatars, covers and the site's images to anyone, sent the uploaded file itself when no `size` was asked for or its copies weren't made yet, with the EXIF that may say where a photo was taken. From this release it sends re-encoded copies only. No migration and no setting belongs to this, and pictures already stored are covered too.
+
+- **Purge `/api/v1/images/*` from a CDN or a caching proxy after the upgrade.** The files sent before could be kept for a day.
+- **An animated logo, avatar or cover shows its first frame** where an address without a `size` used to show it moving, and an opaque PNG is sent as a JPEG.
+
+## From 0.7: words of stored posts
+
+The plain text kept beside a post, which search reads, now has the items of a nested list on lines of their own, and the words around a tag that isn't kept stay apart. **Posts already stored keep theirs** until they are next edited.

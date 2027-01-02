@@ -204,6 +204,8 @@ channels:
         $ref: '#/components/messages/messagesDeleted'
       messagesRead:
         $ref: '#/components/messages/messagesRead'
+      threadsUnread:
+        $ref: '#/components/messages/threadsUnread'
       messagesTyping:
         $ref: '#/components/messages/messagesTyping'
       messagesConversation:
@@ -291,6 +293,7 @@ operations:
       - $ref: '#/channels/realtime/messages/messagesUpdated'
       - $ref: '#/channels/realtime/messages/messagesDeleted'
       - $ref: '#/channels/realtime/messages/messagesRead'
+      - $ref: '#/channels/realtime/messages/threadsUnread'
       - $ref: '#/channels/realtime/messages/messagesTyping'
       - $ref: '#/channels/realtime/messages/messagesConversation'
       - $ref: '#/channels/realtime/messages/messagesReacted'
@@ -414,7 +417,8 @@ components:
         Sent by `una-realtime`; the entities come from the modules' sync
         sources: `activity` and the list `home` from `timeline`,
         `notification` and the badge `notifications` from `notify`,
-        `conversation` and the badge `messages` from `messages`.
+        `conversation` and the badge `messages` from `messages`,
+        `threads`, `thread_message` and the badge `threads` from `threads`.
       payload:
         $ref: '#/components/schemas/SyncFrame'
     error:
@@ -526,6 +530,12 @@ components:
       description: Sent by `messages` to every current member, the reader included, when the reader's mark moved forward.
       payload:
         $ref: '#/components/schemas/MessagesReadFrame'
+    threadsUnread:
+      name: threads.unread
+      title: Which threads are unread changed
+      description: Sent by `threads` to a profile told of something in a thread, and to one that read a thread or all of them. The badge `threads` in the `sync` frame that follows has the count.
+      payload:
+        $ref: '#/components/schemas/ThreadsUnreadFrame'
     messagesTyping:
       name: messages.typing
       title: A member is typing
@@ -899,6 +909,15 @@ components:
             message_id:
               description: The newest message they have read.
               $ref: '#/components/schemas/Id'
+    ThreadsUnreadFrame:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          const: threads.unread
+        data:
+          description: Empty.
+          type: object
     MessagesTypingFrame:
       type: object
       required: [type, data]
@@ -1015,6 +1034,7 @@ components:
 #   messages.conversation  modules/messages/src/conversations.rs:124-130
 #   messages.reacted       modules/messages/src/messages.rs (fn tell_reacted)
 #   (names: modules/messages/src/lib.rs:54-61)
+#   threads.unread         modules/threads/src/marks.rs (HINT)
 #
 # Topics
 #   admin.dashboard   installed crates/una-admin/src/lib.rs:60; sent crates/una-admin/src/studio.rs:319-345 (Hub::deliver_topic)
@@ -1028,6 +1048,7 @@ components:
 #   activity, list home                  modules/timeline/src/stream.rs:17, :82
 #   notification, badge notifications    crates/una-notify/src/stream.rs:21, :151, :160
 #   conversation, badge messages         modules/messages/src/stream.rs:21, :199
+#   threads, thread_message, badge threads   modules/threads/src/stream.rs
 #
 # Consumers read while writing this
 #   neo/packages/app/lib/una-rs/realtime.ts, live.ts

@@ -4099,6 +4099,7 @@ dependencies = [
  "ammonia",
  "chrono",
  "futures",
+ "html5ever",
  "serde",
  "serde_json",
  "sqlx",

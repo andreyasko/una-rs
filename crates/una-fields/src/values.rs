@@ -284,6 +284,13 @@ fn digest(key: &str) -> Vec<u8> {
     Sha256::digest(key.as_bytes()).to_vec()
 }
 
+fn html_too_long() -> Problem {
+    problem(
+        "too_long",
+        format!("Use at most {MAX_HTML_CHARS} characters of HTML."),
+    )
+}
+
 /// A value checked as a profile write checks it, for values that come
 /// from elsewhere (the importer): the cells to store, `None` for an empty
 /// one, or the problem `code` a write would answer, so nothing is kept
@@ -315,16 +322,17 @@ fn stored(
     let cells = match value {
         FieldValue::Text { value } | FieldValue::Textarea { value } => return text(def, value),
         FieldValue::RichText { value_html } => {
+            // Markup that isn't kept doesn't count, within reason.
+            if value_html.len() > MAX_HTML_CHARS * 8 {
+                return Err(html_too_long());
+            }
             let rich = una_content::html::sanitize(value_html);
             if rich.text.trim().is_empty() {
                 return Ok(None);
             }
             lengths(rules, rich.text.trim().chars().count())?;
             if rich.html.chars().count() > MAX_HTML_CHARS {
-                return Err(problem(
-                    "too_long",
-                    format!("Use at most {MAX_HTML_CHARS} characters of HTML."),
-                ));
+                return Err(html_too_long());
             }
             Stored {
                 cells: vec![Cell::Text(rich.html)],
@@ -931,7 +939,9 @@ fn database(e: sqlx::Error) -> Error {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     #[test]
@@ -1001,5 +1011,213 @@ mod tests {
             matches!(&gone, Error::Invalid(errors) if errors[0].code == "unknown_field"),
             "{gone:?}"
         );
+    }
+
+    /// A definition of `field_type` with `rules`, as the snapshot has it.
+    pub(crate) fn field(field_type: FieldType, rules: crate::defs::FieldRules) -> FieldDef {
+        FieldDef {
+            id: Id::from_raw(1),
+            form: FieldForm::Person,
+            name: "it".into(),
+            field_type,
+            list: None,
+            pattern: rules.compile(field_type).unwrap(),
+            rules,
+            required: false,
+            unique: field_type.can_be_unique(),
+            displays: vec![FieldDisplay::Info],
+            visible_to: Vec::new(),
+            audience_default: FieldAudience::Public,
+            audience_choosable: false,
+            searchable: true,
+            position: 0,
+            module: "custom".into(),
+        }
+    }
+
+    /// Text put together from `pieces`, among letters of one to four bytes
+    /// and the characters a check has to look for.
+    pub(crate) fn text_of(pieces: &'static [&'static str]) -> impl Strategy<Value = String> {
+        const ODD: [&str; 16] = [
+            "a", "7", " ", "é", "Ж", "水", "𝄞", "\u{a0}", "\u{2028}", "\u{85}", "\0", "\r\n", "\r",
+            "\n", "\t", "İ",
+        ];
+        let piece = prop_oneof![
+            5 => proptest::sample::select(pieces).prop_map(str::to_owned),
+            2 => proptest::sample::select(&ODD[..]).prop_map(str::to_owned),
+            1 => any::<char>().prop_map(String::from),
+        ];
+        proptest::collection::vec(piece, 0..16).prop_map(|all| all.concat())
+    }
+
+    const WORDS: &[&str] = &["a", "Ada", "Москва", "ΑΣ", " ", "-", "12"];
+    const HTML: &[&str] = &[
+        "<p>",
+        "</p>",
+        "<b>",
+        "</b>",
+        "<br>",
+        "<a href=\"",
+        "https://una.example",
+        "javascript:",
+        "\">",
+        "</a>",
+        "<script>",
+        "<",
+        ">",
+        "&lt;",
+        "&amp;",
+        "&",
+        "&#0;",
+        "&nbsp;",
+        "words",
+    ];
+
+    fn day(n: i32) -> NaiveDate {
+        NaiveDate::from_num_days_from_ce_opt(n).unwrap()
+    }
+
+    /// What is stored of `value`, which has to be one cell.
+    fn kept(def: &FieldDef, value: &FieldValue) -> Option<Stored> {
+        check_value(&Snapshot::default(), def, value, day(740_000))
+            .ok()
+            .flatten()
+    }
+
+    fn valued(field_type: FieldType, value: &str) -> FieldValue {
+        let value = value.to_owned();
+        match field_type {
+            FieldType::Text => FieldValue::Text { value },
+            FieldType::Textarea => FieldValue::Textarea { value },
+            _ => FieldValue::RichText { value_html: value },
+        }
+    }
+
+    /// Markup that isn't kept may be longer than the value, but a body far
+    /// over its limit isn't read.
+    #[test]
+    fn rich_text_far_over_its_limit_is_refused() {
+        let def = field(FieldType::RichText, Default::default());
+        let styled = |spans: usize| {
+            let html = format!("<p>{}x</p>", "<span style=a></span>".repeat(spans));
+            kept(&def, &valued(FieldType::RichText, &html)).is_some()
+        };
+        assert!(styled(MAX_HTML_CHARS / 10));
+        assert!(!styled(MAX_HTML_CHARS));
+    }
+
+    proptest! {
+        /// Whatever is sent, a text that is kept is one the field may have:
+        /// its length within the rules, one line where the field is one, and
+        /// nothing the database refuses. Sent again as it was read back, it
+        /// is the same value, so saving a form twice changes nothing.
+        #[test]
+        fn a_kept_text_is_within_its_rules(
+            plain in text_of(WORDS),
+            html in text_of(HTML),
+            (min, more) in (0_u32..12, 0_u32..12),
+            field_type in proptest::sample::select(
+                &[FieldType::Text, FieldType::Textarea, FieldType::RichText][..],
+            ),
+        ) {
+            let def = field(field_type, crate::defs::FieldRules {
+                min_length: Some(min),
+                max_length: Some(min + more),
+                ..Default::default()
+            });
+            let sent = if field_type == FieldType::RichText { html } else { plain };
+            if let Some(stored) = kept(&def, &valued(field_type, &sent)) {
+                let [Cell::Text(text)] = &stored.cells[..] else {
+                    panic!("{stored:?}");
+                };
+                prop_assert!(!text.contains(['\0', '\r']), "{text:?}");
+                if field_type != FieldType::RichText {
+                    let chars = text.chars().count();
+                    prop_assert!(chars > 0 && (min..=min + more).contains(&(chars as u32)));
+                    prop_assert!(field_type == FieldType::Textarea || text.lines().count() == 1);
+                    prop_assert_eq!(text.trim(), text);
+                }
+                prop_assert_eq!(stored.unique.is_some(), def.unique);
+                prop_assert_eq!(kept(&def, &valued(field_type, text)), Some(stored));
+            }
+        }
+
+        /// Two profiles can't have one value under two spellings: spaces
+        /// around it and its case don't make it another.
+        #[test]
+        fn a_unique_text_is_one_whatever_its_case(text in "[a-zа-я0-9 .-]{1,20}", pad in "[ \t\n\u{a0}]{0,3}") {
+            let def = field(FieldType::Text, Default::default());
+            let key = |text: &str| kept(&def, &valued(FieldType::Text, text)).map(|s| s.unique);
+            prop_assert_eq!(key(&text), key(&format!("{pad}{}{pad}", text.to_uppercase())));
+        }
+
+        /// Line breaks of any system are one line break.
+        #[test]
+        fn line_breaks_are_one_kind(lines in proptest::collection::vec("[a-zé]{0,4}", 1..5)) {
+            let def = field(FieldType::Textarea, Default::default());
+            let with = |end: &str| kept(&def, &valued(FieldType::Textarea, &lines.join(end)));
+            prop_assert_eq!(with("\n"), with("\r\n"));
+            prop_assert_eq!(with("\n"), with("\r"));
+        }
+
+        /// A number that is kept is finite and within the rules, and two are
+        /// the same unique value exactly when they are equal.
+        #[test]
+        fn a_kept_number_is_within_its_rules(
+            a in prop_oneof![any::<f64>(), (-20_i32..20).prop_map(|n| f64::from(n) / 2.0), Just(-0.0)],
+            b in prop_oneof![any::<f64>(), (-20_i32..20).prop_map(|n| f64::from(n) / 2.0), Just(0.0)],
+            limit in proptest::option::of(0.0_f64..8.0),
+            integer in any::<bool>(),
+        ) {
+            let def = field(FieldType::Number, crate::defs::FieldRules {
+                min: limit.map(|n| -n),
+                max: limit,
+                integer,
+                ..Default::default()
+            });
+            let allowed = |n: f64| {
+                n.is_finite() && limit.is_none_or(|l| n.abs() <= l) && !(integer && n != n.trunc())
+            };
+            let (one, other) = (kept(&def, &FieldValue::Number { value: a }), kept(&def, &FieldValue::Number { value: b }));
+            prop_assert_eq!(one.is_some(), allowed(a));
+            prop_assert_eq!(other.is_some(), allowed(b));
+            if let (Some(one), Some(other)) = (one, other) {
+                prop_assert_eq!(one.unique == other.unique, a == b);
+            }
+            // Both ends of a range are held to the same rules, in order.
+            let range = field(FieldType::Range, def.rules.clone());
+            prop_assert_eq!(
+                kept(&range, &FieldValue::Range { min: a, max: b }).is_some(),
+                allowed(a) && allowed(b) && a <= b
+            );
+        }
+
+        /// An age counted by comparing calendars: a year more once the
+        /// birthday has come, on the 1st of March for the 29th of February.
+        #[test]
+        fn a_kept_birthday_has_an_age_allowed(
+            today in 1_i32..3_652_059,
+            born in -400_000_i32..3_652_500,
+            low in proptest::option::of(0_u32..120),
+            more in proptest::option::of(0_u32..120),
+        ) {
+            let (today, born) = (day(today), day(born));
+            let high = more.map(|more| low.unwrap_or(0) + more);
+            let def = field(FieldType::Date, crate::defs::FieldRules {
+                min_age: low,
+                max_age: high,
+                ..Default::default()
+            });
+            let had = (today.month(), today.day()) >= (born.month(), born.day());
+            let years = i64::from(today.year() - born.year()) - i64::from(!had);
+            let fits = (low.is_none() && high.is_none())
+                || years >= low.unwrap_or(0).into() && high.is_none_or(|high| years <= high.into());
+            let value = FieldValue::Date { value: born };
+            let kept = check_value(&Snapshot::default(), &def, &value, today);
+            prop_assert_eq!(
+                kept.is_ok_and(|kept| kept.is_some()),
+                fits && (1..=9999).contains(&born.year())
+            );
+        }
     }
 }

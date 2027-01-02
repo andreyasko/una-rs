@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use sqlx::PgConnection;
 use una_acl::Acl;
-use una_content::html::{RichText, sanitize};
+use una_content::html::{RichText, is_excerpt, sanitize_within};
 use una_content::{Audience, ContentState, ItemPublished, NewContent, ViewerCtx};
 use una_core::{Error, FieldError, Id, Result, Validate};
 use una_identity::{MaybeViewer, Viewer};
@@ -20,6 +20,8 @@ use crate::view::{self, Event};
 use crate::{EventsSettings, KIND, SPEC, permissions};
 
 const SUMMARY_LENGTH: usize = 280;
+/// Characters of HTML, as sent and as kept.
+const MAX_BODY: usize = 200_000;
 const MAX_CAPACITY: i32 = 1_000_000;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
@@ -212,14 +214,15 @@ fn validate(fields: &Fields<'_>) -> std::result::Result<Validated, Vec<FieldErro
             "Use 1 to 200 characters.",
         ));
     }
-    if fields.body_html.chars().count() > 200_000 {
+    let body = sanitize_within(fields.body_html, MAX_BODY);
+    if body.is_none() {
         errors.push(FieldError::new(
             "body_html",
             "too_long",
             "The description is too long.",
         ));
     }
-    let body = sanitize(fields.body_html);
+    let body = body.unwrap_or_default();
     let summary = match fields.summary.map(str::trim) {
         Some(s) if s.chars().count() > 500 => {
             errors.push(FieldError::new(
@@ -537,8 +540,8 @@ async fn update_event(
 /// The summary the event's author wrote. `None` for one that is only the
 /// start of its description: an edit makes that anew from the description it saves.
 fn own_summary(current: &view::Row) -> Option<&str> {
-    let made = sanitize(&current.body_html).excerpt(SUMMARY_LENGTH);
-    (current.summary != made).then_some(&*current.summary)
+    let made = is_excerpt(&current.body_html, &current.summary, SUMMARY_LENGTH);
+    (!made).then_some(&*current.summary)
 }
 
 /// An event's fields after an edit, checked.
@@ -729,4 +732,42 @@ async fn delete_event(
     publish(&mut tx, state.ids(), &EventDeleted { event_id: id }).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn codes(body: &str) -> Vec<String> {
+        let now = Utc::now();
+        let fields = Fields {
+            title: "Title",
+            summary: None,
+            body_html: body,
+            starts_at: now,
+            ends_at: None,
+            timezone: "Europe/Berlin",
+            location: None,
+            online_url: None,
+            capacity: None,
+        };
+        let errors = validate(&fields).err().unwrap_or_default();
+        errors.into_iter().map(|e| e.code).collect()
+    }
+
+    /// The limit is the column's, so what is kept is held to it too: escapes
+    /// and links' `rel` are written by the sanitizer.
+    #[test]
+    fn a_body_its_column_cannot_hold_is_too_long() {
+        for body in [
+            "a".repeat(MAX_BODY + 1),
+            "&".repeat(MAX_BODY / 5 + 1),
+            "<a href=/x>a</a>".repeat(MAX_BODY / 50),
+            // Not read at all, so not found empty either.
+            "<p></p>".repeat(MAX_BODY / 7 + 1),
+        ] {
+            assert_eq!(codes(&body), ["too_long"]);
+        }
+        assert!(codes(&"a".repeat(MAX_BODY)).is_empty());
+    }
 }

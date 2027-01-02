@@ -15,6 +15,21 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
+- Changed: a rich-text body (`body_html`, `text_html`) is refused with `422`
+  and `too_long` when what is kept of it is over the field's limit, as well
+  as when what was sent is. Escapes and the `rel` put on links make it longer.
+  Posts, timeline posts, events and discussions answered `500 internal` to
+  one, and a thread message was kept. A body sent too long is no longer
+  reported as `empty` too.
+- Changed: what rich text keeps. `lang` and `title` stay on any tag, `href`
+  on links and `start` on numbered lists; other attributes go, as documented.
+  What is in an `iframe`, `noscript`, `title` or `template` goes with the tag.
+  A tag that isn't kept (`div`, `table`, `h1`) leaves a line break or a space,
+  so the words around it stay apart, and the words of a nested list's items
+  are no longer joined in summaries, search and notifications. Tags nested
+  more than 100 deep lose their tags, not their words.
+- Changed: a link found in text ends before a closing typographic quotation
+  mark, an ellipsis or full-width punctuation.
 - Fixed: two changes of one account at the same moment (two sign-ins, a
   second step beside a new password, new recovery codes beside two-factor
   going off or the account's deletion) could answer one of them `500

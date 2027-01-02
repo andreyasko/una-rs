@@ -2,7 +2,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use una_acl::Acl;
-use una_content::html::{RichText, sanitize};
+use una_content::html::{RichText, sanitize_within};
 use una_content::{Audience, ContentMeta, ContentState, Contexts, NewContent, ViewerCtx};
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Result, Validate};
@@ -19,6 +19,8 @@ use crate::{KIND, Posted, TimelineSettings, permissions, record_posted};
 
 /// The most uploads a feed post holds.
 pub const MAX_MEDIA: usize = 10;
+/// Characters of HTML, as sent and as kept.
+const MAX_BODY: usize = 40_000;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -91,13 +93,10 @@ fn validate_body(
     has_media: bool,
 ) -> std::result::Result<RichText, Vec<FieldError>> {
     let mut checks = Checks::default();
-    checks.fail_if(
-        body_html.chars().count() > 40_000,
-        "body_html",
-        "too_long",
-        "The post is too long.",
-    );
-    let body = sanitize(body_html);
+    let Some(body) = sanitize_within(body_html, MAX_BODY) else {
+        checks.fail("body_html", "too_long", "The post is too long.");
+        return Err(checks.into_errors());
+    };
     checks.fail_if(
         body.text.chars().count() > 10_000,
         "body_html",
@@ -775,3 +774,30 @@ mark_routes!(
     "unpromoteActivity",
     "Shows an activity at the top of everyone's home and For You feeds. Staff only."
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn codes(body: &str) -> Vec<String> {
+        let errors = validate_body(body, false).err().unwrap_or_default();
+        errors.into_iter().map(|e| e.code).collect()
+    }
+
+    /// The limit is the column's, so what is kept is held to it too: escapes
+    /// and links' `rel` are written by the sanitizer.
+    #[test]
+    fn a_body_its_column_cannot_hold_is_too_long() {
+        for body in [
+            "a".repeat(MAX_BODY + 1),
+            "&".repeat(MAX_BODY / 5 + 1),
+            "<a href=/x>a</a>".repeat(MAX_BODY / 50),
+            // Not read at all, so not found empty either.
+            "<p></p>".repeat(MAX_BODY / 7 + 1),
+        ] {
+            assert_eq!(codes(&body), ["too_long"]);
+        }
+        assert!(codes(&"a".repeat(10_000)).is_empty());
+        assert_eq!(codes("<p></p>"), ["empty"]);
+    }
+}

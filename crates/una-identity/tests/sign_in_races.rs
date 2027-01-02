@@ -95,6 +95,9 @@ const ACCOUNT: &str = "SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE";
 /// between its challenge and its session.
 const CODES: &str = "SELECT 1 FROM recovery_codes WHERE account_id = $1 FOR UPDATE";
 
+/// Holds the member's authenticator.
+const AUTHENTICATOR: &str = "SELECT 1 FROM totp_credentials WHERE account_id = $1 FOR UPDATE";
+
 /// Runs `first` until it waits for the rows `lock` holds, then `second`
 /// until it waits too, for them or for `first`, and lets both go on.
 async fn overlap<A, B>(
@@ -126,9 +129,9 @@ where
     tokio::join!(first, rest)
 }
 
-/// Turns two-factor on for the member and starts a sign-in that waits for
-/// its code: the body that finishes it, with a recovery code.
-async fn second_step(app: &TestApp, member: &Member) -> Value {
+/// Turns two-factor on for the member, whose session has just confirmed it's
+/// them, and answers a recovery code.
+async fn two_factor(app: &TestApp, member: &Member) -> Value {
     app.confirm(member).await;
     let setup = app
         .post("/api/v1/me/2fa/totp", &member.auth, json!({}))
@@ -143,7 +146,13 @@ async fn second_step(app: &TestApp, member: &Member) -> Value {
             json!({ "code": totp(&secret, app.clock.now().timestamp()) }),
         )
         .await;
-    let code = on.assert_ok()["codes"][0].clone();
+    on.assert_ok()["codes"][0].clone()
+}
+
+/// Turns two-factor on for the member and starts a sign-in that waits for
+/// its code: the body that finishes it, with a recovery code.
+async fn second_step(app: &TestApp, member: &Member) -> Value {
+    let code = two_factor(app, member).await;
     let asked = app
         .post(
             "/api/v1/auth/login",
@@ -265,4 +274,84 @@ async fn a_new_address_is_proved_while_its_change_is_cancelled(pool: PgPool) {
     .await;
     cancelled.assert_status(StatusCode::NO_CONTENT);
     proved.assert_problem(StatusCode::UNAUTHORIZED, "invalid_token");
+}
+
+/// A recovery code is spent before the authenticator goes, and new codes
+/// are made with the authenticator held.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn two_factor_goes_off_while_its_codes_are_renewed(pool: PgPool) {
+    let app = TestApp::new(&racing(&pool), Vec::new()).await;
+    let ana = app.member("ana").await;
+    let code = two_factor(&app, &ana).await;
+    let (renewed, off) = overlap(
+        &pool,
+        AUTHENTICATOR,
+        &ana,
+        app.post("/api/v1/me/2fa/recovery-codes", &ana.auth, json!({})),
+        app.post(
+            "/api/v1/me/2fa/totp/disable",
+            &ana.auth,
+            json!({ "code": code }),
+        ),
+    )
+    .await;
+    renewed.assert_ok();
+    // The code it was sent with was replaced first.
+    off.assert_problem(StatusCode::UNAUTHORIZED, "invalid_code");
+}
+
+/// New codes refer to the account, whose address its deletion changes.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_account_is_deleted_while_its_codes_are_renewed(pool: PgPool) {
+    let app = TestApp::new(&racing(&pool), Vec::new()).await;
+    let ana = app.member("ana").await;
+    two_factor(&app, &ana).await;
+    let (renewed, deleted) = overlap(
+        &pool,
+        CODES,
+        &ana,
+        app.post("/api/v1/me/2fa/recovery-codes", &ana.auth, json!({})),
+        app.post("/api/v1/me/delete", &ana.auth, json!({})),
+    )
+    .await;
+    renewed.assert_ok();
+    assert!(deleted.status.is_success(), "{}", deleted.body);
+    app.get("/api/v1/me", &ana.auth)
+        .await
+        .assert_problem(StatusCode::UNAUTHORIZED, "invalid_token");
+}
+
+/// Confirming with a code takes the account before the code, so a reset,
+/// which may turn two-factor off with the account held, waits for it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_owner_confirms_while_the_password_is_reset(pool: PgPool) {
+    let app = TestApp::new(&racing(&pool), Vec::new()).await;
+    let ana = app.member("ana").await;
+    let code = two_factor(&app, &ana).await;
+    app.post(
+        "/api/v1/auth/password/forgot",
+        &Auth::None,
+        json!({ "email": "ana@example.com" }),
+    )
+    .await
+    .assert_status(StatusCode::ACCEPTED);
+    let token = mailed_token(&app, "Reset").await;
+    let (confirmed, reset) = overlap(
+        &pool,
+        CODES,
+        &ana,
+        app.post(
+            "/api/v1/me/confirm",
+            &ana.auth,
+            json!({ "password": PASSWORD, "code": code }),
+        ),
+        app.post(
+            "/api/v1/auth/password/reset",
+            &Auth::None,
+            json!({ "token": token, "password": "another long passphrase" }),
+        ),
+    )
+    .await;
+    confirmed.assert_ok();
+    reset.assert_status(StatusCode::NO_CONTENT);
 }

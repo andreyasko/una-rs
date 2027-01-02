@@ -15,10 +15,10 @@ before, and by reading the commits between them.
 
 ## Unreleased
 
-- Fixed: `signIn` and the other ways in and out of one account, used at the
-  same moment (two sign-ins, a second step beside a new password, a reset
-  beside a sign-out), could answer `500 internal`. Each waits for the one
-  before it now.
+- Fixed: two changes of one account at the same moment (two sign-ins, a
+  second step beside a new password, new recovery codes beside two-factor
+  going off or the account's deletion) could answer one of them `500
+  internal`. Each waits for the one before it now.
 
 ## 0.7.0 (31 December 2026)
 

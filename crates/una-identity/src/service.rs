@@ -470,9 +470,9 @@ pub(crate) async fn revoke_sessions(
 }
 
 /// Locks the account for the caller's transaction, before it touches the
-/// account's tokens, sessions or links. Everything that changes more than one
-/// of them takes the account first, so of two such changes one waits here
-/// holding nothing the other needs. What refers to the account can still be
+/// account's tokens, sessions, links or second factor. Everything that
+/// changes more than one of them takes the account first, so of two such
+/// changes one waits here holding nothing the other needs. What refers to the account can still be
 /// written meanwhile; a change of its address needs `FOR UPDATE` instead,
 /// from the start.
 pub(crate) async fn lock_account(conn: &mut PgConnection, account_id: Id) -> Result<()> {

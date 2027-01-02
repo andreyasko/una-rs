@@ -1345,6 +1345,7 @@ pub(crate) async fn confirm_totp(
     .await?;
     let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     let mut tx = state.db().rw().begin().await?;
+    service::lock_account(&mut tx, account.id).await?;
     let pending = sqlx::query!(
         "SELECT secret_enc, enabled_at FROM totp_credentials WHERE account_id = $1 FOR UPDATE",
         viewer.account_id.get(),
@@ -1422,6 +1423,7 @@ pub(crate) async fn renew_recovery_codes(
     .await?;
     let account = service::find_account(state.db().rw(), viewer.account_id).await?;
     let mut tx = state.db().rw().begin().await?;
+    service::lock_account(&mut tx, account.id).await?;
     // Locked, so two-factor can't go off between the check and the codes.
     let on = sqlx::query_scalar!(
         r#"SELECT enabled_at IS NOT NULL AS "on!" FROM totp_credentials

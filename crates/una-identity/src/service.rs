@@ -37,7 +37,8 @@ const RESERVED_HANDLES: &[&str] = &[
 ];
 
 /// An image served at a stable path, `/api/v1/images/{id}`, relative to the
-/// API's origin. Add `?size=thumb`, `medium` or `large` for a smaller copy.
+/// API's origin. Add `?size=thumb`, `medium` or `large` for a copy of that size;
+/// without one it is the largest. Never the upload itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, ToSchema)]
 #[sqlx(transparent)]
 #[schema(value_type = String, example = "/api/v1/images/1203897410298712064")]

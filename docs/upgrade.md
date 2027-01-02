@@ -724,3 +724,16 @@ Everyone on a site, and what they write, is in the site's own workspace ([worksp
 - `20270101000183` and `20270101000184` add tables and the triggers that count what a workspace uses. On a site with one workspace those stop at a look at `workspaces`.
 
 **A module outside this repository** declares to `guardrails::workspaces_are_declared` which workspace its tables' rows are in, and its routes ask for the viewer's (docs/workspaces.md, "A new table or route"). `una_identity::load_profile` and `load_profile_facing` now take the viewer's place (`viewer.place()`), and `owned_profile_ids` and `create_service_profile` a workspace. A `Gate` that lets in more than the members of a context leaves guests out with `ViewerValues::push_guest`. A module that sends people somewhere on sign-up installs a `SignupPlace`.
+
+## From 0.7: photos are turned upright
+
+Most phones store a portrait photo on its side and say in its EXIF how to turn it. The resized copies were made without reading that, so such a photo showed sideways. From this release the copies of a new upload, and the pictures of new link previews, are upright, and the upload's `width` and `height` are those of the upright picture. Originals are kept and served as they were uploaded, EXIF included.
+
+**Pictures already stored are not changed.** One that shows sideways is put right by uploading it again. No migration and no setting belongs to this.
+
+## From 0.7: avatars and covers no longer send the upload
+
+`GET /api/v1/images/{id}`, which serves avatars, covers and the site's images to anyone, sent the uploaded file itself when no `size` was asked for or its copies weren't made yet, with the EXIF that may say where a photo was taken. From this release it sends re-encoded copies only. No migration and no setting belongs to this, and pictures already stored are covered too.
+
+- **Purge `/api/v1/images/*` from a CDN or a caching proxy after the upgrade.** The files sent before could be kept for a day.
+- **An animated logo, avatar or cover shows its first frame** where an address without a `size` used to show it moving, and an opaque PNG is sent as a JPEG.

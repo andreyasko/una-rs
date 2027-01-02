@@ -14,13 +14,14 @@ use una_content::page_to_change;
 use una_core::{Error, Id, Result};
 use una_identity::{Profile, ProfileImage, Viewer, check_shows, load_profile, set_profile_image};
 use una_kernel::AppState;
-use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query};
+use una_kernel::http::{ApiError, ApiResult, ClientIp, Ext, Json, Path, Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::Storage;
 use crate::api::StoredVariant;
+use crate::process::VARIANTS;
+use crate::{MediaState, Storage, stand_in};
 
 /// Caches may keep an image this long; a new picture has a new id.
 const CACHE_SECS: u32 = 24 * 60 * 60;
@@ -296,23 +297,43 @@ pub enum ImageSize {
     Thumb,
     Medium,
     Large,
-    /// The upload as stored.
+    /// The largest copy, as `large`. Not the upload itself, which may say
+    /// where a photo was taken.
     #[default]
     Original,
+}
+
+impl ImageSize {
+    /// The copies made up to this size, the largest last.
+    fn copies(self) -> &'static [(&'static str, u32)] {
+        match self {
+            Self::Thumb => &VARIANTS[..1],
+            Self::Medium => &VARIANTS[..2],
+            Self::Large | Self::Original => &VARIANTS,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ImageQuery {
-    /// A resized copy, when one exists; otherwise the original.
+    /// At most 320 (`thumb`), 1280 (`medium`) or 2560 (`large`) pixels on the
+    /// longer side; the largest when left out, as for `original`.
     #[serde(default)]
     #[param(inline)]
     pub size: ImageSize,
 }
 
-/// Serves a profile's or a group's avatar or cover. These pictures are
-/// public: anyone who has the address may load those of an active profile or
-/// group, a closed or a secret group's too.
+/// Serves a profile's or a group's avatar or cover, or one of the site's
+/// images. These pictures are public: anyone who has the address may load
+/// those of an active profile or group, a closed or a secret group's too.
+///
+/// What is sent is always a copy re-encoded without the upload's metadata
+/// (EXIF, and with it where a photo was taken): a JPEG, or a PNG when the
+/// upload can be transparent. An animated upload is its first frame. While
+/// the copies of a new upload are being made, the answer is made for the
+/// request and sent with `Cache-Control: no-store`; it is `404`, not to be
+/// kept either, for an image too large for that or while many are asked for.
 #[utoipa::path(
     get, path = "/images/{id}", tag = "media", operation_id = "getImage", security((), ("session" = []), ("bearer" = [])),
     params(("id" = Id, Path), ImageQuery),
@@ -324,8 +345,64 @@ async fn image(
     Path(id): Path<Id>,
     Query(query): Query<ImageQuery>,
 ) -> ApiResult<Response> {
-    let row = sqlx::query!(
-        r#"SELECT m.storage_key, m.mime, m.variants FROM media m
+    let picture = find(&state, id).await?;
+    if let Some(copy) = picture.copy(query.size) {
+        return send_copy(&storage, copy).await;
+    }
+    // Never the upload itself: it still has its metadata.
+    let (MediaState::Processing, Some((_, edge))) = (picture.state, query.size.copies().last())
+    else {
+        return Err(Error::not_found("image").into());
+    };
+    let made = stand_in::make(&storage, &picture.storage_key, *edge)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!(media = %id, error = format!("{e:#}"), "a picture couldn't be made for a request");
+            None
+        });
+    if let Some((bytes, mime)) = made {
+        let length = bytes.len() as u64;
+        let cache = "no-store".to_owned();
+        return Ok(picture_response(
+            mime.to_owned(),
+            length,
+            cache,
+            Body::from(bytes),
+        ));
+    }
+    // The copies may have been made while this waited its turn.
+    if let Some(copy) = find(&state, id).await?.copy(query.size) {
+        return send_copy(&storage, copy).await;
+    }
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        ApiError::from(Error::not_found("image")),
+    )
+        .into_response())
+}
+
+/// A public picture's upload and the copies made of it.
+struct Picture {
+    storage_key: String,
+    state: MediaState,
+    variants: serde_json::Value,
+}
+
+impl Picture {
+    /// The copy to send for `size`. A size that wasn't made is larger than
+    /// the image: the largest copy made up to it is the image at its own.
+    fn copy(&self, size: ImageSize) -> Option<StoredVariant> {
+        size.copies()
+            .iter()
+            .rev()
+            .find_map(|(name, _)| StoredVariant::deserialize(self.variants.get(*name)?).ok())
+    }
+}
+
+async fn find(state: &AppState, id: Id) -> Result<Picture> {
+    sqlx::query_as!(
+        Picture,
+        r#"SELECT m.storage_key, m.state AS "state: MediaState", m.variants FROM media m
            WHERE m.id = $1 AND m.kind = 'image' AND m.state <> 'failed'
              AND (EXISTS (SELECT 1 FROM profiles WHERE avatar_media_id = $1 AND status = 'active')
                   OR EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = $1 AND status = 'active')
@@ -334,55 +411,39 @@ async fn image(
     )
     .fetch_optional(state.db().ro())
     .await?
-    .ok_or(Error::not_found("image"))?;
-    let name = match query.size {
-        ImageSize::Thumb => Some("thumb"),
-        ImageSize::Medium => Some("medium"),
-        ImageSize::Large => Some("large"),
-        ImageSize::Original => None,
-    };
-    // A size that wasn't made is larger than the image: the largest copy
-    // made up to it is the image at its own size. The original only serves
-    // while nothing is made yet.
-    const SIZES: [&str; 3] = ["thumb", "medium", "large"];
-    let variant = name
-        .and_then(|n| {
-            let upto = SIZES.iter().position(|s| *s == n)?;
-            SIZES[..=upto]
-                .iter()
-                .rev()
-                .find_map(|s| row.variants.get(*s).cloned())
-        })
-        .and_then(|v| serde_json::from_value::<StoredVariant>(v).ok());
-    let (key, mime) = match variant {
-        Some(v) => (v.key, v.mime),
-        None => (row.storage_key, row.mime),
-    };
-    if !mime.starts_with("image/") || mime == "image/svg+xml" {
-        return Err(Error::not_found("image").into());
-    }
+    .ok_or(Error::not_found("image"))
+}
+
+async fn send_copy(storage: &Storage, copy: StoredVariant) -> ApiResult<Response> {
     let object = storage
         .store
-        .get(&StorePath::from(key.as_str()))
+        .get(&StorePath::from(copy.key.as_str()))
         .await
         .map_err(|_| Error::not_found("image"))?;
     let length = object.meta.size;
     let stream = object.into_stream().map_err(std::io::Error::other);
-    Ok((
+    let cache = format!("public, max-age={CACHE_SECS}");
+    Ok(picture_response(
+        copy.mime,
+        length,
+        cache,
+        Body::from_stream(stream),
+    ))
+}
+
+fn picture_response(mime: String, length: u64, cache: String, body: Body) -> Response {
+    (
         [
             (header::CONTENT_TYPE, mime),
             (header::CONTENT_LENGTH, length.to_string()),
-            (
-                header::CACHE_CONTROL,
-                format!("public, max-age={CACHE_SECS}"),
-            ),
+            (header::CACHE_CONTROL, cache),
             (
                 header::CONTENT_SECURITY_POLICY,
                 "default-src 'none'; sandbox".to_owned(),
             ),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
         ],
-        Body::from_stream(stream),
+        body,
     )
-        .into_response())
+        .into_response()
 }

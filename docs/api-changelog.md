@@ -23,7 +23,7 @@ before, and by reading the commits between them.
   upload can be transparent), so an animated GIF or WebP is its first frame
   there too. Until the copies are made the answer is made for the request,
   with `Cache-Control: no-store`; it is a `404` with the same header for an
-  image too large for that (over 32 MB, or about 40 megapixels) and while
+  image too large for that (over 32 MB, or about 50 megapixels) and while
   many are asked for at once, so ask again a little later. `Media.url` and
   `Media.download_url` are still the file as it was uploaded.
 

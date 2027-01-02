@@ -3,8 +3,8 @@
 //! The route that serves avatars, covers and the site's images
 //! (`profile_images`) is anyone's, and an upload may say where a photo was
 //! taken, so it never sends the upload itself. While the copies wait for the
-//! worker, the picture asked for is made for that request, as the worker
-//! would make it, and not kept: whoever just chose a picture sees it at once.
+//! worker, the picture asked for is made for that request, more roughly than
+//! the worker makes it, and not kept: whoever just chose a picture sees it at once.
 
 use std::time::Duration;
 
@@ -15,10 +15,10 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::{Storage, process};
 
-/// What decoding one may take: enough for a photo of 40 megapixels, and far
-/// less than the worker may use, since anyone may ask. A larger one waits
-/// for its copies.
-const MAX_DECODE_BYTES: u64 = 128 * 1024 * 1024;
+/// What decoding one may take, and about what making one does: enough for a
+/// photo of 50 megapixels, and far less than the worker may use, since anyone
+/// may ask. A larger one waits for its copies.
+const MAX_DECODE_BYTES: u64 = 160 * 1024 * 1024;
 /// The largest upload read into memory for one.
 const MAX_UPLOAD_BYTES: u64 = 32 * 1024 * 1024;
 /// Made at once in a process, however many are asked for.
@@ -52,12 +52,11 @@ pub(crate) async fn make(
     let made = tokio::task::spawn_blocking(move || {
         // Held until the decoding ends, also when the request is gone.
         let _turn = turn;
-        process::thumbnail(&upload, edge, MAX_DECODE_BYTES)
+        process::quick_thumbnail(&upload, edge, MAX_DECODE_BYTES)
     })
     .await
     .context("image task failed")?;
-    let (bytes, mime, ..) = made?;
-    Ok(Some((bytes, mime)))
+    Ok(Some(made?))
 }
 
 #[cfg(test)]

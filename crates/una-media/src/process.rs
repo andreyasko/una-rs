@@ -173,6 +173,24 @@ pub fn thumbnail(
     Ok((bytes, mime, image.width(), image.height()))
 }
 
+/// As [`thumbnail`], for an answer that is waited for and not kept: shrunk by
+/// averaging, which holds the decoded image and the result and little else.
+/// The sharper filter the copies get works in floats, on a strip as wide as
+/// the upload, which for a large one is several times what decoding took.
+pub(crate) fn quick_thumbnail(
+    original: &[u8],
+    edge: u32,
+    max_decode_bytes: u64,
+) -> anyhow::Result<(Vec<u8>, &'static str)> {
+    let image = decode(original, max_decode_bytes)?;
+    let image = if image.width().max(image.height()) > edge {
+        image.thumbnail(edge, edge)
+    } else {
+        image
+    };
+    encode(&image)
+}
+
 fn encode(image: &DynamicImage) -> anyhow::Result<(Vec<u8>, &'static str)> {
     let mut bytes = Vec::new();
     if image.color().has_alpha() {

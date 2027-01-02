@@ -345,7 +345,63 @@ async fn image(
     Path(id): Path<Id>,
     Query(query): Query<ImageQuery>,
 ) -> ApiResult<Response> {
-    let row = sqlx::query!(
+    let picture = find(&state, id).await?;
+    if let Some(copy) = picture.copy(query.size) {
+        return send_copy(&storage, copy).await;
+    }
+    // Never the upload itself: it still has its metadata.
+    let (MediaState::Processing, Some((_, edge))) = (picture.state, query.size.copies().last())
+    else {
+        return Err(Error::not_found("image").into());
+    };
+    let made = stand_in::make(&storage, &picture.storage_key, *edge)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!(media = %id, error = format!("{e:#}"), "a picture couldn't be made for a request");
+            None
+        });
+    if let Some((bytes, mime)) = made {
+        let length = bytes.len() as u64;
+        let cache = "no-store".to_owned();
+        return Ok(picture_response(
+            mime.to_owned(),
+            length,
+            cache,
+            Body::from(bytes),
+        ));
+    }
+    // The copies may have been made while this waited its turn.
+    if let Some(copy) = find(&state, id).await?.copy(query.size) {
+        return send_copy(&storage, copy).await;
+    }
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        ApiError::from(Error::not_found("image")),
+    )
+        .into_response())
+}
+
+/// A public picture's upload and the copies made of it.
+struct Picture {
+    storage_key: String,
+    state: MediaState,
+    variants: serde_json::Value,
+}
+
+impl Picture {
+    /// The copy to send for `size`. A size that wasn't made is larger than
+    /// the image: the largest copy made up to it is the image at its own.
+    fn copy(&self, size: ImageSize) -> Option<StoredVariant> {
+        size.copies()
+            .iter()
+            .rev()
+            .find_map(|(name, _)| StoredVariant::deserialize(self.variants.get(*name)?).ok())
+    }
+}
+
+async fn find(state: &AppState, id: Id) -> Result<Picture> {
+    sqlx::query_as!(
+        Picture,
         r#"SELECT m.storage_key, m.state AS "state: MediaState", m.variants FROM media m
            WHERE m.id = $1 AND m.kind = 'image' AND m.state <> 'failed'
              AND (EXISTS (SELECT 1 FROM profiles WHERE avatar_media_id = $1 AND status = 'active')
@@ -355,39 +411,7 @@ async fn image(
     )
     .fetch_optional(state.db().ro())
     .await?
-    .ok_or(Error::not_found("image"))?;
-    // A size that wasn't made is larger than the image: the largest copy
-    // made up to it is the image at its own size.
-    let copies = query.size.copies();
-    let copy = copies
-        .iter()
-        .rev()
-        .find_map(|(name, _)| StoredVariant::deserialize(row.variants.get(*name)?).ok());
-    if let Some(copy) = copy {
-        return send_copy(&storage, copy).await;
-    }
-    // Never the upload itself: it still has its metadata.
-    let (MediaState::Processing, Some((_, edge))) = (row.state, copies.last()) else {
-        return Err(Error::not_found("image").into());
-    };
-    let made = stand_in::make(&storage, &row.storage_key, *edge)
-        .await
-        .unwrap_or_else(|e| {
-            tracing::warn!(media = %id, error = format!("{e:#}"), "a picture couldn't be made for a request");
-            None
-        });
-    Ok(match made {
-        Some((bytes, mime)) => {
-            let length = bytes.len() as u64;
-            let cache = "no-store".to_owned();
-            picture(mime.to_owned(), length, cache, Body::from(bytes))
-        }
-        None => (
-            [(header::CACHE_CONTROL, "no-store")],
-            ApiError::from(Error::not_found("image")),
-        )
-            .into_response(),
-    })
+    .ok_or(Error::not_found("image"))
 }
 
 async fn send_copy(storage: &Storage, copy: StoredVariant) -> ApiResult<Response> {
@@ -399,10 +423,15 @@ async fn send_copy(storage: &Storage, copy: StoredVariant) -> ApiResult<Response
     let length = object.meta.size;
     let stream = object.into_stream().map_err(std::io::Error::other);
     let cache = format!("public, max-age={CACHE_SECS}");
-    Ok(picture(copy.mime, length, cache, Body::from_stream(stream)))
+    Ok(picture_response(
+        copy.mime,
+        length,
+        cache,
+        Body::from_stream(stream),
+    ))
 }
 
-fn picture(mime: String, length: u64, cache: String, body: Body) -> Response {
+fn picture_response(mime: String, length: u64, cache: String, body: Body) -> Response {
     (
         [
             (header::CONTENT_TYPE, mime),

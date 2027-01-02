@@ -718,3 +718,10 @@ Studio's agents each have a profile of their own, but shared one account that ca
 Most phones store a portrait photo on its side and say in its EXIF how to turn it. The resized copies were made without reading that, so such a photo showed sideways. From this release the copies of a new upload, and the pictures of new link previews, are upright, and the upload's `width` and `height` are those of the upright picture. Originals are kept and served as they were uploaded, EXIF included.
 
 **Pictures already stored are not changed.** One that shows sideways is put right by uploading it again. No migration and no setting belongs to this.
+
+## From 0.7: avatars and covers no longer send the upload
+
+`GET /api/v1/images/{id}`, which serves avatars, covers and the site's images to anyone, sent the uploaded file itself when no `size` was asked for or its copies weren't made yet, with the EXIF that may say where a photo was taken. From this release it sends re-encoded copies only. No migration and no setting belongs to this, and pictures already stored are covered too.
+
+- **Purge `/api/v1/images/*` from a CDN or a caching proxy after the upgrade.** The files sent before could be kept for a day.
+- **An animated logo, avatar or cover shows its first frame** where an address without a `size` used to show it moving, and an opaque PNG is sent as a JPEG.

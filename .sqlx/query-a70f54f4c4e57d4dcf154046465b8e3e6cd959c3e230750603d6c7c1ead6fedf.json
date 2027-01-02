@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profiles SET left_as = status, status = 'left', workspace_role = 'member', updated_at = now()\n           WHERE id = $1 AND workspace_id <> 1 AND kind <> 'group' AND status NOT IN ('deleted', 'left')\n           RETURNING account_id AS \"id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "account_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a70f54f4c4e57d4dcf154046465b8e3e6cd959c3e230750603d6c7c1ead6fedf"
+}

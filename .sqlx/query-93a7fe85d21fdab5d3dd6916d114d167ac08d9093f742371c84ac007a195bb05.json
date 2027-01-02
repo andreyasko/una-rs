@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO profiles (id, account_id, workspace_id, workspace_role, kind, display_name, status)\n         VALUES ($1, $2, $3, $4, 'person', $5, $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        {
+          "Custom": {
+            "name": "workspace_role",
+            "kind": {
+              "Enum": [
+                "owner",
+                "admin",
+                "member",
+                "guest"
+              ]
+            }
+          }
+        },
+        "Text",
+        {
+          "Custom": {
+            "name": "profile_status",
+            "kind": {
+              "Enum": [
+                "active",
+                "pending",
+                "suspended",
+                "deleted",
+                "left"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "93a7fe85d21fdab5d3dd6916d114d167ac08d9093f742371c84ac007a195bb05"
+}

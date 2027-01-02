@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM profiles\n           WHERE account_id = $1 AND kind <> 'group' AND status NOT IN ('deleted', 'left') AND id <> $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8bd41cba1b684eb9cc00bf9cd3e213a615c6abfc36715567ff7ca6106fd81b89"
+}

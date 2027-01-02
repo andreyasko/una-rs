@@ -9,6 +9,7 @@ Guides marked **binary** are compiled into `una` and printed by `una docs <name>
 - [architecture.md](architecture.md): crates, modules, data, who sees what, feeds, jobs, realtime, clients
 - [code-style.md](code-style.md) (**binary**): the shape of a function, a handler, a test and a comment
 - [access-model.md](access-model.md) (**binary**): member roles, Studio roles, elevations and the audit log
+- [workspaces.md](workspaces.md): what is kept apart on one server, and how a new table or route keeps to it
 - [sync-design.md](sync-design.md) (**binary**): prebuilt feeds, the change stream, local-first clients
 - [sign-in-providers.md](sign-in-providers.md): signing in with Google, Microsoft and other providers
 - [threads.md](threads.md): channels in groups, who reads them and who is told

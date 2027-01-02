@@ -2704,3 +2704,52 @@ async fn a_guest_asks_for_an_invitation_writes_to_the_site_and_unsubscribes(pool
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.is_shell(), "{}", page.body);
 }
+
+/// Pages are a guest's, who is in the site's own workspace: what is in
+/// another has no page, no preview, no redirect and no line in a sitemap.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_is_in_another_workspace_has_no_page(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let bea = app.member_elsewhere("bea").await;
+    let mut asked = Vec::new();
+    for who in [&ana, &bea] {
+        let post = post(&app, who, "Words", "public").await;
+        let group = app.group_by(who).create().await.id;
+        let profile = who.profile_id;
+        asked.push([
+            format!("/posts/{post}"),
+            format!("/people/{profile}"),
+            format!("/profiles/{profile}"),
+            format!("/groups/{group}"),
+        ]);
+    }
+    let missing = Id::from_raw(7);
+    for ((here, there), nothing) in asked[0].iter().zip(&asked[1]).zip([
+        format!("/posts/{missing}"),
+        format!("/people/{missing}"),
+        format!("/profiles/{missing}"),
+        format!("/groups/{missing}"),
+    ]) {
+        let (here, there) = (guest(&app, here).await, guest(&app, there).await);
+        let nothing = guest(&app, &nothing).await;
+        assert!(!here.is_shell(), "{}", here.status);
+        assert_eq!(there.status, nothing.status, "{}", there.body);
+        assert_eq!(there.header("location"), nothing.header("location"));
+        assert_eq!(there.is_shell(), nothing.is_shell());
+        assert!(!there.body.contains("Words"), "{}", there.body);
+    }
+    for handle in ["/@bea", "/@nobody"] {
+        let answer = guest(&app, handle).await;
+        assert_eq!(answer.header("location"), None, "{handle}");
+    }
+    let index = guest(&app, "/sitemap.xml").await;
+    let mut listed = Vec::new();
+    for map in locs(&app, &index.body) {
+        listed.extend(locs(&app, &guest(&app, &map).await.body));
+    }
+    assert!(listed.contains(&asked[0][0]), "{listed:?}");
+    for there in &asked[1] {
+        assert!(!listed.contains(there), "{there}");
+    }
+}

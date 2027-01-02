@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workspace_active (workspace_id, month, profile_id, role)\n         SELECT p.workspace_id, date_trunc('month', now() AT TIME ZONE 'UTC')::date, p.id, p.workspace_role\n         FROM profiles p JOIN accounts a ON a.id = p.account_id\n         WHERE p.id = $1 AND p.workspace_id <> 1 AND p.status = 'active' AND a.email::text NOT LIKE '%@una.invalid'\n         ON CONFLICT (workspace_id, month, profile_id) DO UPDATE SET role = EXCLUDED.role\n         WHERE workspace_active.role <> EXCLUDED.role",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "380a7fedf9911f305e75a452875ef6d3749d6ef6ff23b1135834e28cb9e4433c"
+}

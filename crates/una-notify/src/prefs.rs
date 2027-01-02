@@ -191,7 +191,7 @@ async fn read_recipients<'e>(
            LEFT JOIN notification_prefs i ON i.profile_id = p.id AND i.kind = $2 AND i.channel = 'in_app'
            LEFT JOIN notification_prefs e ON e.profile_id = p.id AND e.kind = $2 AND e.channel = 'email'
            LEFT JOIN notification_prefs u ON u.profile_id = p.id AND u.kind = $2 AND u.channel = 'push'
-           WHERE p.id = ANY($1) AND p.status <> 'deleted' AND a.status <> 'deleted'"#,
+           WHERE p.id = ANY($1) AND p.status NOT IN ('deleted', 'left') AND a.status <> 'deleted'"#,
         &ids,
         kind,
         services,

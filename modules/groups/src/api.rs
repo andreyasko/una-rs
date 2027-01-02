@@ -171,6 +171,7 @@ pub(crate) fn check_runs(state: &AppState, viewer: &Viewer) -> Result<()> {
 
 pub(crate) fn looker(state: &AppState, viewer: &MaybeViewer) -> Looker {
     Looker {
+        place: viewer.place(),
         profile: viewer.0.as_ref().and_then(|v| v.profile_id),
         staff: viewer
             .0
@@ -318,8 +319,9 @@ async fn create_group(
     }
     let id = state.new_id()?;
     sqlx::query!(
-        "INSERT INTO profiles (id, account_id, kind, handle, display_name, about, avatar_media_id, cover_media_id)
-         VALUES ($1, $2, 'group', $3::text, $4, $5, $6, $7)",
+        "INSERT INTO profiles (id, account_id, kind, handle, display_name, about, avatar_media_id, cover_media_id,
+                               workspace_id)
+         VALUES ($1, $2, 'group', $3::text, $4, $5, $6, $7, $8)",
         id.get(),
         viewer.account_id.get(),
         handle,
@@ -327,6 +329,7 @@ async fn create_group(
         about,
         input.avatar_media_id.map(Id::get),
         input.cover_media_id.map(Id::get),
+        viewer.workspace_id.get(),
     )
     .execute(&mut *tx)
     .await
@@ -365,7 +368,7 @@ async fn create_group(
         },
     )
     .await?;
-    let row = load_group(&mut tx, id)
+    let row = load_group(&mut tx, viewer.place(), id)
         .await?
         .ok_or(Error::not_found("group"))?;
     tx.commit().await?;
@@ -557,7 +560,7 @@ async fn update_group(
         .execute(&mut *tx)
         .await?;
     }
-    let row = load_group(&mut tx, id)
+    let row = load_group(&mut tx, viewer.place(), id)
         .await?
         .ok_or(Error::not_found("group"))?;
     tx.commit().await?;
@@ -670,7 +673,8 @@ async fn discover(
     let q = search_words(query.q.as_deref())?.map(|q| escape_like(&q));
     let ids: Vec<(Id, i32)> = sqlx::query!(
         r#"SELECT g.id AS "id: Id", g.member_count FROM groups g JOIN profiles p ON p.id = g.id
-           WHERE g.visibility <> 'secret' AND p.status = 'active'
+           WHERE g.visibility <> 'secret' AND p.status = 'active' AND p.workspace_id = $6
+             AND ($7::bigint IS NULL OR workspace_guest_sees($7, g.id))
              AND (NOT $4 OR p.featured_at IS NOT NULL)
              AND ($5::text IS NULL OR p.display_name ILIKE '%' || $5 || '%' OR p.handle::text ILIKE $5 || '%')
              AND (g.member_count, g.id) < (COALESCE($1::int, 2147483647), $2)
@@ -680,6 +684,8 @@ async fn discover(
         request.fetch_limit(),
         query.featured,
         q,
+        viewer.workspace_id().get(),
+        viewer.place().guest.map(Id::get),
     )
     .fetch_all(state.db().ro())
     .await?

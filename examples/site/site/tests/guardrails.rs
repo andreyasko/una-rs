@@ -131,6 +131,13 @@ async fn what_refers_to_a_person_says_how_it_is_erased(pool: PgPool) {
     guardrails::erasure_is_declared(&pool, &[("hello_greetings.profile_id", greetings)]).await;
 }
 
+/// Which workspace a row of its tables is in.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn what_the_site_keeps_says_its_workspace(pool: PgPool) {
+    let greetings = guardrails::Belongs::Profile("profile_id");
+    guardrails::workspaces_are_declared(&pool, &[("hello_greetings", greetings)]).await;
+}
+
 /// And which part of a member's export has it.
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn what_the_site_holds_of_a_person_is_in_their_export(pool: PgPool) {

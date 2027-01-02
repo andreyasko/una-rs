@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE profiles SET workspace_role = 'owner', updated_at = now()\n           WHERE id = (\n               SELECT p.id FROM profiles p JOIN accounts a ON a.id = p.account_id\n               WHERE p.workspace_id = $1 AND p.kind = 'person' AND p.status = 'active'\n                 AND a.status = 'active' AND a.email::text NOT LIKE '%@una.invalid'\n                 AND p.workspace_role IN ('admin', 'member')\n               ORDER BY p.workspace_role, p.id LIMIT 1)\n             AND NOT EXISTS (\n               SELECT 1 FROM profiles o JOIN accounts a ON a.id = o.account_id\n               WHERE o.workspace_id = $1 AND o.workspace_role = 'owner'\n                 AND o.status NOT IN ('deleted', 'left') AND a.status <> 'deleted')\n           RETURNING id AS \"id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2b75510d465d1ae7d406eb50afb3592cdba7dd66aac3df1bb865942692b90cc6"
+}

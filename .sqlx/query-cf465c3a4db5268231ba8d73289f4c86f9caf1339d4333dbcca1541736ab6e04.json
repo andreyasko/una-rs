@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.handle::text AS handle, p.workspace_id\n           FROM profiles p JOIN accounts a ON a.id = p.account_id\n           WHERE p.id = $1 AND p.kind <> 'group' AND (p.status = 'deleted' OR a.status = 'deleted')\n           FOR NO KEY UPDATE OF p",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "handle",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "workspace_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "workspace_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      false
+    ]
+  },
+  "hash": "cf465c3a4db5268231ba8d73289f4c86f9caf1339d4333dbcca1541736ab6e04"
+}

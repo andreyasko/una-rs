@@ -32,6 +32,7 @@ mod session_cache;
 mod signup;
 mod totp;
 mod viewer;
+mod workspace;
 
 use std::time::Duration;
 
@@ -63,10 +64,10 @@ pub use privacy::{
 };
 pub use row_actions::{Connected, ProfileRow, RowAction, RowActions, profile_rows};
 pub use service::{
-    AccountRow, Blocking, ImagePath, Profile, clear_second_factor_in, find_account_by_email,
-    find_own_profile, load_profile, load_profile_facing, load_profiles, load_profiles_by_ids,
-    mark_email_verified, owned_beside, owned_profile_ids, two_factor, validate_display_name,
-    validate_email, validate_handle, validate_locale,
+    AccountRow, Beside, Blocking, ImagePath, Profile, account_profile_ids, clear_second_factor_in,
+    find_account_by_email, find_own_profile, load_profile, load_profile_facing, load_profiles,
+    load_profiles_by_ids, mark_email_verified, owned_beside, owned_profile_ids, two_factor,
+    validate_display_name, validate_email, validate_handle, validate_locale,
 };
 pub use service_accounts::{
     ServiceIdentity, create_service_profile, delete_service_profile, open_secret,
@@ -74,6 +75,10 @@ pub use service_accounts::{
 };
 pub use signup::{SignupAttempt, SignupCheck, SignupChecks};
 pub use viewer::{MaybeViewer, Viewer, profile_roles, roles_of_profiles, viewer_for_session};
+pub use workspace::{
+    HOME_WORKSPACE, NewMember, Place, Placed, SignupPlace, SignupPlaces, WorkspaceRole,
+    join_workspace, knows_of, leave_workspace, workspace_of,
+};
 
 pub mod permissions {
     pub const PROFILES_CREATE: &str = "identity.profiles.create";
@@ -148,6 +153,7 @@ fn extensions(r: &mut Registrar<'_>) {
         }))
     });
     r.extension(|_state: AppState| async { Ok(SignupChecks::default()) });
+    r.extension(|_state: AppState| async { Ok(SignupPlaces::default()) });
     r.extension(|_state: AppState| async { Ok(deletion::ProfileDeletionChecks::default()) });
     r.extension(|_state: AppState| async { Ok(fields::ProfileFields::default()) });
     r.extension(|_state: AppState| async { Ok(dashboard::DashboardSources::default()) });

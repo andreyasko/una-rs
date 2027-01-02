@@ -231,7 +231,7 @@ fn register(family: Family, r: &mut Registrar<'_>, description: [&'static str; 6
     r.permission(PermissionSpec {
         key: p.create,
         description: create,
-        granted_to: roles::MEMBERS,
+        granted_to: roles::PARTICIPANTS,
         quota: Some(Quota {
             count: 200,
             period_secs: 3_600,

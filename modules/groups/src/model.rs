@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_core::{Error, Id, Result};
-use una_identity::ImagePath;
+use una_identity::{ImagePath, Place};
 use una_kernel::AppState;
 use utoipa::ToSchema;
 
@@ -104,7 +104,13 @@ pub(crate) struct GroupRow {
     pub(crate) featured: bool,
 }
 
-pub(crate) async fn load_group(conn: &mut PgConnection, id: Id) -> Result<Option<GroupRow>> {
+/// The active group `id` of `place`; one of another workspace isn't there,
+/// nor is one a guest of it isn't in.
+pub(crate) async fn load_group(
+    conn: &mut PgConnection,
+    place: Place,
+    id: Id,
+) -> Result<Option<GroupRow>> {
     Ok(sqlx::query_as!(
         GroupRow,
         r#"SELECT g.id AS "id: Id", p.handle::text AS handle, p.display_name, p.about,
@@ -113,8 +119,11 @@ pub(crate) async fn load_group(conn: &mut PgConnection, id: Id) -> Result<Option
                   g.visibility AS "visibility: Visibility", g.join_policy AS "join_policy: JoinPolicy",
                   g.post_policy AS "post_policy: PostPolicy", g.member_count, g.created_at, p.featured_at IS NOT NULL AS "featured!"
            FROM groups g JOIN profiles p ON p.id = g.id LEFT JOIN media m ON m.id = p.cover_media_id
-           WHERE g.id = $1 AND p.status = 'active'"#,
+           WHERE g.id = $1 AND p.workspace_id = $2 AND p.status = 'active'
+             AND ($3::bigint IS NULL OR workspace_guest_sees($3, g.id))"#,
         id.get(),
+        place.workspace.get(),
+        place.guest.map(Id::get),
     )
     .fetch_optional(conn)
     .await?)
@@ -222,19 +231,21 @@ pub(crate) enum Lock {
 /// Who is looking at a group.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Looker {
+    pub(crate) place: Place,
     pub(crate) profile: Option<Id>,
     pub(crate) staff: bool,
 }
 
 /// The group if `looker` may know it exists, with their membership.
-/// Secret groups are invisible to everyone but members, invitees and staff.
+/// Secret groups are invisible to everyone but members, invitees and staff,
+/// and every group to those of another workspace, staff included.
 pub(crate) async fn visible_group(
     state: &AppState,
     looker: Looker,
     id: Id,
 ) -> Result<(GroupRow, Option<Membership>)> {
     let mut conn = state.db().rw().acquire().await?;
-    let group = load_group(&mut conn, id)
+    let group = load_group(&mut conn, looker.place, id)
         .await?
         .ok_or(Error::not_found("group"))?;
     let membership = match looker.profile {

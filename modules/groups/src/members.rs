@@ -15,7 +15,7 @@ use una_acl::Acl;
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
 use una_identity::row_actions::{PROFILE_ROW, RowSubject, lists};
-use una_identity::{MaybeViewer, Profile, ProfileKind, ProfileStatus, Viewer};
+use una_identity::{MaybeViewer, Place, Profile, ProfileKind, ProfileStatus, Viewer};
 use una_kernel::http::{ApiResult, ClientIp, Ext, Json, Path, Problem, Query, Valid};
 use una_kernel::{AppState, publish};
 use utoipa::{IntoParams, ToSchema};
@@ -61,7 +61,7 @@ pub(crate) async fn adjust_count(conn: &mut PgConnection, group: Id, delta: i32)
 
 /// Makes `profile` an active member. A ban placed meanwhile stands
 /// (`403 banned`), and someone already active is left as they are.
-async fn activate(
+pub(crate) async fn activate(
     conn: &mut PgConnection,
     state: &AppState,
     group: Id,
@@ -100,10 +100,10 @@ async fn activate(
 }
 
 /// Who acts on a group's members ([`acting_role`]).
-struct Acting {
+pub(crate) struct Acting {
     actor: Id,
-    role: Role,
-    group: GroupRow,
+    pub(crate) role: Role,
+    pub(crate) group: GroupRow,
     /// Staff (`groups.manage_any`) acting as owner, not by a role of
     /// their own in the group: what they do is audited, and they can't
     /// let themselves in.
@@ -139,7 +139,7 @@ impl Acting {
         profile: Id,
     ) -> Result<()> {
         if self.as_staff
-            && una_identity::owned_profile_ids(conn, viewer.account_id)
+            && una_identity::owned_profile_ids(conn, viewer.account_id, viewer.workspace_id)
                 .await?
                 .contains(&profile)
         {
@@ -232,7 +232,7 @@ pub(crate) async fn audit_staff_in(
 /// give the group away, as they must to leave it or to delete their profile.
 /// The actor's membership stays locked until `conn`'s transaction ends, so
 /// a role taken away meanwhile can't still be used.
-async fn acting_role(
+pub(crate) async fn acting_role(
     state: &AppState,
     conn: &mut PgConnection,
     viewer: &Viewer,
@@ -241,7 +241,7 @@ async fn acting_role(
 ) -> Result<Acting> {
     let actor = viewer.require_profile()?;
     let staff = looker(state, &MaybeViewer(Some(viewer.clone()))).staff;
-    let row = load_group(conn, group)
+    let row = load_group(conn, viewer.place(), group)
         .await?
         .ok_or(Error::not_found("group"))?;
     let membership = locked_membership(conn, group, actor, Lock::Share).await?;
@@ -322,17 +322,25 @@ async fn join(
     // their account, or a group they opened themselves.
     let staff = looker(&state, &MaybeViewer(Some(viewer.clone()))).staff;
     let own = if staff {
-        una_identity::owned_profile_ids(state.db().rw(), viewer.account_id).await?
+        una_identity::owned_profile_ids(state.db().rw(), viewer.account_id, viewer.workspace_id)
+            .await?
     } else {
         Vec::new()
     };
     let mut tx = state.db().rw().begin().await?;
     hold_members(&mut tx, id, &[profile]).await?;
-    let group = load_group(&mut tx, id)
+    // A link says of the group that it is there, to a workspace's guest too.
+    let place = Place {
+        guest: viewer.place().guest.filter(|_| request.token.is_none()),
+        ..viewer.place()
+    };
+    let group = load_group(&mut tx, place, id)
         .await?
         .ok_or(Error::not_found("group"))?;
     let current = locked_membership(&mut tx, id, profile, Lock::Update).await?;
     let insider = current.is_some_and(|m| m.status == Status::Invited);
+    let hidden = group.visibility == Visibility::Secret
+        || viewer.place().guest.is_some() && current.is_none();
 
     // Some(creator) when the token is valid.
     let link: Option<Option<Id>> = match &request.token {
@@ -348,8 +356,8 @@ async fn join(
         None => None,
     };
     // Without a link, a secret group can't be joined or even confirmed to
-    // exist, not even by a token that doesn't work.
-    if group.visibility == Visibility::Secret && link.is_none() && !insider {
+    // exist, not even by a token that doesn't work; nor any, by a guest.
+    if hidden && link.is_none() && !insider {
         return Err(Error::not_found("group").into());
     }
     if request.token.is_some() && link.is_none() {
@@ -979,7 +987,7 @@ async fn transfer(
     )
     .execute(&mut *tx)
     .await?;
-    let row = load_group(&mut tx, id)
+    let row = load_group(&mut tx, viewer.place(), id)
         .await?
         .ok_or(Error::not_found("group"))?;
     let mine = membership(&mut tx, id, actor).await?;
@@ -1010,7 +1018,7 @@ async fn invite(
     Json(request): Json<InviteRequest>,
 ) -> ApiResult<StatusCode> {
     acl.check(&viewer.roles, permissions::INVITE)?;
-    let invitee = una_identity::load_profile(state.db(), request.profile_id)
+    let invitee = una_identity::load_profile(state.db(), viewer.place(), request.profile_id)
         .await?
         .filter(|p| p.kind != ProfileKind::Group && p.status == ProfileStatus::Active)
         .ok_or(Error::not_found("profile"))?;

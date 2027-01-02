@@ -458,16 +458,17 @@ async fn make_index(state: &AppState, size: i64, origin: &str) -> anyhow::Result
         .iter()
         .map(|row| row.get(0))
         .collect();
-    // Profiles a guest may see: active, open to the public and, for a
+    // Profiles a guest may see: of the site's own workspace, active, open to the public and, for a
     // group, not secret.
     let profiles = sqlx::query_scalar!(
         r#"SELECT id AS "id!" FROM (
                SELECT p.id, row_number() OVER (ORDER BY p.id) AS n
                FROM profiles p LEFT JOIN groups g ON g.id = p.id
-               WHERE p.status = 'active' AND p.visible_to = 'public'
+               WHERE p.status = 'active' AND p.visible_to = 'public' AND p.workspace_id = $2
                  AND (p.kind <> 'group' OR g.visibility IN ('public', 'closed'))) s
            WHERE (n - 1) % $1 = 0 ORDER BY id"#,
         size,
+        una_identity::HOME_WORKSPACE.get(),
     )
     .fetch_all(state.db().ro())
     .await?;
@@ -597,12 +598,13 @@ async fn make_sitemap(
         Section::Profiles => sqlx::query!(
             r#"SELECT p.id, p.kind::text AS "kind!", p.updated_at FROM profiles p
                LEFT JOIN groups g ON g.id = p.id
-               WHERE p.status = 'active' AND p.visible_to = 'public'
+               WHERE p.status = 'active' AND p.visible_to = 'public' AND p.workspace_id = $3
                  AND (p.kind <> 'group' OR g.visibility IN ('public', 'closed'))
                  AND p.id >= $1
                ORDER BY p.id LIMIT $2"#,
             start.get(),
             size,
+            una_identity::HOME_WORKSPACE.get(),
         )
         .fetch_all(state.db().ro())
         .await?

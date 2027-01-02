@@ -758,12 +758,15 @@ async fn notices(
         && (studio.contains(permissions::EXTENSIONS) || acl.allows(&viewer.roles, INVITES));
     let row = sqlx::query!(
         r#"SELECT
-             (SELECT count(*) FROM (SELECT 1 FROM reports WHERE status = 'open' LIMIT $1) r)
-             + (SELECT count(*) FROM (SELECT 1 FROM content WHERE moderation = 'pending' AND state <> 'deleted' LIMIT $1) c)
+             (SELECT count(*) FROM (SELECT 1 FROM reports o JOIN profiles p ON p.id = o.reporter_id
+                                    WHERE o.status = 'open' AND p.workspace_id = $2 LIMIT $1) r)
+             + (SELECT count(*) FROM (SELECT 1 FROM content WHERE moderation = 'pending' AND state <> 'deleted'
+                                      AND workspace_id = $2 LIMIT $1) c)
                AS "moderation!",
              (SELECT count(*) FROM (SELECT 1 FROM invite_requests WHERE status = 'pending' LIMIT $1) i) AS "invites!",
              (SELECT count(*) FROM (SELECT 1 FROM jobs WHERE status = 'dead' LIMIT $1) j) AS "jobs!""#,
         NOTICE_CAP,
+        viewer.workspace_id.get(),
     )
     .fetch_one(state.db().ro())
     .await?;

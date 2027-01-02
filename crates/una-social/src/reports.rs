@@ -534,10 +534,12 @@ async fn open_reports(
                   r.created_at
            FROM reports r
            WHERE r.status = 'open' AND r.id > $1 AND ($3::text IS NULL OR r.subject_type = $3)
+             AND EXISTS (SELECT 1 FROM profiles p WHERE p.id = r.reporter_id AND p.workspace_id = $4)
            ORDER BY r.id LIMIT $2"#,
         after.map_or(0, |c| c.0.get()),
         request.fetch_limit(),
         query.subject_type,
+        viewer.workspace_id.get(),
     )
     .fetch_all(state.db().rw())
     .await?;
@@ -668,8 +670,10 @@ async fn resolve(
     let mut tx = state.db().rw().begin().await?;
     let report = sqlx::query!(
         r#"SELECT subject_type, target_id AS "target: Id" FROM reports
-           WHERE id = $1 AND status = 'open'"#,
-        id.get()
+           WHERE id = $1 AND status = 'open'
+             AND EXISTS (SELECT 1 FROM profiles p WHERE p.id = reporter_id AND p.workspace_id = $2)"#,
+        id.get(),
+        viewer.workspace_id.get(),
     )
     .fetch_optional(&mut *tx)
     .await?
@@ -769,10 +773,11 @@ async fn pending(
     let rows = sqlx::query!(
         r#"SELECT id AS "id: Id", kind, author_id AS "author_id: Id", state AS "state: ContentState", created_at
            FROM content
-           WHERE moderation = 'pending' AND state <> 'deleted' AND id > $1
+           WHERE moderation = 'pending' AND state <> 'deleted' AND id > $1 AND workspace_id = $3
            ORDER BY id LIMIT $2"#,
         after.map_or(0, |c| c.0.get()),
         request.fetch_limit(),
+        viewer.workspace_id.get(),
     )
     .fetch_all(state.db().ro())
     .await?;
@@ -906,7 +911,9 @@ async fn decide(
     crate::reportables::hold(&state, &mut tx, id).await?;
     let item = una_content::load(&mut tx, id)
         .await?
-        .filter(|item| item.state != ContentState::Deleted)
+        .filter(|item| {
+            item.state != ContentState::Deleted && item.workspace_id == viewer.workspace_id
+        })
         .ok_or(Error::not_found("content"))?;
     if item.moderation != Moderation::Pending {
         return Err(Error::conflict("not_pending").into());

@@ -97,6 +97,8 @@ pub fn standard_modules() -> Vec<Arc<dyn Module>> {
     modules.push(Arc::new(una_payments::PaymentsModule));
     #[cfg(feature = "threads")]
     modules.push(Arc::new(una_threads::ThreadsModule));
+    #[cfg(feature = "workspaces")]
+    modules.push(Arc::new(una_workspaces::WorkspacesModule));
     modules
 }
 

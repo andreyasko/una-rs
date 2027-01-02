@@ -780,7 +780,7 @@ async fn page_at(
     if let Some((page, params, section)) = item_section(state, cache, &pages, parts) {
         return Ok((page, params, Some(Part::Section(section))));
     }
-    let (parts, part) = profile_page(state, path)
+    let (parts, part) = profile_page(state, viewer, path)
         .await?
         .ok_or(Error::not_found("page"))?;
     let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
@@ -934,7 +934,11 @@ fn shown_blocks(
 /// `/people/{id}`; a section of a type's page with no page of its own,
 /// `/people/{id}/followers`, is that page, with the section. The segments
 /// of that page's path, and the section.
-async fn profile_page(state: &AppState, path: &str) -> Result<Option<(Vec<String>, Option<Part>)>> {
+async fn profile_page(
+    state: &AppState,
+    viewer: &MaybeViewer,
+    path: &str,
+) -> Result<Option<(Vec<String>, Option<Part>)>> {
     let types = state.profile_types();
     if let Some(at) = types.read(path) {
         let part = match (at.section, at.tab) {
@@ -961,7 +965,11 @@ async fn profile_page(state: &AppState, path: &str) -> Result<Option<(Vec<String
     let profile = una_identity::load_profiles_by_ids(state, &[id])
         .await?
         .into_iter()
-        .find(|p| p.id == id && p.status != una_identity::ProfileStatus::Deleted);
+        .find(|p| p.id == id && !p.status.over());
+    let profile = match profile {
+        Some(p) if viewer.place().holds(state.db().ro(), &p).await? => Some(p),
+        _ => None,
+    };
     Ok(profile
         .and_then(|p| types.of_kind(p.kind.as_str()))
         .map(|ty| (vec![ty.segment.to_owned(), id.to_string()], None)))

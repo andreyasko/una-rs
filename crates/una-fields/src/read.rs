@@ -350,9 +350,11 @@ async fn viewed_profile(
         .next()
         .filter(|p| p.kind != ProfileKind::Group)
         .ok_or(Error::not_found("profile"))?;
+    if !viewer.place().holds(state.db().ro(), &profile).await? {
+        return Err(Error::not_found("profile").into());
+    }
     // Their own they see whatever their standing, as the profile itself.
-    let owner =
-        viewer.account_id() == Some(profile.account_id) && profile.status != ProfileStatus::Deleted;
+    let owner = viewer.account_id() == Some(profile.account_id) && !profile.status.over();
     if !owner {
         state
             .ext::<Acl>()

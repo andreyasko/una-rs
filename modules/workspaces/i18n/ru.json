@@ -1,0 +1,19 @@
+{
+  "workspaces.email.invitation.subject": "{inviter} приглашает вас в {workspace}",
+  "workspaces.email.invitation.body": "Здравствуйте!\n\n{inviter} приглашает вас в рабочее пространство {workspace} на сайте {site}:\n\n{link}\n\nПриглашение только для этого адреса и действует {days, plural, one {# день} few {# дня} many {# дней} other {# дня}}.",
+  "workspaces.email.invitation.action": "Принять приглашение",
+  "problem.workspaces_off": "На этом сайте нельзя создавать рабочие пространства.",
+  "problem.workspace_limit": "Вы состоите в наибольшем числе рабочих пространств для одного аккаунта.",
+  "problem.workspace_required": "Создайте рабочее пространство или попросите пригласить вас.",
+  "problem.one_profile": "В рабочем пространстве у вас один профиль.",
+  "problem.guest_out_of_reach": "Это гость. Сначала у вас должна появиться общая группа или беседа.",
+  "problem.guests_post_in_groups": "Как гость вы можете публиковать только в своих группах.",
+  "problem.home_only": "Это нельзя сделать из рабочего пространства.",
+  "problem.invitation_ended": "Срок действия этого приглашения истёк, или оно уже использовано.",
+  "problem.invitation_other_address": "Это приглашение отправлено на другой email. Войдите в аккаунт с этим адресом.",
+  "settings.workspaces": "Рабочие пространства",
+  "settings.workspaces.about": "Отдельные рабочие пространства на этом сайте, у каждого свои участники.",
+  "form.workspaces.enabled": "Можно создавать рабочие пространства",
+  "form.workspaces.enabled.help": "Тот, кто регистрируется без приглашения, получает своё рабочее пространство. Если выключить, созданные останутся.",
+  "form.workspaces.invite_days": "Срок приглашения, дней"
+}

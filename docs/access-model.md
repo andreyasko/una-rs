@@ -132,6 +132,12 @@ account is Master; Master can't be granted and its actions can't be edited.
   holds **Studio roles**.
 - **A profile** (person or organization) is who acts in the app. It holds
   **member roles**. A request acts as the session's active profile.
+- **A workspace** is where a profile is. What is in another isn't there for
+  whoever acts, whatever role they hold ([workspaces.md](workspaces.md)). A
+  member role given to a profile holds in that profile's workspace; one given
+  to an account holds in the site's own and in no other. A workspace has
+  owners, admins, members and guests of its own, which the site's roles
+  have no part in.
 - **An account with no profile** acts as itself, with the derived member
   role `account` (UNA's level 2): it can manage the account, create a
   profile and delete itself, and nothing that needs an identity. una-rs
@@ -144,7 +150,9 @@ account is Master; Master can't be granted and its actions can't be edited.
 ### Member roles (per profile)
 
 - Derived, never granted: `guest`, `account`, `unconfirmed`, `pending`,
-  `suspended`, `member`. Account status (suspended, unverified email)
+  `suspended`, `member`, and in a workspace other than the site's own
+  `workspace_guest` in place of `member` and `workspace_admin` beside it
+  ([workspaces.md](workspaces.md)). Account status (suspended, unverified email)
   applies to every profile of the account; profile status (pending,
   suspended) applies to that profile only. `suspended` holds only what a
   module declares for it, which is the contact form (`contact.send`): a

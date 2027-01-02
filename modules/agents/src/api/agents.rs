@@ -301,7 +301,8 @@ pub(super) async fn create_agent(
         max_steps: input.max_steps,
     };
     check_agent(&state, &config).await?;
-    let service = una_identity::create_service_profile(&state, &config.name).await?;
+    let service =
+        una_identity::create_service_profile(&state, viewer.workspace_id, &config.name).await?;
     let token = una_identity::seal_secret(&state, service.token.as_bytes())?;
     let id = state.new_id()?;
     let mut tx = state.db().rw().begin().await?;

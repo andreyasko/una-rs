@@ -21,6 +21,8 @@
 //!   profile says what becomes of it when that is deleted.
 //! - [`export_is_declared`]: every such column, and every content kind's
 //!   table, says where a member's export has it, or why it hasn't.
+//! - [`workspaces_are_declared`]: every table says which workspace a row of
+//!   it is in, or why it is in none.
 //! - [`role_names_are_not_checked`]: checks ask for a permission, never
 //!   for a role by name.
 //! - [`permission_defaults_are_not_read`]: nothing reads who holds a
@@ -82,14 +84,14 @@ pub struct Guardrails {
 }
 
 /// One operation of the document.
-struct Operation<'a> {
-    method: &'a str,
-    path: &'a str,
-    body: &'a Value,
+pub(crate) struct Operation<'a> {
+    pub(crate) method: &'a str,
+    pub(crate) path: &'a str,
+    pub(crate) body: &'a Value,
 }
 
 impl Operation<'_> {
-    fn id(&self) -> &str {
+    pub(crate) fn id(&self) -> &str {
         self.body["operationId"].as_str().unwrap_or("?")
     }
 
@@ -139,7 +141,7 @@ impl Guardrails {
         &self.document
     }
 
-    fn operations(&self) -> Vec<Operation<'_>> {
+    pub(crate) fn operations(&self) -> Vec<Operation<'_>> {
         let mut found = Vec::new();
         let Some(paths) = self.document["paths"].as_object() else {
             return found;
@@ -517,7 +519,7 @@ impl Guardrails {
 
     /// The operation's path with each segment filled in, and the query
     /// parameters it requires.
-    fn example_path(&self, operation: &Operation<'_>) -> String {
+    pub(crate) fn example_path(&self, operation: &Operation<'_>) -> String {
         let parameters: Vec<&Value> = operation.body["parameters"]
             .as_array()
             .into_iter()
@@ -554,12 +556,68 @@ impl Guardrails {
     }
 
     /// The least JSON body the operation's request schema accepts.
-    fn example_body(&self, operation: &Operation<'_>) -> Value {
+    pub(crate) fn example_body(&self, operation: &Operation<'_>) -> Value {
         let schema = &operation.body["requestBody"]["content"]["application/json"]["schema"];
         if schema.is_null() {
             json!({})
         } else {
             self.example(schema, 0)
+        }
+    }
+
+    /// The same operations of another `document`.
+    pub(crate) fn with_document(&self, document: Value) -> Self {
+        Self {
+            document,
+            checked: self.checked.clone(),
+        }
+    }
+
+    /// The schema of the operation's JSON body, where its fields are.
+    pub(crate) fn body_schema<'a>(&'a self, operation: &Operation<'a>) -> &'a Value {
+        let mut schema = &operation.body["requestBody"]["content"]["application/json"]["schema"];
+        while let Some(name) = schema["$ref"].as_str().and_then(|r| r.rsplit('/').next()) {
+            schema = &self.document["components"]["schemas"][name];
+        }
+        schema
+    }
+
+    /// Adds the optional query parameter or field `name` to a request made by
+    /// [`Self::example_path`] and [`Self::example_body`]; whether the
+    /// operation takes one and it wasn't there.
+    pub(crate) fn name_optional(
+        &self,
+        operation: &Operation<'_>,
+        name: &str,
+        uri: &mut String,
+        body: &mut Option<Value>,
+    ) -> bool {
+        // A list of one.
+        let value = |schema: &Value| match self.example(schema, 0) {
+            Value::Array(items) if items.is_empty() => json!([self.example(&schema["items"], 0)]),
+            other => other,
+        };
+        let parameter = operation.body["parameters"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|p| p["in"] == "query" && p["name"] == name && p["required"] != true);
+        if let Some(parameter) = parameter {
+            let value = match value(&parameter["schema"]) {
+                Value::String(s) => s,
+                other => other.to_string(),
+            };
+            let join = if uri.contains('?') { '&' } else { '?' };
+            uri.push_str(&format!("{join}{name}={value}"));
+            return true;
+        }
+        let schema = &self.body_schema(operation)["properties"][name];
+        match body {
+            Some(Value::Object(fields)) if schema.is_object() && !fields.contains_key(name) => {
+                fields.insert(name.to_owned(), value(schema));
+                true
+            }
+            _ => false,
         }
     }
 
@@ -3478,6 +3536,18 @@ pub const PLATFORM_ERASURE: &[(&str, Erasure)] = &[
     ("type_manifests.published_by", STAFF),
     ("view_marks.viewer", Expires("social.prune_view_marks")),
     ("votes.profile_id", MARKS),
+    (
+        "workspace_active.profile_id",
+        Kept("that somebody acted in a month, which is what a workspace is counted by"),
+    ),
+    (
+        "workspace_invitations.accepted_by",
+        By("workspaces.forget_member, the address; the workspace keeps that it was taken"),
+    ),
+    (
+        "workspace_invitations.inviter_id",
+        By("workspaces.forget_member: one not taken, and the address of one that was"),
+    ),
 ];
 
 /// Accounts and profiles are marked deleted and never removed, so a foreign
@@ -3541,6 +3611,275 @@ fn stale<'a>(columns: &[String], declared: impl Iterator<Item = &'a str>) -> Vec
                 && !columns.iter().any(|c| c == k)
         })
         .collect()
+}
+
+/// Which workspace a row is in (`docs/workspaces.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Belongs {
+    /// The one in its own `workspace_id`.
+    Itself,
+    /// That of the profile in this column.
+    Profile(&'static str),
+    /// That of the item in this column.
+    Item(&'static str),
+    /// That of the row of another table this column leads to.
+    Row(&'static str, &'static str),
+    /// None: an account's, whose profiles may be in several.
+    Account,
+    /// None: the site's, the same for all of them. Says what it is.
+    Site(&'static str),
+}
+
+use Belongs::{Account, Item, Itself, Profile, Row, Site};
+
+const LAYOUT: Belongs = Site("pages and menus, made in Studio");
+const FORMS: Belongs = Site("what a form asks, made in Studio");
+const WORDS: Belongs = Site("languages and their words");
+const ROLES: Belongs = Site("what each role may do");
+const AGENTS: Belongs = Site("what agents may do, set in Studio");
+const STUDIO: Belongs = Site("Studio's own");
+const QUEUE: Belongs = Site("work waiting for a worker, which no route shows but Studio's");
+const SENT: Belongs = Site("marks of what was sent or done, without words");
+const IMPORT: Belongs = Site("an import's own records");
+const SERVER: Belongs = Site("how the servers run");
+
+/// Every table of the platform, and which workspace its rows are in:
+/// [`workspaces_are_declared`].
+pub const PLATFORM_WORKSPACES: &[(&str, Belongs)] = &[
+    ("account_roles", Account),
+    ("account_storage", Account),
+    ("account_studio_roles", Account),
+    ("accounts", Account),
+    ("activities", Profile("actor_id")),
+    (
+        "admin_audit",
+        Site("what staff did, which Studio alone shows"),
+    ),
+    ("agent_approvals", Row("agent_id", "agents")),
+    ("agent_budget_usage", AGENTS),
+    ("agent_messages", Row("thread_id", "agent_threads")),
+    ("agent_providers", AGENTS),
+    ("agent_rules", AGENTS),
+    ("agent_runs", Row("agent_id", "agents")),
+    ("agent_threads", Row("agent_id", "agents")),
+    ("agents", Profile("profile_id")),
+    ("albums", Item("id")),
+    ("app_packs", STUDIO),
+    ("audit_retention_log", STUDIO),
+    ("auth_tokens", Account),
+    ("blocks", Profile("blocker_id")),
+    ("comment_rows_sweep", SERVER),
+    ("comments", Item("id")),
+    ("config_revisions", STUDIO),
+    ("contact_messages", Account),
+    ("content", Itself),
+    ("content_defaults", Profile("profile_id")),
+    ("content_docs", Item("content_id")),
+    ("content_links", Item("content_id")),
+    ("content_mentions", Item("content_id")),
+    ("content_picks", Item("content_id")),
+    ("content_search", Item("content_id")),
+    ("content_stats", Item("content_id")),
+    ("content_tags", Item("content_id")),
+    ("conversation_members", Profile("profile_id")),
+    ("conversation_typing", Profile("profile_id")),
+    ("conversations", Row("id", "conversation_members")),
+    ("declared_signals", STUDIO),
+    ("discussion_categories", Site("categories, made by staff")),
+    ("discussion_reads", Profile("profile_id")),
+    ("discussion_subscriptions", Profile("profile_id")),
+    ("discussions", Item("id")),
+    ("dismissed_profiles", Profile("profile_id")),
+    ("elevations", Account),
+    ("event_attendees", Profile("profile_id")),
+    ("events", Item("id")),
+    ("export_deleted", Account),
+    ("exports", Account),
+    ("external_flows", Account),
+    ("external_identities", Account),
+    ("favorites", Profile("profile_id")),
+    ("feed_inbox", Profile("profile_id")),
+    ("feed_posts", Item("id")),
+    ("field_defs", FORMS),
+    ("field_list_values", FORMS),
+    ("field_lists", FORMS),
+    ("field_unique_values", Profile("profile_id")),
+    ("file_items", Item("id")),
+    ("follows", Profile("follower_id")),
+    ("friend_requests", Profile("from_id")),
+    ("friendships", Profile("a_id")),
+    ("group_invite_links", Row("group_id", "groups")),
+    ("group_members", Profile("profile_id")),
+    ("groups", Profile("id")),
+    ("hot_scores", Row("activity_id", "activities")),
+    ("i18n_languages", WORDS),
+    ("i18n_messages", WORDS),
+    ("idempotency_keys", Account),
+    ("import_ids", IMPORT),
+    ("import_marks", IMPORT),
+    ("import_picks", Item("content_id")),
+    ("import_runs", IMPORT),
+    (
+        "invite_requests",
+        Site("asked by people with no account, answered in Studio"),
+    ),
+    ("invites", Profile("inviter_id")),
+    ("jobs", QUEUE),
+    ("layout_saved_views", Profile("profile_id")),
+    (
+        "link_previews",
+        Site("what a public address shows of itself, whoever posted it"),
+    ),
+    ("mail_deliveries", SENT),
+    ("media", Account),
+    ("menu_items", LAYOUT),
+    ("menus", LAYOUT),
+    ("message_media", Row("message_id", "messages")),
+    ("message_mentions", Profile("profile_id")),
+    ("message_reactions", Profile("profile_id")),
+    ("message_saves", Profile("profile_id")),
+    ("message_search", Row("message_id", "messages")),
+    ("message_search_backfill", SERVER),
+    ("messages", Row("conversation_id", "conversations")),
+    ("modules", SERVER),
+    ("mutes", Profile("muter_id")),
+    ("node_claims", SERVER),
+    ("notification_defaults", Site("the site's own defaults")),
+    ("notification_deliveries", Profile("recipient_id")),
+    ("notification_prefs", Profile("profile_id")),
+    ("notifications", Profile("recipient_id")),
+    ("outbox", QUEUE),
+    ("page_blocks", LAYOUT),
+    ("page_sections", LAYOUT),
+    ("pages", LAYOUT),
+    ("paused_job_kinds", QUEUE),
+    ("payment_events", SENT),
+    ("payment_orders", Profile("profile_id")),
+    ("payment_refunds", Row("order_id", "payment_orders")),
+    ("payment_subscriptions", Profile("profile_id")),
+    ("permission_usage", Account),
+    ("poll_options", Row("poll_id", "polls")),
+    ("poll_votes", Profile("profile_id")),
+    ("polls", Item("content_id")),
+    ("post_categories", Site("categories, made by staff")),
+    ("post_revisions", Item("post_id")),
+    ("posts", Item("id")),
+    ("profile_field_values", Profile("profile_id")),
+    ("profile_roles", Profile("profile_id")),
+    ("profile_stats", Profile("profile_id")),
+    ("profile_tabs", Profile("profile_id")),
+    ("profiles", Itself),
+    ("push_deliveries", SENT),
+    ("push_devices", Account),
+    ("rate_limits", SERVER),
+    ("reaction_counts", Item("target_id")),
+    ("reactions", Profile("profile_id")),
+    ("realtime_outbox", QUEUE),
+    ("recovery_codes", Account),
+    ("reports", Profile("reporter_id")),
+    ("retired_handles", Itself),
+    ("role_permissions", ROLES),
+    ("role_prices", ROLES),
+    ("role_terms", Profile("profile_id")),
+    ("roles", ROLES),
+    ("seed_chunks", IMPORT),
+    ("seed_runs", IMPORT),
+    ("sessions", Account),
+    ("settings", SERVER),
+    ("site_images", LAYOUT),
+    (
+        "spam_email_domains",
+        Site("addresses nobody registers with"),
+    ),
+    ("spam_fingerprints", Profile("author_id")),
+    (
+        "spam_log",
+        Site("what the spam check did, which no route shows"),
+    ),
+    ("studio_apps", STUDIO),
+    ("studio_bookmarks", Account),
+    ("studio_categories", STUDIO),
+    ("studio_role_permissions", STUDIO),
+    ("studio_roles", STUDIO),
+    ("tags", Site("words; what has one is in `content_tags`")),
+    ("thread_channel_follows", Profile("profile_id")),
+    ("thread_channels", Profile("context_id")),
+    ("thread_follows", Profile("profile_id")),
+    ("thread_messages", Item("content_id")),
+    ("thread_revisions", Item("message_id")),
+    ("totp_credentials", Account),
+    ("type_items", Item("id")),
+    ("type_manifests", STUDIO),
+    ("view_marks", Item("content_id")),
+    ("votes", Profile("profile_id")),
+    ("web_cdn", SERVER),
+    ("web_purge_queue", QUEUE),
+    ("web_purges_sent", SENT),
+    ("workflow_steps", QUEUE),
+    ("workflows", QUEUE),
+    ("workspace_active", Itself),
+    ("workspace_invitations", Itself),
+    ("workspace_usage", Itself),
+    ("workspace_usage_pending", Itself),
+    ("workspaces", Site("the workspaces themselves")),
+];
+
+/// Nobody sees what is in another workspace, so a new table says which one
+/// its rows are in: every table of `pool`'s database is in
+/// [`PLATFORM_WORKSPACES`] or, for a site's own tables, in `declared`, by a
+/// column that is there. A route that reads a row checks that workspace
+/// against the viewer's, as reading items through `una_content` does, and
+/// the isolation test asks every route.
+pub async fn workspaces_are_declared(pool: &PgPool, declared: &[(&str, Belongs)]) {
+    let rows: Vec<(String, Vec<String>)> = sqlx::query_as(
+        "SELECT t.relname::text, array_agg(a.attname::text)
+         FROM pg_class t
+         JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
+         WHERE t.relnamespace = 'public'::regnamespace AND t.relkind IN ('r', 'p')
+           AND NOT t.relispartition AND t.relname <> '_sqlx_migrations'
+         GROUP BY t.relname",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let tables: HashMap<String, Vec<String>> = rows.into_iter().collect();
+    let known: HashMap<&str, Belongs> = PLATFORM_WORKSPACES
+        .iter()
+        .chain(declared)
+        .copied()
+        .collect();
+    let missing: BTreeSet<&String> = tables
+        .keys()
+        .filter(|t| !known.contains_key(t.as_str()))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "these tables don't say which workspace a row of theirs is in: name the column that leads to it in \
+         `PLATFORM_WORKSPACES`, or say why it is in none (docs/workspaces.md):\n{missing:?}"
+    );
+    let mut faults = BTreeSet::new();
+    for (table, belongs) in &known {
+        // One whose table is gone needs no entry.
+        let Some(columns) = tables.get(*table) else {
+            continue;
+        };
+        let (column, leads_to) = match belongs {
+            Itself => ("workspace_id", None),
+            Profile(column) | Item(column) => (*column, None),
+            Row(column, to) => (*column, Some(*to)),
+            Account => continue,
+            Site(why) => {
+                assert!(!why.is_empty(), "{table} needs a word on what it is");
+                continue;
+            }
+        };
+        if !columns.iter().any(|c| c == column)
+            || leads_to.is_some_and(|to| !tables.contains_key(to))
+        {
+            faults.insert(format!("{table}: {belongs:?}"));
+        }
+    }
+    assert!(faults.is_empty(), "no such column or table: {faults:?}");
 }
 
 /// Where a member's export of their data has the rows a column leads to.
@@ -3757,6 +4096,12 @@ pub const PLATFORM_EXPORT: &[(&str, Exported)] = &[
         Out("that they opened an item, kept so that a day counts it once"),
     ),
     ("votes.profile_id", In("content")),
+    (
+        "workspace_active.profile_id",
+        Out("the workspace's count of who acted in it in a month"),
+    ),
+    ("workspace_invitations.accepted_by", INVITATIONS),
+    ("workspace_invitations.inviter_id", INVITATIONS),
 ];
 
 /// "Download your data" is a copy of what the site holds about a member, so

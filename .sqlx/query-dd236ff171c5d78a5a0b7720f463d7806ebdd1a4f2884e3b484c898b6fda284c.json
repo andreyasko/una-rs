@@ -55,7 +55,8 @@
                 "active",
                 "pending",
                 "suspended",
-                "deleted"
+                "deleted",
+                "left"
               ]
             }
           }

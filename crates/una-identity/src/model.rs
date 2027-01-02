@@ -45,6 +45,16 @@ pub enum ProfileStatus {
     Suspended,
     /// Being deleted: gone for everyone while a job removes what it owns.
     Deleted,
+    /// Out of its workspace: nobody acts as it or finds it, and what it
+    /// wrote stays under its name.
+    Left,
+}
+
+impl ProfileStatus {
+    /// Whether its account may no longer act as it, nor see it as its owner.
+    pub fn over(self) -> bool {
+        matches!(self, Self::Deleted | Self::Left)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]

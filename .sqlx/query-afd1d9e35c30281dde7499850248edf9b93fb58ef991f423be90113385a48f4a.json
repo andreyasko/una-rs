@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT account_id AS \"account_id: Id\" FROM profiles\n           WHERE id = $1 AND kind = 'person' AND workspace_id = $2\n             AND ($3::bigint IS NULL OR workspace_guest_sees($3, id))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "account_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "account_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "afd1d9e35c30281dde7499850248edf9b93fb58ef991f423be90113385a48f4a"
+}

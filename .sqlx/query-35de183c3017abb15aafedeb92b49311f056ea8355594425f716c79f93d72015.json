@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM group_members\n           WHERE profile_id = $1 AND role <> 'owner' AND status <> 'banned'\n           RETURNING group_id AS \"group: Id\", status::text = 'active' AS \"active!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "group: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "group_members",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "active!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "35de183c3017abb15aafedeb92b49311f056ea8355594425f716c79f93d72015"
+}

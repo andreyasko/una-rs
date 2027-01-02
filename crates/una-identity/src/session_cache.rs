@@ -187,6 +187,8 @@ mod tests {
             account_id: Id::from_raw(account),
             kind: SessionKind::Native,
             active_profile_id: None,
+            workspace_id: None,
+            workspace_role: None,
             last_seen_at: Utc::now(),
             account_status: AccountStatus::Active,
             email_verified: true,

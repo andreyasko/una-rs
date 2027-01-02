@@ -155,7 +155,7 @@ fn declare_permissions(r: &mut Registrar<'_>) {
     r.permission(permission(
         permissions::POST,
         "Write feed posts.",
-        roles::MEMBERS,
+        roles::PARTICIPANTS,
         Some(Quota {
             count: 60,
             period_secs: 3_600,

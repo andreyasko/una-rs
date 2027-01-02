@@ -38,6 +38,7 @@ impl Reportable for GroupReports {
             // As the reporter's own membership shows it: staff's power over
             // any group doesn't open a secret one to a report.
             let looker = Looker {
+                place: viewer.place(),
                 profile: Some(viewer.require_profile()?),
                 staff: false,
             };

@@ -242,6 +242,26 @@ async fn russian_emails_count_in_russian(pool: PgPool) {
             )),
             "{days}"
         );
+        let workspace = sent(
+            &app,
+            "ru",
+            "workspaces.email.invitation",
+            &[
+                ("inviter", "Анна Иванова"),
+                ("workspace", "Кафе"),
+                ("days", days),
+            ],
+            Vec::new(),
+        )
+        .await;
+        assert_eq!(workspace.subject, "Анна Иванова приглашает вас в Кафе");
+        assert_eq!(
+            workspace.body,
+            text(&format!(
+                "Здравствуйте!\n\nАнна Иванова приглашает вас в рабочее пространство Кафе на сайте UNA:\n\n{LINK}\n\nПриглашение только для этого адреса и действует {lasts}."
+            )),
+            "{days}"
+        );
         let approved = sent(
             &app,
             "ru",

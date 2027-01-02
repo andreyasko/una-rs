@@ -158,7 +158,7 @@ fn declare_permissions(r: &mut Registrar<'_>) {
     r.permission(permission(
         permissions::POST,
         "Start threads and reply in the channels of their groups.",
-        roles::MEMBERS,
+        roles::PARTICIPANTS,
         Some(Quota {
             count: 600,
             period_secs: 3_600,

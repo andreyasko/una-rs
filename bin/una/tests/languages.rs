@@ -346,7 +346,7 @@ async fn english_counts_read_right_for_one_and_for_more(pool: PgPool) {
         &'static str,
         &'static str,
     );
-    let cases: [Counted; 8] = [
+    let cases: [Counted; 9] = [
         (
             "notify.email.actor_and_others",
             &[("actor", "Ana")],
@@ -395,6 +395,18 @@ async fn english_counts_read_right_for_one_and_for_more(pool: PgPool) {
             "days",
             "Hi,\n\nAna invited you to join UNA:\n\nL\n\nThe invitation expires in 1 day.",
             "Hi,\n\nAna invited you to join UNA:\n\nL\n\nThe invitation expires in 2 days.",
+        ),
+        (
+            "workspaces.email.invitation.body",
+            &[
+                ("inviter", "Ana"),
+                ("workspace", "Acme"),
+                ("site", "UNA"),
+                ("link", "L"),
+            ],
+            "days",
+            "Hi,\n\nAna invited you to the workspace Acme on UNA:\n\nL\n\nThe invitation is for this address only and expires in 1 day.",
+            "Hi,\n\nAna invited you to the workspace Acme on UNA:\n\nL\n\nThe invitation is for this address only and expires in 2 days.",
         ),
         (
             "invites.email.site_invite.body",

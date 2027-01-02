@@ -15,12 +15,19 @@ use una_content::{
     ViewerCtx, ViewerValues, can_view, push_visible,
 };
 use una_core::{Id, Result};
+use una_identity::HOME_WORKSPACE;
 use una_kernel::AppState;
 use una_testkit::TestApp;
 
 const SCENARIOS: u64 = 60;
 const PEOPLE: i64 = 6;
 const ITEMS: usize = 40;
+/// The person whose workspace is the second; everyone else is in the first.
+const ELSEWHERE: i64 = PEOPLE;
+
+fn workspace(profile: i64) -> i64 {
+    if profile == ELSEWHERE { 2 } else { 1 }
+}
 
 struct Graph {
     follows: HashSet<(i64, i64)>,
@@ -178,20 +185,26 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
             .await
             .unwrap();
     }
+    sqlx::query("INSERT INTO workspaces (id, name, slug) VALUES (2, 'Second', 'second')")
+        .execute(&pool)
+        .await
+        .unwrap();
     for (profile, account, kind) in (1..=PEOPLE).map(|p| (p, p, "person")).chain([
         (7, 1, "organization"),
         (100, 2, "group"),
         (101, 3, "group"),
     ]) {
-        sqlx::query("INSERT INTO profiles (id, account_id, kind, display_name) VALUES ($1, $2, $3::profile_kind, 'x')")
+        sqlx::query("INSERT INTO profiles (id, account_id, kind, display_name, workspace_id) VALUES ($1, $2, $3::profile_kind, 'x', $4)")
             .bind(profile)
             .bind(account)
             .bind(kind)
+            .bind(workspace(profile))
             .execute(&pool)
             .await
             .unwrap();
     }
-    let authors: Vec<i64> = (1..=PEOPLE).chain([7]).collect();
+    let authors: Vec<i64> = (1..PEOPLE).chain([7]).collect();
+    let everyone: Vec<i64> = authors.iter().copied().chain([ELSEWHERE]).collect();
 
     let mut checked = 0;
     let (mut shown, mut hidden, mut through) = (0, 0, 0);
@@ -216,7 +229,8 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
         };
         for a in &authors {
             for b in &authors {
-                if a == b {
+                // Nobody is tied to somebody of another workspace.
+                if a == b || workspace(*a) != workspace(*b) {
                     continue;
                 }
                 if rng.random_bool(0.3) {
@@ -268,9 +282,15 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
             let audience = pick(&mut rng, &Audience::ALL);
             let context = (audience == Audience::Context || rng.random_bool(0.2))
                 .then(|| pick(&mut rng, &[100, 101]));
+            // What is in a group is by somebody of its workspace.
+            let from = if context.is_some() || audience == Audience::Selected {
+                &authors[..]
+            } else {
+                &everyone[..]
+            };
             let new = NewContent {
                 kind: "test",
-                author_id: Id::from_raw(pick(&mut rng, &authors)),
+                author_id: Id::from_raw(pick(&mut rng, from)),
                 anonymous: rng.random_bool(0.1),
                 context_id: context.map(Id::from_raw),
                 audience,
@@ -331,6 +351,7 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
                 ..ViewerCtx::guest()
             },
             ViewerCtx {
+                workspace: Some(HOME_WORKSPACE),
                 signed_in: true,
                 acting: Some(Id::from_raw(4)),
                 owned: vec![Id::from_raw(4)],
@@ -356,6 +377,9 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
                 .map(Id::from_raw)
                 .collect();
             viewers.push(ViewerCtx {
+                workspace: Some(Id::from_raw(workspace(me))),
+                // One of them is there for their contexts alone.
+                guest: me == 5,
                 signed_in: true,
                 acting: Some(Id::from_raw(me)),
                 owned,
@@ -385,7 +409,15 @@ async fn sql_predicate_matches_policy(pool: PgPool) {
                         &graph.ties(viewer, m.id.get(), m.author_id.get()),
                     )
                 })
-                .map(|m| m.id.get())
+                .map(|m| {
+                    assert_eq!(
+                        viewer.workspace,
+                        Some(Id::from_raw(workspace(m.author_id.get()))),
+                        "seed {seed}, item {}, viewer {viewer:?}",
+                        m.id
+                    );
+                    m.id.get()
+                })
                 .collect();
             let actual: BTreeSet<i64> = una_content::visible_ids(state, viewer, &ids)
                 .await
@@ -471,6 +503,7 @@ async fn an_item_behind_an_unknown_gate_is_its_authors_alone(pool: PgPool) {
         .await
         .unwrap();
     let as_member = |profile: Id| ViewerCtx {
+        workspace: Some(HOME_WORKSPACE),
         signed_in: true,
         acting: Some(profile),
         owned: vec![profile],

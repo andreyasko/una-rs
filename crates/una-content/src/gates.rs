@@ -31,7 +31,9 @@ pub trait Gate: Send + Sync + 'static {
     /// Appends the condition under which the viewer may read the item, a
     /// row of `content` aliased `item`, as one SQL boolean expression. Every
     /// value is bound or one of the viewer's ([`ViewerValues`]), so that one
-    /// query answers for many items and many viewers. Null is a no.
+    /// query answers for many items and many viewers. Null is a no. A guest of
+    /// the workspace ([`ViewerValues::push_guest`]) is let in only as a member
+    /// of the context: nothing else keeps them out of what is behind a gate.
     fn push_opens(&self, query: &mut QueryBuilder<Postgres>, item: &str, viewer: ViewerValues<'_>);
 
     /// The context (a group) the item is in, whose moderators moderate it.

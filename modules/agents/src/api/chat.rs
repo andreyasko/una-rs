@@ -46,9 +46,13 @@ pub(super) async fn chat_agents(
             r#"SELECT a.id AS "id: Id", a.name, a.description, a.profile_id AS "profile_id: Id", a.max_input_chars
                FROM agents a JOIN agent_providers p ON p.id = a.provider_id
                WHERE a.active AND p.active AND a.trigger = 'chat' AND (a.chat_roles && $1 OR $2)
+                 AND EXISTS (SELECT 1 FROM profiles w WHERE w.id = a.profile_id AND w.workspace_id = $3
+                               AND ($4::bigint IS NULL OR workspace_guest_sees($4, w.id)))
                ORDER BY a.name LIMIT 100"#,
             &roles,
             acl.allows(&viewer.roles, permissions::CHAT_ANY),
+            viewer.workspace_id.get(),
+            viewer.place().guest.map(Id::get),
         )
         .fetch_all(state.db().ro())
         .await?,
@@ -79,10 +83,14 @@ async fn chattable(state: &AppState, viewer: &Viewer, id: Id) -> Result<(i32, i3
     let roles: Vec<String> = viewer.roles.iter().map(str::to_owned).collect();
     let row = sqlx::query!(
         "SELECT a.max_turns, a.max_input_chars FROM agents a JOIN agent_providers p ON p.id = a.provider_id
-         WHERE a.id = $1 AND a.active AND p.active AND a.trigger = 'chat' AND (a.chat_roles && $2 OR $3)",
+         WHERE a.id = $1 AND a.active AND p.active AND a.trigger = 'chat' AND (a.chat_roles && $2 OR $3)
+           AND EXISTS (SELECT 1 FROM profiles w WHERE w.id = a.profile_id AND w.workspace_id = $4
+                         AND ($5::bigint IS NULL OR workspace_guest_sees($5, w.id)))",
         id.get(),
         &roles,
         state.ext::<Acl>().allows(&viewer.roles, permissions::CHAT_ANY),
+        viewer.workspace_id.get(),
+        viewer.place().guest.map(Id::get),
     )
     .fetch_optional(state.db().rw())
     .await?

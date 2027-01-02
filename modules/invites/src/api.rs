@@ -116,6 +116,10 @@ async fn create_invite(
     Valid(email): Valid<NewInvite>,
 ) -> ApiResult<(StatusCode, Json<CreatedInvite>)> {
     let inviter = viewer.require_profile()?;
+    if viewer.workspace_id != una_identity::HOME_WORKSPACE {
+        // These are invitations to the site's own people.
+        return Err(Error::forbidden("home_only").into());
+    }
     acl.consume(
         state.db(),
         viewer.account_id,
@@ -127,7 +131,7 @@ async fn create_invite(
     let token = new_token()?;
     let id = state.new_id()?;
     let name = match &email {
-        Some(_) => una_identity::load_profile(state.db(), inviter)
+        Some(_) => una_identity::load_profile(state.db(), viewer.place(), inviter)
             .await?
             .map(|p| p.display_name)
             .unwrap_or_default(),
@@ -241,12 +245,15 @@ async fn revoke_invite(
     let any = acl.allows(&viewer.roles, permissions::MANAGE);
     let mut tx = state.db().rw().begin().await?;
     let revoked = sqlx::query!(
-        r#"UPDATE invites SET revoked_at = now()
-           WHERE id = $1 AND joined_at IS NULL AND revoked_at IS NULL AND ($2 OR inviter_id = $3)
+        r#"UPDATE invites i SET revoked_at = now()
+           WHERE i.id = $1 AND i.joined_at IS NULL AND i.revoked_at IS NULL
+             AND (i.inviter_id = $3 OR ($2 AND (i.inviter_id IS NULL OR EXISTS (
+                     SELECT 1 FROM profiles p WHERE p.id = i.inviter_id AND p.workspace_id = $4))))
            RETURNING inviter_id AS "inviter_id: Id""#,
         id.get(),
         any,
         viewer.profile_id.map(Id::get),
+        viewer.workspace_id.get(),
     )
     .fetch_optional(&mut *tx)
     .await?

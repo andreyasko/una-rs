@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE auth_tokens SET used_at = now() WHERE account_id = ANY($1) AND used_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6281adec96e8c91e21429496d6cc37020da6c0cd58b43247478b79e26e095ccc"
+}

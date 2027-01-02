@@ -146,9 +146,9 @@ export function TabMenu(props: { tabs: PageTabs; id: string; render: (more: JSX.
         if (at() > 0) move.push({ kind: 'action', value: 'earlier', label: t('web.profile.tab.earlier'), icon: () => <Arrow to="start" /> });
         if (at() < props.tabs.items().length - 1) move.push({ kind: 'action', value: 'later', label: t('web.profile.tab.later'), icon: () => <Arrow to="end" /> });
         return [
-            { kind: 'action', value: 'edit', label: t('web.profile.tab.edit'), icon: () => <Icon name="pencil" /> },
+            ...(props.tabs.mayWrite?.() ?? true ? [{ kind: 'action', value: 'edit', label: t('web.profile.tab.edit'), icon: () => <Icon name="pencil" /> } as const] : []),
             ...move,
-            { kind: 'separator' },
+            ...((props.tabs.mayWrite?.() ?? true) || move.length ? [{ kind: 'separator' } as const] : []),
             { kind: 'action', value: 'copy', label: t('web.lists.view.copy_link'), icon: LinkIcon },
             { kind: 'separator' },
             { kind: 'action', value: 'remove', label: t('web.profile.tab.remove'), icon: () => <Icon name="trash" />, destructive: true },

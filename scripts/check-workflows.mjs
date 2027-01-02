@@ -4,7 +4,9 @@
 //
 //   node scripts/check-workflows.mjs [DIR]          every job has a timeout; runs on main share no concurrency
 //                                                   group, where a second merge would cancel the waiting one; the
-//                                                   gate always runs and waits for every other job of ci.yml
+//                                                   gate always runs and waits for every other job of ci.yml; the
+//                                                   jobs that run a test shard migrate template1 first, and the
+//                                                   upgrade check's, whose databases start empty, doesn't
 //   node scripts/check-workflows.mjs --gate-script  prints the gate's step, for its test
 
 import { readFileSync, readdirSync } from 'node:fs';
@@ -37,6 +39,11 @@ for (const file of readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).sort()) {
     const group = /^concurrency:\n(?:  .*\n)*?  group: (.*)$/m.exec(text)?.[1];
     if (group && !group.includes("github.ref == 'refs/heads/main' && github.run_id || github.ref")) wrong.push(`${file}: runs on main share a concurrency group, so a merge cancels the one waiting before it`);
     if (file !== 'ci.yml') continue;
+    for (const [name, body] of jobs) {
+        const [postgres, template, shard] = ['ci-postgres', 'ci-template', 'ci-shards'].map((s) => body.search(new RegExp(`^        run: scripts/${s}\\.sh `, 'm')));
+        if (shard >= 0 && !(postgres >= 0 && postgres < template && template < shard)) wrong.push(`${file}: the job ${name} doesn't run ci-postgres.sh, then ci-template.sh, before its tests`);
+        if (template >= 0 && /scripts\/ci-upgrade-check\.sh/.test(body)) wrong.push(`${file}: the job ${name} checks upgrades on a server whose template1 is migrated`);
+    }
     if (!/^    name: CI Gate$/m.test(gate)) wrong.push(`${file}: no job is called CI Gate`);
     if (!/^    if: always\(\)$/m.test(gate)) wrong.push(`${file}: CI Gate doesn't always run, and a required check that is skipped passes`);
     const needs = [...(/^    needs:\n((?:      - .*\n)*)/m.exec(gate)?.[1] ?? '').matchAll(/- ([\w-]+)/g)].map((m) => m[1]);

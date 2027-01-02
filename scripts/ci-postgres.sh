@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Configures an ephemeral GitHub Actions Postgres 18 service container to match
 # docker-compose.yml (pg_stat_statements, max_connections=300) and disables
-# crash-durability fsyncs so hundreds of per-test #[sqlx::test] databases
-# replay migrations quickly without altering SQL, MVCC or trigger semantics.
+# crash-durability fsyncs so hundreds of per-test #[sqlx::test] databases are
+# made and written to quickly without altering SQL, MVCC or trigger semantics.
 #
 # Usage: scripts/ci-postgres.sh <container-id>
 set -euo pipefail

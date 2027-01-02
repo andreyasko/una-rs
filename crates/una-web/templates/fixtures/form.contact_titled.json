@@ -1,0 +1,19 @@
+{
+  "words": {
+    "block.contact.send": "Contact us",
+    "form.contact.send.name": "Your name",
+    "form.contact.send.email": "Your email",
+    "form.contact.send.subject": "Message subject",
+    "form.contact.send.body": "Message text",
+    "form.contact.send.submit": "Send"
+  },
+  "block": {
+    "kind": "layout.form",
+    "title": "Contact us",
+    "data": {
+      "name": "contact.send",
+      "switch": null,
+      "notice": null
+    }
+  }
+}

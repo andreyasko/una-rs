@@ -16,7 +16,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::conversations::{Membership, block_refusal, members, membership, touch};
+use crate::conversations::{Membership, block_refusal, check_runs, members, membership, touch};
 use crate::events::{MessageMentioned, MessageSent};
 use crate::view::{self, ConversationKind, Message, MessageMention, MessageReaction, MessageRow};
 use crate::{MessagesSettings, kinds, permissions};
@@ -417,45 +417,39 @@ struct Reading {
 }
 
 /// The viewer's place in a conversation's history, or 404 unless they are a
-/// current member or, with `staff`, staff holding `messages.moderate` under
-/// an open elevation.
-async fn reader(
-    conn: &mut PgConnection,
-    state: &AppState,
-    viewer: &Viewer,
-    id: Id,
-    staff: bool,
-) -> Result<Reading> {
-    let me = viewer.require_profile()?;
-    match membership(&mut *conn, id, me, false).await {
-        Ok(member) => Ok(Reading {
-            hiding: (member.kind == ConversationKind::Group).then_some(me),
-            cleared: member.cleared,
-            moderates: member.moderates,
-            elevation: None,
-        }),
-        Err(Error::NotFound { .. }) if staff => {
-            let Some(elevation) = staff_elevation(state, viewer).await? else {
-                return Err(Error::not_found("conversation"));
-            };
-            let exists = sqlx::query_scalar!(
-                r#"SELECT EXISTS (SELECT 1 FROM conversations WHERE id = $1) AS "exists!""#,
-                id.get()
-            )
-            .fetch_one(&mut *conn)
-            .await?;
-            if !exists {
-                return Err(Error::not_found("conversation"));
-            }
-            Ok(Reading {
-                hiding: None,
-                cleared: 0,
-                moderates: false,
-                elevation: Some(elevation),
-            })
-        }
-        Err(e) => Err(e),
+/// current member.
+async fn reader(conn: &mut PgConnection, me: Id, id: Id) -> Result<Reading> {
+    let member = membership(conn, id, me, false).await?;
+    Ok(Reading {
+        hiding: (member.kind == ConversationKind::Group).then_some(me),
+        cleared: member.cleared,
+        moderates: member.moderates,
+        elevation: None,
+    })
+}
+
+/// [`reader`] for staff who aren't a member, holding `messages.moderate`
+/// under an open elevation; 404 without one. It asks the primary, so the
+/// caller holds no connection meanwhile.
+async fn staff_reader(state: &AppState, viewer: &Viewer, id: Id) -> Result<Reading> {
+    let Some(elevation) = staff_elevation(state, viewer).await? else {
+        return Err(Error::not_found("conversation"));
+    };
+    let exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM conversations WHERE id = $1) AS "exists!""#,
+        id.get()
+    )
+    .fetch_one(state.db().ro())
+    .await?;
+    if !exists {
+        return Err(Error::not_found("conversation"));
     }
+    Ok(Reading {
+        hiding: None,
+        cleared: 0,
+        moderates: false,
+        elevation: Some(elevation),
+    })
 }
 
 /// The viewer's open elevation of the sensitive `messages.moderate`, when
@@ -543,7 +537,15 @@ async fn list_messages(
     };
     let (newer, bound) = page_bound(&request, query.order, query.from)?;
     let mut conn = state.db().ro().acquire().await?;
-    let reading = reader(&mut conn, &state, &viewer, id, true).await?;
+    let reading = match reader(&mut conn, me, id).await {
+        Err(Error::NotFound { .. }) => {
+            drop(conn);
+            let reading = staff_reader(&state, &viewer, id).await?;
+            conn = state.db().ro().acquire().await?;
+            reading
+        }
+        reading => reading?,
+    };
     let rows = page_rows(&mut conn, id, &request, &reading, me, newer, bound).await?;
     drop(conn);
     let page = Page::from_overfetch(rows, request.limit(), |r| {
@@ -557,7 +559,7 @@ async fn list_messages(
         let read: Vec<Id> = page.items.iter().map(|r| r.id).collect();
         audit_staff_read(&state, &viewer, elevation, id, &read).await?;
     }
-    let items = view::render_messages(&state, me, page.items).await?;
+    let items = view::render_messages(&state, &viewer, page.items).await?;
     Ok(Json(Page {
         items,
         next_cursor: page.next_cursor,
@@ -727,7 +729,7 @@ async fn send_message(
     check_blocks(&mut tx, &member, id, me).await?;
     let message_id = insert(&mut tx, &state, &viewer, id, message, input.reply_to_id).await?;
     tx.commit().await?;
-    let message = view::load_message(&state, me, message_id).await?;
+    let message = view::load_message(&state, &viewer, message_id).await?;
     Ok((StatusCode::CREATED, Json(message)))
 }
 
@@ -864,6 +866,9 @@ async fn edit_message(
     if author != Some(me) {
         return Err(Error::forbidden("not_author").into());
     }
+    state
+        .ext::<Acl>()
+        .check_change_own(&viewer.roles, permissions::SEND)?;
     // Who may no longer write (a talk whose group's posts became its
     // admins') doesn't change what they wrote, nor mention anyone in it.
     check_writes(&member)?;
@@ -890,7 +895,7 @@ async fn edit_message(
     )
     .await?;
     tx.commit().await?;
-    Ok(Json(view::load_message(&state, me, id).await?))
+    Ok(Json(view::load_message(&state, &viewer, id).await?))
 }
 
 /// Deletes a message, leaving a tombstone: its author, a group
@@ -917,10 +922,11 @@ async fn delete_message(
     if deleted {
         return Ok(StatusCode::NO_CONTENT);
     }
-    if author != Some(me)
-        && !(member.moderates && may_delete(&mut tx, conversation, me, author).await?)
-    {
-        return Err(Error::forbidden("not_author").into());
+    if author != Some(me) {
+        if !(member.moderates && may_delete(&mut tx, conversation, me, author).await?) {
+            return Err(Error::forbidden("not_author").into());
+        }
+        check_runs(&state, &viewer)?;
     }
     remove(&mut tx, id, author, conversation).await?;
     tx.commit().await?;
@@ -948,7 +954,7 @@ pub(crate) async fn remove(
     )
     .fetch_all(&mut *conn)
     .await?;
-    una_media::release(&mut *conn, &media).await?;
+    una_media::release_pictures(&mut *conn, &media).await?;
     sqlx::query!(
         "DELETE FROM message_reactions WHERE message_id = $1",
         id.get()
@@ -1238,7 +1244,7 @@ async fn get_message(
         .ok_or(Error::not_found("message"))?;
         audit_staff_read(&state, &viewer, &elevation, conversation, &[id]).await?;
     }
-    Ok(Json(view::load_message(&state, me, id).await?))
+    Ok(Json(view::load_message(&state, &viewer, id).await?))
 }
 
 /// Characters a message search may be.
@@ -1304,7 +1310,7 @@ async fn search_messages(
     };
     let after: Option<Id> = request.after()?;
     let mut conn = state.db().ro().acquire().await?;
-    let reading = reader(&mut conn, &state, &viewer, id, false).await?;
+    let reading = reader(&mut conn, me, id).await?;
     // The conversation's messages with the words (`message_search_query`
     // in `migrations/*_messages_search.sql`): those the words' index finds,
     // which is planned for all of them and so goes through that index,
@@ -1367,7 +1373,7 @@ async fn search_messages(
     drop(conn);
     let page = Page::from_overfetch(found, request.limit(), |id| *id);
     let rows = view::rows_by_ids(&state, me, &page.items).await?;
-    let items = view::render_messages(&state, me, rows).await?;
+    let items = view::render_messages(&state, &viewer, rows).await?;
     Ok(Json(Page {
         items,
         next_cursor: page.next_cursor,
@@ -1595,7 +1601,7 @@ async fn list_saved(
     let page = Page::from_overfetch(found, request.limit(), |r| SavedCursor(r.saved_at, r.id));
     let ids: Vec<Id> = page.items.iter().map(|r| r.id).collect();
     let rows = view::rows_by_ids(&state, me, &ids).await?;
-    let items = view::render_messages(&state, me, rows).await?;
+    let items = view::render_messages(&state, &viewer, rows).await?;
     Ok(Json(Page {
         items,
         next_cursor: page.next_cursor,

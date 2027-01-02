@@ -1,12 +1,12 @@
 //! Groups as content sees them: who belongs, who moderates and what a
 //! member may post, answered by whichever module provides contexts.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::{Arc, RwLock};
 
 use futures::future::BoxFuture;
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Postgres, QueryBuilder};
 use una_core::{Error, Id, Result};
 use una_identity::{Profile, Viewer, load_profile, profile_to_edit};
 use una_kernel::AppState;
@@ -40,6 +40,23 @@ pub trait ContextProvider: Send + Sync + 'static {
         state: &'a AppState,
         profile: Id,
     ) -> BoxFuture<'a, Result<Vec<Membership>>>;
+
+    /// [`ContextProvider::memberships`] of each of `profiles`, for a
+    /// fan-out; one with none may be left out. Asks for one after another
+    /// unless a provider reads them together.
+    fn memberships_of<'a>(
+        &'a self,
+        state: &'a AppState,
+        profiles: &'a [Id],
+    ) -> BoxFuture<'a, Result<HashMap<Id, Vec<Membership>>>> {
+        Box::pin(async move {
+            let mut all = HashMap::with_capacity(profiles.len());
+            for profile in profiles {
+                all.insert(*profile, self.memberships(state, *profile).await?);
+            }
+            Ok(all)
+        })
+    }
 
     /// The audience content posted by `profile` into `context` gets, given
     /// the one requested, or `Forbidden` when `profile` may not post there.
@@ -81,6 +98,26 @@ pub trait ContextProvider: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<Vec<Id>>>;
 
     fn member_count<'a>(&'a self, state: &'a AppState, context: Id) -> BoxFuture<'a, Result<i64>>;
+
+    /// Whether `profile` runs `context` by a role of its own there: its
+    /// owner or an admin. Nobody does unless a provider says so.
+    fn runs<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _profile: Id,
+        _context: Id,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async { Ok(false) })
+    }
+
+    /// Appends the condition under which anyone may read what is posted in
+    /// the context whose id is the SQL expression `context`, as one boolean
+    /// expression: a public group that is still there. For what a context
+    /// holds that isn't an item with an audience of its own. No context is
+    /// open unless a provider says so.
+    fn push_open(&self, query: &mut QueryBuilder<Postgres>, _context: &str) {
+        query.push("FALSE");
+    }
 }
 
 /// Where content modules ask about contexts (groups). Until a module
@@ -105,6 +142,17 @@ impl Contexts {
         }
     }
 
+    pub async fn memberships_of(
+        &self,
+        state: &AppState,
+        profiles: &[Id],
+    ) -> Result<HashMap<Id, Vec<Membership>>> {
+        match self.provider() {
+            Some(provider) => provider.memberships_of(state, profiles).await,
+            None => Ok(HashMap::new()),
+        }
+    }
+
     pub async fn posting_audience(
         &self,
         state: &AppState,
@@ -122,10 +170,15 @@ impl Contexts {
         }
     }
 
-    pub async fn moderates(&self, state: &AppState, profile: Id, context: Id) -> Result<bool> {
-        match self.provider() {
-            Some(provider) => provider.moderates(state, profile, context).await,
-            None => Ok(false),
+    /// Whether the viewer moderates content in `context`, acting as a member
+    /// of it. Someone suspended, unconfirmed or waiting for approval
+    /// moderates nothing while that lasts, whatever their role there.
+    pub async fn moderates(&self, state: &AppState, viewer: &Viewer, context: Id) -> Result<bool> {
+        match (self.provider(), viewer.profile_id) {
+            (Some(provider), Some(profile)) if viewer.roles.limited().is_none() => {
+                provider.moderates(state, profile, context).await
+            }
+            _ => Ok(false),
         }
     }
 
@@ -176,6 +229,36 @@ impl Contexts {
             Some(provider) => provider.member_count(state, context).await,
             None => Ok(0),
         }
+    }
+
+    /// [`ContextProvider::runs`].
+    pub async fn runs(&self, state: &AppState, profile: Id, context: Id) -> Result<bool> {
+        match self.provider() {
+            Some(provider) => provider.runs(state, profile, context).await,
+            None => Ok(false),
+        }
+    }
+
+    /// [`ContextProvider::push_open`].
+    pub fn push_open(&self, query: &mut QueryBuilder<Postgres>, context: &str) {
+        match self.provider() {
+            Some(provider) => provider.push_open(query, context),
+            None => {
+                query.push("FALSE");
+            }
+        }
+    }
+
+    /// Whether anyone may read what is posted in `context`
+    /// ([`ContextProvider::push_open`]).
+    pub async fn is_open(&self, conn: &mut PgConnection, context: Id) -> Result<bool> {
+        let mut query = QueryBuilder::new("SELECT COALESCE((");
+        self.push_open(&mut query, "x.id");
+        query
+            .push("), FALSE) FROM (SELECT ")
+            .push_bind(context.get())
+            .push(" AS id) x");
+        Ok(query.build_query_scalar().fetch_one(conn).await?)
     }
 }
 

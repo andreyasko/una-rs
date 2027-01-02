@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM hot_scores WHERE activity_id BETWEEN $1 AND $2 AND computed_at < $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "adfac7ef71a148a5e1ce87d758e6e6ea1ae2f02c7b2c7b44905569dcafb6a91f"
+}

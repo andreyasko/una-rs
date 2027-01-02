@@ -7,7 +7,7 @@
       "name": "MIT",
       "identifier": "MIT"
     },
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "paths": {
     "/activities/{id}": {
@@ -3010,7 +3010,7 @@
         "tags": [
           "media"
         ],
-        "summary": "Puts an upload in a branding slot. The image that was there is let go\nand expires like any unattached upload.",
+        "summary": "Puts an upload in a branding slot. The image that was there expires like\nany unattached upload, unless something else still shows it: another slot,\na profile, a page's cover or a message.",
         "operationId": "setBrandingImage",
         "parameters": [
           {
@@ -6649,6 +6649,7 @@
           "admin"
         ],
         "summary": "Requeues all dead jobs (optionally limited to one kind), skipping unique-key conflicts.",
+        "description": "The workflows that failed when these jobs died go on, as with `retryJob`.\nOf several that failed under one key, only the newest does.",
         "operationId": "retryDeadJobs",
         "requestBody": {
           "content": {
@@ -6786,6 +6787,7 @@
           "admin"
         ],
         "summary": "Deletes a single dead or queued job; refuses a running job.",
+        "description": "The workflow a queued job would have gone on with is cancelled. One whose\njob is dead has failed already, and can't be resumed without that job.",
         "operationId": "forgetJob",
         "parameters": [
           {
@@ -6869,6 +6871,7 @@
           "admin"
         ],
         "summary": "Requeues a single dead or waiting job immediately, resetting attempts and error.",
+        "description": "A workflow that failed when this job died goes on from the step it had come\nto; that is `409` `job_unique_key_taken` while another workflow is active\nunder its key. A job that wakes a waiting workflow keeps its time.",
         "operationId": "retryJob",
         "parameters": [
           {
@@ -10307,7 +10310,7 @@
             "description": "Not Found."
           },
           "409": {
-            "description": "`revision_not_published`, `core_module`, `required_by`, or `missing_dependency`.",
+            "description": "`revision_not_published`, `revision_conflict` (another revision was published meanwhile: try again), `core_module`, `required_by`, or `missing_dependency`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13489,7 +13492,7 @@
           {
             "name": "wait_kind",
             "in": "query",
-            "description": "Filter waiting workflows by wait kind (`sleep`, `event`, `approval`).",
+            "description": "Only the workflows waiting now, by wait kind (`sleep`, `event`, `approval`).",
             "required": false,
             "schema": {
               "type": "string"
@@ -15828,7 +15831,7 @@
         "tags": [
           "social"
         ],
-        "summary": "Deletes a comment: its author, the author of the item it's on, or a moderator.",
+        "summary": "Deletes a comment: its author, the author of the item it's on, a\nmoderator of the group the item is in, or staff. One with replies stays\nas a placeholder (`Comment.deleted`), so that they can still be read.",
         "operationId": "deleteComment",
         "parameters": [
           {
@@ -16109,6 +16112,100 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ]
+      }
+    },
+    "/contact": {
+      "post": {
+        "tags": [
+          "contact"
+        ],
+        "summary": "Sends the site a message. It is emailed to the address the site set for\nthem, or else to its first administrator, and to nobody else. Five an\nhour may be sent from one address, and a hundred to the site.",
+        "operationId": "sendContactMessage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewContactMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Received.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "403": {
+            "description": "`permission_denied`, or `contact_closed`: the site has nobody to send it to.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Unprocessable Entity."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "description": "Too Many Requests."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ]
       }
@@ -18715,6 +18812,21 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
+          "403": {
+            "description": "`account_suspended`: who may send nothing isn't said to be typing.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -20747,6 +20859,21 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
+          "403": {
+            "description": "As for `openGroupConversation`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "404": {
             "description": "No such event, or the viewer neither organizes nor answered it.",
             "content": {
@@ -20844,7 +20971,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`profile_required`.",
+            "description": "`profile_required` or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20908,7 +21035,7 @@
         "tags": [
           "events"
         ],
-        "summary": "Withdraws the acting profile's answer, if it gave one.",
+        "summary": "Withdraws the acting profile's answer, if it gave one: `204` either way,\nalso for an event it can't see or that isn't there.",
         "operationId": "withdrawEventRsvp",
         "parameters": [
           {
@@ -20949,21 +21076,6 @@
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
             }
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/IdempotentReplayed"
-              }
-            },
-            "description": "Not Found."
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -22902,6 +23014,21 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
+          "403": {
+            "description": "A limited standing starts no talk, and `account_suspended` doesn't get back in one.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
           "404": {
             "description": "No such group, or the viewer isn't an active member of it.",
             "content": {
@@ -22954,7 +23081,7 @@
         "tags": [
           "groups"
         ],
-        "summary": "Invites a person or organization. Any member may invite into an open\ngroup; where joining needs approval or an invitation, moderators and\nabove do. Inviting someone who asked to join, as a moderator, lets them in.",
+        "summary": "Invites a person or organization. Any member may invite into an open\ngroup; where joining needs approval or an invitation, moderators and\nabove do. Inviting someone who asked to join, as a moderator, lets them in.\nOnly an invitation that wasn't there counts against the hourly limit.",
         "description": "Not across a block: `403 blocked` when the viewer blocks the profile,\n`404` when it blocks the viewer, as for a profile that isn't there.",
         "operationId": "inviteToGroup",
         "parameters": [
@@ -22993,7 +23120,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`blocked`, `banned` or `permission_denied`.",
+            "description": "`blocked`, `banned`, `permission_denied` or `quota_used_up`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -23021,6 +23148,21 @@
               }
             },
             "description": "Not Found."
+          },
+          "409": {
+            "description": "`already_member`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -23661,7 +23803,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "`banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff.",
+            "description": "`account_suspended`, `banned`, `invitation_required`, or `staff_self_membership` for staff joining by what they did as staff.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -24016,7 +24158,7 @@
         "tags": [
           "invites"
         ],
-        "summary": "The invitations the viewer sent, newest first.",
+        "summary": "The invitations the viewer sent, newest first. One is deleted 90 days\nafter `expires_at`, used or not.",
         "operationId": "listMyInvites",
         "parameters": [
           {
@@ -24250,7 +24392,7 @@
         "tags": [
           "invites"
         ],
-        "summary": "Requests for invitations, newest first. Staff with `invites.manage`, or\nStudio's extensions part.",
+        "summary": "Requests for invitations, newest first. One is deleted 90 days after it\nwas decided. Staff with `invites.manage`, or Studio's extensions part.",
         "operationId": "listInviteRequests",
         "parameters": [
           {
@@ -28391,7 +28533,8 @@
         "tags": [
           "media"
         ],
-        "summary": "Deletes one of your uploads that isn't attached to anything yet.",
+        "summary": "Deletes one of your uploads that nothing uses.",
+        "description": "One attached to an item, or in use as an avatar, a cover, one of the\nsite's images or a message's file, is `404`.",
         "operationId": "deleteMedia",
         "parameters": [
           {
@@ -29089,7 +29232,7 @@
         "tags": [
           "moderation"
         ],
-        "summary": "Approves or rejects an item of any kind waiting for a moderator, such as\none the spam check held. Its module learns of an approval through its\nmoderation hook. Moderators only.",
+        "summary": "Approves or rejects an item of any kind waiting for a moderator, such as\none the spam check held. An album's photos and videos are decided with\nit. Moderators only.",
         "operationId": "decidePendingContent",
         "parameters": [
           {
@@ -32551,7 +32694,7 @@
         "tags": [
           "profiles"
         ],
-        "summary": "Edits a profile the account owns, or any profile with `edit_any`.",
+        "summary": "Edits a profile the account owns, or any profile with `edit_any`. While\nthe profile or who acts is suspended, only its texts are cleared and who\nmay see or write to it changed.",
         "operationId": "updateProfile",
         "parameters": [
           {
@@ -32596,6 +32739,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
+            "description": "`permission_denied`, or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -32607,8 +32751,7 @@
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
-            },
-            "description": "Forbidden."
+            }
           },
           "404": {
             "content": {
@@ -32722,6 +32865,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
+            "description": "`permission_denied`, or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -32733,8 +32877,7 @@
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
-            },
-            "description": "Forbidden."
+            }
           },
           "404": {
             "content": {
@@ -33132,6 +33275,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
+            "description": "`permission_denied`, or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -33143,8 +33287,7 @@
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
-            },
-            "description": "Forbidden."
+            }
           },
           "404": {
             "content": {
@@ -34499,6 +34642,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
+            "description": "`permission_denied`, or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -34510,8 +34654,7 @@
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
-            },
-            "description": "Forbidden."
+            }
           },
           "404": {
             "content": {
@@ -34703,6 +34846,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
+            "description": "`permission_denied`, or `account_suspended`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -34714,8 +34858,7 @@
               "Idempotent-Replayed": {
                 "$ref": "#/components/headers/IdempotentReplayed"
               }
-            },
-            "description": "Forbidden."
+            }
           },
           "404": {
             "content": {
@@ -34903,7 +35046,7 @@
           "realtime"
         ],
         "summary": "Opens a WebSocket that receives the acting profile's messages, as JSON\ntext frames `{\"type\": ..., \"data\": ...}`. Reconnect after switching\nprofiles.",
-        "description": "To receive the change stream, send `{\"type\": \"hello\", \"protocol\": 1,\n\"cursor\": ..., \"holds\": [...], \"heads\": {...}}` (as `POST /sync` takes\nthem). The answer is always a `sync` frame shaped like `POST /sync`'s,\nand more follow as things change. `protocol` is the frames' version the\nclient speaks, 1 when left out; that first `sync` frame says the version\nthe connection uses in its own `protocol`, beside `data`. A version the\nserver no longer speaks is answered with an `error` frame,\n`unsupported_protocol`, and the socket closes with 4400.\n\nThen `{\"type\": \"hold\", \"holds\": [...], \"heads\": {...}}` adds entities and\nlists, `{\"type\": \"release\", \"holds\": [...]}` drops them (versions ignored) and\n`{\"type\": \"sync\"}` asks for a round now, such as when the app returns to\nthe foreground. A refused message is answered with an `error` frame.\n\n`{\"type\": \"subscribe\", \"topics\": [...]}` subscribes to topics such as\n`admin.dashboard`, each checked against the viewer's permissions when\nasked and again every half minute; the answer is a `subscribed` frame\nlisting what was accepted and refused. Topic messages arrive as\n`{\"type\": <topic>, \"data\": ...}`. `unsubscribe` takes the same shape.\n\nWhen what the account may do changes (its email is confirmed, a\nmoderator approves or suspends it or its profile, a role is granted or\ntaken), the socket sends `{\"type\": \"me\", \"data\": ...}`, `getMe`'s answer\nwithout `csrf_token`, at once on every server holding one of the\naccount's sockets, and checks what it holds again.\n\nThe server closes with 4401 once the session ended (signed out or\nexpired: ask who is signed in before reconnecting) and with 4403 once\nthe session acts as another profile (reconnect at once). A suspended\naccount's session stays connected with the roles it has left, as the\nhandshake would admit it.\n\nA server holding as many connections as it may (`[realtime]\nmax_connections`) answers the handshake `503 overloaded` with\n`Retry-After`. A profile that already has as many as one profile may\n(discovery's `max_connections_per_profile`) is upgraded and closed at\nonce with 1013: a browser can't read a refused handshake's status, and\nthis refusal is one its client must tell from a server that is down. A\nserver that is stopping closes every socket with 1012.",
+        "description": "To receive the change stream, send `{\"type\": \"hello\", \"protocol\": 1,\n\"cursor\": ..., \"holds\": [...], \"heads\": {...}}` (as `POST /sync` takes\nthem). The answer is always a `sync` frame shaped like `POST /sync`'s,\nand more follow as things change. `protocol` is the frames' version the\nclient speaks, 1 when left out; that first `sync` frame says the version\nthe connection uses in its own `protocol`, beside `data`, and in `rights`\nwhat the account may do by now; a later one says `rights` again once that\nis another. Where `getMe` answered another, ask it again. A version the\nserver no longer speaks is answered with an `error` frame,\n`unsupported_protocol`, and the socket closes with 4400.\n\nThen `{\"type\": \"hold\", \"holds\": [...], \"heads\": {...}}` adds entities and\nlists, `{\"type\": \"release\", \"holds\": [...]}` drops them (versions ignored) and\n`{\"type\": \"sync\"}` asks for a round now, such as when the app returns to\nthe foreground. A refused message is answered with an `error` frame.\n\n`{\"type\": \"subscribe\", \"topics\": [...]}` subscribes to topics such as\n`admin.dashboard`, each checked against the viewer's permissions when\nasked and again every half minute; the answer is a `subscribed` frame\nlisting what was accepted and refused. Topic messages arrive as\n`{\"type\": <topic>, \"data\": ...}`. `unsubscribe` takes the same shape.\n\nWhen what the account may do changes (its email is confirmed, a\nmoderator approves or suspends it or its profile, a role is granted or\ntaken), the socket sends `{\"type\": \"me\", \"data\": ...}`, `getMe`'s answer\nwithout `csrf_token`, at once on every server holding one of the\naccount's sockets, and checks what it holds again.\n\nThe server closes with 4401 once the session ended (signed out or\nexpired: ask who is signed in before reconnecting) and with 4403 once\nthe session acts as another profile (reconnect at once). A suspended\naccount's session stays connected with the roles it has left, as the\nhandshake would admit it.\n\nA server holding as many connections as it may (`[realtime]\nmax_connections`) answers the handshake `503 overloaded` with\n`Retry-After`. A profile that already has as many as one profile may\n(discovery's `max_connections_per_profile`) is upgraded and closed at\nonce with 1013: a browser can't read a refused handshake's status, and\nthis refusal is one its client must tell from a server that is down. A\nserver that is stopping closes every socket with 1012.",
         "operationId": "connectRealtime",
         "responses": {
           "101": {
@@ -35645,6 +35788,1350 @@
               }
             },
             "description": "OK."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/channels": {
+      "get": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "The channels of a group that the viewer may read, in the group's order:\nall of them for its members, and those open to everyone for anyone else\nwhile the group is public.",
+        "operationId": "listThreadChannels",
+        "parameters": [
+          {
+            "name": "context_id",
+            "in": "query",
+            "description": "The group.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "description": "The archived channels, in place of the others.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ThreadChannel"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Makes a channel in a group, as its admin. Staff who manage every group\nmay too, audited.",
+        "operationId": "createThreadChannel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewThreadChannel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadChannel"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Forbidden."
+          },
+          "409": {
+            "description": "`slug_taken` or `channel_limit`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/threads/channels/{id}": {
+      "get": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "A channel the viewer may read.",
+        "operationId": "getThreadChannel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadChannel"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Changes a channel, as an admin of its group. Staff who manage every\ngroup may too, audited.",
+        "operationId": "updateThreadChannel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadChannelChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadChannel"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Forbidden."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`slug_taken`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/channels/{id}/follow": {
+      "put": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Follows a channel: its new threads are told of.",
+        "operationId": "followThreadChannel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Stops following a channel, also one the viewer may no longer read.",
+        "operationId": "unfollowThreadChannel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/channels/{id}/messages": {
+      "get": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "The messages that start a channel's threads. One that was deleted stays\nlisted, without what it said, while it has replies.",
+        "operationId": "listThreadMessages",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How a channel's threads are listed.",
+              "enum": [
+                "newest",
+                "active"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ThreadMessage"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Starts a thread in a channel.",
+        "operationId": "createThreadMessage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewThreadMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadMessage"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`not_a_member`, `admins_only`, `channel_archived` or `permission_denied`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/messages/{id}": {
+      "get": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "A message, with what it answers all the way up and the channel it is in.\nOne that was deleted is still there while it has replies.",
+        "operationId": "getThreadMessage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadMessageInPlace"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Deletes a message: its author, a moderator of its group, or staff. The\nreplies under it stay, and its place with them.",
+        "operationId": "deleteThreadMessage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Forbidden."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Edits a message: its author, while they may post in the group and the\nchannel isn't archived, or staff. What it said before is kept\n(`listThreadRevisions`).",
+        "operationId": "updateThreadMessage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadMessageChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadMessage"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "OK."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`permission_denied`, `not_a_member`, `admins_only` or `channel_archived`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`revision_conflict`: someone edited it meanwhile.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/messages/{id}/follow": {
+      "put": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Follows the thread a message heads: every reply under it is told of,\nhowever deep.",
+        "operationId": "followThread",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Stops telling of replies under a message, also while a message above it\nis followed. Writing there again doesn't undo it; following does.",
+        "operationId": "unfollowThread",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "No Content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/messages/{id}/replies": {
+      "get": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Direct replies to a message, in the order they were written. Each that\nhas replies heads a thread of its own, listed the same way.",
+        "operationId": "listThreadReplies",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ThreadMessage"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "304": {
+            "description": "Not Modified: the copy named by `If-None-Match` is current.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "Replies to a message, which may be a reply itself.",
+        "operationId": "createThreadReply",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewThreadMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadMessage"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Created."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "`not_a_member`, `admins_only`, `channel_archived` or `permission_denied`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/IdempotentReplayed"
+              }
+            },
+            "description": "Not Found."
+          },
+          "409": {
+            "description": "`thread_too_deep`, or `message_under_review`: a moderator hasn't approved it yet.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/messages/{id}/revisions": {
+      "get": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "What a message says and said, the last revision first, for whoever may\nread it.",
+        "operationId": "listThreadRevisions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 1 to 100. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ThreadRevision"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found."
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -37883,7 +39370,7 @@
               "string",
               "null"
             ],
-            "description": "Why the workflow is currently waiting (`sleep`, `event`, or `approval`)."
+            "description": "What a waiting workflow waits for (`sleep`, `event`, or `approval`). Also\nset on one that failed as its wait ran out, with what it waited for."
           },
           "wait_step": {
             "type": [
@@ -37992,7 +39479,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "What a waiting workflow waits for (`sleep`, `event`, or `approval`). Also\nset on one that failed as its wait ran out, with what it waited for."
           },
           "wait_step": {
             "type": [
@@ -39607,7 +41095,7 @@
         "properties": {
           "media_id": {
             "$ref": "#/components/schemas/Id",
-            "description": "An image the admin uploaded and hasn't attached to anything else."
+            "description": "An image the admin uploaded and hasn't attached to an item. One may be\nin several slots."
           }
         }
       },
@@ -40258,7 +41746,7 @@
           },
           "deleted": {
             "type": "boolean",
-            "description": "A placeholder: its author deleted their profile or account with\nwhat they wrote (`delete_content`), and it was kept, with no words\nand no author, because replies hang under it; it goes once none is\nleft. It can't be edited.\nLeft out for every other comment."
+            "description": "A placeholder: the comment was deleted, or its author's profile or\naccount was with what they wrote (`delete_content`), and it was\nkept, with no words and no author, because replies hang under it; it\ngoes once none is left. It is counted as the comments shown are, and\ncan't be edited or deleted (`404`).\nLeft out for every other comment."
           },
           "viewer": {
             "oneOf": [
@@ -43143,7 +44631,7 @@
           },
           "required": {
             "type": "boolean",
-            "description": "A value must be given while the field is shown. Fields without a\ncondition are also in the schema's `required`."
+            "description": "A value must be given while the field is shown. In a new item's form,\nfields without a condition are also in the schema's `required`; an\nedit's body requires nothing, so there it says the field can be\nchanged and not emptied."
           },
           "choices": {
             "type": "array",
@@ -45613,6 +47101,7 @@
           "roles",
           "permissions",
           "studio_roles",
+          "rights",
           "standing",
           "active_profile_id",
           "csrf_token",
@@ -45663,6 +47152,10 @@
               "null"
             ],
             "description": "For web sessions: the token to send as `X-CSRF-Token`."
+          },
+          "rights": {
+            "type": "string",
+            "description": "Names `roles`, `permissions` and `studio_roles` together: another\nvalue, others. The realtime socket's first `sync` frame says it as it\nis then, in its own `rights`, and a later one once it is another, so a\nclient that got something else here asks again."
           },
           "confirmed_until": {
             "type": [
@@ -46817,6 +48310,40 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "NewContactMessage": {
+        "type": "object",
+        "description": "What someone writes to the site. Lengths are in characters, without the\nspaces around.",
+        "required": [
+          "name",
+          "email",
+          "subject",
+          "body"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Who writes, on one line.",
+            "maxLength": 150,
+            "minLength": 1
+          },
+          "email": {
+            "type": "string",
+            "description": "Where the site may answer."
+          },
+          "subject": {
+            "type": "string",
+            "description": "What it's about, on one line.",
+            "maxLength": 250,
+            "minLength": 5
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain text.",
+            "maxLength": 5000,
+            "minLength": 10
           }
         }
       },
@@ -48101,6 +49628,75 @@
           }
         }
       },
+      "NewThreadChannel": {
+        "type": "object",
+        "required": [
+          "context_id",
+          "slug",
+          "name"
+        ],
+        "properties": {
+          "context_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The group to make it in."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Its name in addresses, unique in the group: 1 to 60 lowercase\nletters, digits and dashes."
+          },
+          "name": {
+            "type": "string",
+            "description": "1 to 80 characters."
+          },
+          "purpose": {
+            "type": "string",
+            "description": "What it is for, up to 500 characters."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "readers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadReaders",
+                "description": "`members` unless given."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "starters": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadStarters",
+                "description": "`members` unless given."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "NewThreadMessage": {
+        "type": "object",
+        "description": "A message says something, or shows something, or both.",
+        "properties": {
+          "body_html": {
+            "type": "string",
+            "description": "Rich text, up to 40,000 characters; sanitized to an allowlist of\nformatting tags. May be empty when there are uploads."
+          },
+          "media_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Uploads of the author's, in order."
+          }
+        }
+      },
       "NewTypeItem": {
         "type": "object",
         "required": [
@@ -48319,6 +49915,12 @@
             "$ref": "#/components/schemas/SocialReplyNotification"
           },
           {
+            "$ref": "#/components/schemas/ThreadsReplyNotification"
+          },
+          {
+            "$ref": "#/components/schemas/ThreadsStartedNotification"
+          },
+          {
             "$ref": "#/components/schemas/TimelineRepostedNotification"
           }
         ],
@@ -48339,6 +49941,8 @@
             "social.mentioned": "#/components/schemas/SocialMentionedNotification",
             "social.reacted": "#/components/schemas/SocialReactedNotification",
             "social.reply": "#/components/schemas/SocialReplyNotification",
+            "threads.reply": "#/components/schemas/ThreadsReplyNotification",
+            "threads.started": "#/components/schemas/ThreadsStartedNotification",
             "timeline.reposted": "#/components/schemas/TimelineRepostedNotification"
           }
         }
@@ -48727,7 +50331,8 @@
           "profile_id",
           "paid_at",
           "starts_at",
-          "refunded_at"
+          "refunded_at",
+          "failure"
         ],
         "properties": {
           "id": {
@@ -48834,8 +50439,31 @@
             ],
             "format": "date-time",
             "description": "When it was refunded in full and what it gave was taken back."
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrderFailure",
+                "description": "Why a `failed` order failed, or why a `paid` one gave nothing;\n`null` for any other."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
+      },
+      "OrderFailure": {
+        "type": "string",
+        "description": "Why an order didn't go through, or was paid and gave nothing.",
+        "enum": [
+          "checkout_not_opened",
+          "payment_failed",
+          "mismatch",
+          "paid_mismatch",
+          "undelivered",
+          "duplicate_subscription"
+        ]
       },
       "OrderStatus": {
         "type": "string",
@@ -50147,6 +51775,29 @@
           }
         }
       },
+      "Page_ThreadChannel": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadChannel"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
       "Page_ThreadInfo": {
         "type": "object",
         "description": "A page of results.",
@@ -50159,6 +51810,52 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ThreadInfo"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
+      "Page_ThreadMessage": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadMessage"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it as `cursor` for the next page; `null` on the last one. A list\nthat bounds the work one page may do (people filtered by their\nfields) may answer a page with fewer items than `limit`, or none,\nand still a cursor: keep paging until it is `null`."
+          }
+        }
+      },
+      "Page_ThreadRevision": {
+        "type": "object",
+        "description": "A page of results.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadRevision"
             }
           },
           "next_cursor": {
@@ -50857,7 +52554,8 @@
               "string",
               "null"
             ],
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When the post is published, in the future: with the `status`\n`scheduled`, or alone to move a post that is scheduled already.\nOtherwise it changes nothing."
           }
         }
       },
@@ -50996,6 +52694,7 @@
           "agent_budget_exceeded",
           "agent_high_severity_limit",
           "agent_stopped",
+          "already_member",
           "already_published",
           "already_reported",
           "already_reposted",
@@ -51008,9 +52707,12 @@
           "blocked",
           "category_not_empty",
           "category_taken",
+          "channel_archived",
+          "channel_limit",
           "comments_closed",
           "confirm_with_password",
           "confirmation_required",
+          "contact_closed",
           "contact_restricted",
           "contended",
           "context_conversation",
@@ -51076,6 +52778,7 @@
           "last_sign_in_method",
           "locale_not_served",
           "malformed_json",
+          "message_under_review",
           "missing_dependency",
           "not_a_group",
           "not_a_member",
@@ -51156,6 +52859,7 @@
           "system_page_path",
           "talk_too_large",
           "thread_full",
+          "thread_too_deep",
           "timeout",
           "too_large",
           "too_many_filters",
@@ -54729,6 +56433,169 @@
         },
         "description": "Where a menu item leads."
       },
+      "ThreadChannel": {
+        "type": "object",
+        "required": [
+          "id",
+          "context_id",
+          "slug",
+          "name",
+          "purpose",
+          "position",
+          "readers",
+          "starters",
+          "created_at",
+          "updated_at",
+          "archived_at",
+          "viewer"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "context_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The group it is in."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Its name in addresses, unique in its group."
+          },
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "description": "What it is for; empty when nobody said."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Channels are listed by this, then by when they were made."
+          },
+          "readers": {
+            "$ref": "#/components/schemas/ThreadReaders"
+          },
+          "starters": {
+            "$ref": "#/components/schemas/ThreadStarters"
+          },
+          "archived_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "An archived channel is read and written in no more."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadChannelViewer",
+                "description": "`null` for guests."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ThreadChannelChanges": {
+        "type": "object",
+        "description": "Fields to change; omitted ones stay.",
+        "properties": {
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 60 lowercase letters, digits and dashes."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 80 characters."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 500 characters."
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "readers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadReaders"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "starters": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadStarters"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "archived": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` closes it to new messages and edits; `false` opens it again."
+          }
+        }
+      },
+      "ThreadChannelViewer": {
+        "type": "object",
+        "description": "What the signed-in viewer may do in a channel.",
+        "required": [
+          "can_start",
+          "can_reply",
+          "can_manage",
+          "following"
+        ],
+        "properties": {
+          "can_start": {
+            "type": "boolean",
+            "description": "Start a thread."
+          },
+          "can_reply": {
+            "type": "boolean"
+          },
+          "can_manage": {
+            "type": "boolean",
+            "description": "Change the channel, as an admin of its group."
+          },
+          "following": {
+            "type": "boolean",
+            "description": "Whether they are told of new threads in it."
+          }
+        }
+      },
       "ThreadInfo": {
         "type": "object",
         "required": [
@@ -54753,6 +56620,281 @@
             "format": "date-time"
           }
         }
+      },
+      "ThreadMessage": {
+        "type": "object",
+        "description": "A message in its place: what it answers, and what answers it. The first\none heads a thread, and so does every reply that has replies.",
+        "required": [
+          "id",
+          "channel_id",
+          "root_id",
+          "depth",
+          "replies",
+          "active_at",
+          "created_at",
+          "parent_id",
+          "message",
+          "following"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "channel_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The message it replies to; `null` for one that starts a thread."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "root_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The message that started the thread: itself when it did."
+          },
+          "depth": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 for one that starts a thread, 1 for a reply to it, and so on."
+          },
+          "message": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadMessageContent",
+                "description": "What it says; `null` once it was deleted, or where the viewer may not\nread it. Its place stays for the replies under it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replies": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Direct replies."
+          },
+          "following": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the viewer is told of what is written under it, for following\nit or a thread it is in; `null` for guests."
+          },
+          "active_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was written or, of one that starts a thread, when the last\nreply was, however deep."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ThreadMessageChanges": {
+        "type": "object",
+        "description": "An edit. Fields left out stay.",
+        "required": [
+          "expected_revision"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The revision the edit was made from. When the message has been\nedited since, nothing changes and the answer is `409\nrevision_conflict`."
+          },
+          "body_html": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Rich text, up to 40,000 characters."
+          },
+          "media_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "All its uploads from now on, in order: those it keeps and new ones."
+          }
+        }
+      },
+      "ThreadMessageContent": {
+        "type": "object",
+        "required": [
+          "body_html",
+          "media",
+          "links",
+          "revision",
+          "moderation",
+          "reactions",
+          "author",
+          "edited_at",
+          "viewer"
+        ],
+        "properties": {
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body_html": {
+            "type": "string",
+            "description": "Sanitized HTML; empty when it is only its uploads."
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            },
+            "description": "Its uploads, in order."
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkPreview"
+            },
+            "description": "Previews of links in the text."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1, and one more with each edit. An edit names the one it was made\nfrom."
+          },
+          "edited_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "moderation": {
+            "$ref": "#/components/schemas/Moderation",
+            "description": "`pending` while it waits for a moderator, which only its author is\nshown."
+          },
+          "reactions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "viewer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemViewer",
+                "description": "`null` for guests."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ThreadMessageInPlace": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ThreadMessage"
+          },
+          {
+            "type": "object",
+            "required": [
+              "ancestors",
+              "channel"
+            ],
+            "properties": {
+              "ancestors": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ThreadMessage"
+                },
+                "description": "The way down to it: the message that started the thread first, the\none it replies to last."
+              },
+              "channel": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ThreadChannel",
+                    "description": "`null` for someone who may read the message and not its channel: its\nauthor after leaving the group, a moderator it was reported to."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A message, where it is."
+      },
+      "ThreadReaders": {
+        "type": "string",
+        "description": "Who reads a channel.",
+        "enum": [
+          "members",
+          "everyone"
+        ]
+      },
+      "ThreadRevision": {
+        "type": "object",
+        "description": "What a message said at one time.",
+        "required": [
+          "revision",
+          "body_html",
+          "media",
+          "created_at",
+          "edited_by"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "body_html": {
+            "type": "string",
+            "description": "Sanitized HTML."
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            }
+          },
+          "edited_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "Who wrote it: the author, or staff."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ThreadStarters": {
+        "type": "string",
+        "description": "Who starts threads in a channel. Whoever may post in the group replies.",
+        "enum": [
+          "members",
+          "admins"
+        ]
       },
       "ThreadView": {
         "type": "object",
@@ -55473,11 +57615,11 @@
           },
           "can_moderate": {
             "type": "boolean",
-            "description": "Whether the profile may answer requests to join, list who asked,\nwas invited or is banned, remove and ban members whose role is\nbelow its own, and make invite links: moderators and above."
+            "description": "Whether the profile may answer requests to join, list who asked,\nwas invited or is banned, remove and ban members whose role is\nbelow its own, and, when it may invite, make invite links:\nmoderators and above."
           },
           "can_invite": {
             "type": "boolean",
-            "description": "Whether the profile may invite people: any member of an open\ngroup, moderators and above of any other."
+            "description": "Whether the profile may invite people: any member of an open\ngroup, moderators and above of any other, whose role on the site\nallows it."
           },
           "can_delete": {
             "type": "boolean",
@@ -55621,11 +57763,13 @@
       },
       "IntroBlockData": {
         "type": "object",
-        "description": "A landing's intro: plain text with the site's name in place, its picture, and whether the viewer is signed in (a member is shown the way to their dashboard), with the words in other languages by locale.",
+        "description": "A landing's intro: plain text with the site's name in place, its picture and button, and whether the viewer is signed in (a member is shown the way to their dashboard), with the words in other languages by locale.",
         "required": [
           "title",
           "slogan",
           "illustration",
+          "picture",
+          "action",
           "signed_in"
         ],
         "properties": {
@@ -55636,7 +57780,35 @@
             "type": "string"
           },
           "illustration": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether to draw `picture`."
+          },
+          "picture": {
+            "type": "string",
+            "enum": [
+              "shapes",
+              "phone"
+            ],
+            "description": "Basic shapes, or a phone with a sample feed beside the words."
+          },
+          "action": {
+            "description": "The button under the words, if there is one. `href` is a path on this site or an http or https address.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "href": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "href"
+            ]
           },
           "signed_in": {
             "type": "boolean"
@@ -55655,6 +57827,10 @@
                 },
                 "slogan": {
                   "type": "string"
+                },
+                "action": {
+                  "type": "string",
+                  "description": "The button's label; the default's when it isn't here."
                 }
               }
             }
@@ -55671,6 +57847,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -55792,6 +57969,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -55805,6 +57986,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -55926,6 +58108,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -55939,6 +58125,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56060,6 +58247,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -56073,6 +58264,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56194,6 +58386,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -56207,6 +58403,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56327,6 +58524,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -56340,6 +58541,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56461,6 +58663,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -56474,6 +58680,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56594,6 +58801,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -56607,6 +58818,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56728,6 +58940,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -56741,6 +58957,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56862,6 +59079,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -56875,6 +59096,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -56996,6 +59218,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57009,6 +59235,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57130,6 +59357,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57143,6 +59374,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57264,6 +59496,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57277,6 +59513,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57398,6 +59635,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57411,6 +59652,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57532,6 +59774,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57545,6 +59791,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57666,6 +59913,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57679,6 +59930,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57800,6 +60052,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57813,6 +60069,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -57933,6 +60190,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -57946,6 +60207,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -58067,6 +60329,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -58080,6 +60346,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -58201,6 +60468,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -58214,6 +60485,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -58334,6 +60606,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -58347,6 +60623,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -58468,6 +60745,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -58481,6 +60762,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -58602,6 +60884,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -58615,6 +60901,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -58736,6 +61023,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -58749,6 +61040,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -58869,6 +61161,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -58882,6 +61178,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59003,6 +61300,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59016,6 +61317,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59137,6 +61439,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59150,6 +61456,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59270,6 +61577,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59283,6 +61594,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59404,6 +61716,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59417,6 +61733,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59538,6 +61855,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59551,6 +61872,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59671,6 +61993,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59684,6 +62010,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59805,6 +62132,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59818,6 +62149,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -59939,6 +62271,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -59952,6 +62288,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -60073,6 +62410,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -60086,6 +62427,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -60206,6 +62548,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -60219,6 +62565,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -60340,6 +62687,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -60353,6 +62704,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -60474,6 +62826,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -60487,6 +62843,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -60608,6 +62965,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -60621,6 +62982,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -60742,6 +63104,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -60755,6 +63121,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -60876,6 +63243,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -60889,6 +63260,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -61010,6 +63382,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -61023,6 +63399,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -61144,6 +63521,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -61157,6 +63538,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -61278,6 +63660,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -61291,6 +63677,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -61412,6 +63799,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -61425,6 +63816,7 @@
           "paged",
           "design",
           "searchable",
+          "from_path",
           "title_key",
           "description_key",
           "icon",
@@ -61546,6 +63938,10 @@
           "searchable": {
             "type": "boolean",
             "description": "The page's `?q=` searches this list, together with what `address`\nsets. It is no part of a view, so not one of `address`."
+          },
+          "from_path": {
+            "type": "boolean",
+            "description": "A segment of the page's path is among the block's parameters: it is\nabout what the address names. A person's, a group's or an item's own\nblock that says `true` is what the page is about, and its `404` is\nthe page's; one an admin set to a certain person or group says\n`false`."
           }
         }
       },
@@ -62784,6 +65180,209 @@
         },
         "description": "Someone replied to the recipient's comment."
       },
+      "ThreadReplyNote": {
+        "type": "object",
+        "description": "What a `threads.reply` notification carries. It is about the message the\nrecipient follows or, where that was deleted, about the reply.",
+        "required": [
+          "channel_id",
+          "thread_id",
+          "message_id"
+        ],
+        "properties": {
+          "channel_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "thread_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The message the recipient follows."
+          },
+          "message_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The reply."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ThreadsReplyNotification": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "actors",
+          "data",
+          "read",
+          "created_at",
+          "updated_at",
+          "actor",
+          "object_id",
+          "item"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "threads.reply"
+            ]
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "The latest actor; null for a notice of the site's own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many actors this notification stands for."
+          },
+          "object_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/ThreadReplyNote"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "Someone replied in a thread the recipient follows."
+      },
+      "ThreadStartedNote": {
+        "type": "object",
+        "description": "What a `threads.started` notification carries. It is about the message\nthat starts the thread.",
+        "required": [
+          "channel_id",
+          "channel",
+          "message_id"
+        ],
+        "properties": {
+          "channel_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "channel": {
+            "type": "string",
+            "description": "The channel's name when the thread was started."
+          },
+          "message_id": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ThreadsStartedNotification": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "actors",
+          "data",
+          "read",
+          "created_at",
+          "updated_at",
+          "actor",
+          "object_id",
+          "item"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "threads.started"
+            ]
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile",
+                "description": "The latest actor; null for a notice of the site's own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many actors this notification stands for."
+          },
+          "object_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Id",
+                "description": "The content (or profile) it's about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationItem",
+                "description": "The item it's about, as the reader may see it now, to link the row\nto: its kind, its page and its title, and the comment. Null when\nit's about no item, or about one the reader may no longer see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/ThreadStartedNote"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "Someone started a thread in a channel the recipient follows."
+      },
       "RepostNote": {
         "type": "object",
         "description": "What a `timeline.reposted` notification carries.",
@@ -63997,6 +66596,10 @@
       "description": "Invitations to join, invite-only sign-up and requests for an invitation."
     },
     {
+      "name": "contact",
+      "description": "The contact form: messages to the site."
+    },
+    {
       "name": "layout",
       "description": "Server-driven pages and menus, form schemas, and their editing for Studio."
     },
@@ -64019,6 +66622,10 @@
     {
       "name": "messages",
       "description": "Direct and group conversations."
+    },
+    {
+      "name": "threads",
+      "description": "Channels in a group, threads and replies at any depth, their revisions and following."
     },
     {
       "name": "payments",
@@ -64250,6 +66857,12 @@
     },
     "payments.renewal_ahead": {
       "description": "The recipient's subscription will soon be charged."
+    },
+    "threads.reply": {
+      "description": "Someone replied in a thread the recipient follows."
+    },
+    "threads.started": {
+      "description": "Someone started a thread in a channel the recipient follows."
     }
   },
   "x-una-sync-types": {

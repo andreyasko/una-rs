@@ -1,0 +1,15 @@
+{
+  "words": {
+    "problem.permission_denied": "You don't have permission to do that."
+  },
+  "block": {
+    "kind": "layout.form",
+    "title": "",
+    "data": {
+      "name": "contact.send",
+      "switch": null,
+      "notice": null,
+      "allowed": false
+    }
+  }
+}

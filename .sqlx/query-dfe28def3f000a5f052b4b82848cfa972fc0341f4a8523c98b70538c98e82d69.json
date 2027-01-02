@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO thread_messages (id, content_id, channel_id, parent_id, ancestors, root_id)\n         VALUES ($1, $1, $2, $3, $4, COALESCE(($4::bigint[])[1], $1))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dfe28def3f000a5f052b4b82848cfa972fc0341f4a8523c98b70538c98e82d69"
+}

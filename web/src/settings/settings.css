@@ -97,5 +97,8 @@
 .settings-person-name { font-weight: 600; overflow-wrap: anywhere; }
 .settings-row-actions { margin: 0; flex-wrap: wrap; }
 .settings-form-wide { max-inline-size: 36rem; }
+/* A kind's fields in New profile, laid out as the form's own; the kind not chosen keeps its fields, unseen. */
+.new-profile-fields { display: contents; }
+.new-profile-fields[hidden] { display: none; }
 .settings-danger { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
 .settings-facts { margin: 0 0 var(--space-3); padding-inline-start: var(--space-5); display: grid; gap: var(--space-1); }

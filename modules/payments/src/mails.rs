@@ -133,7 +133,10 @@ async fn word(
         Mail::ChargeAhead {
             subscription,
             charges_at,
-        } => charge_ahead(conn, subscription, charges_at, locale).await?,
+        } => {
+            let now = state.clock().database_now();
+            charge_ahead(conn, subscription, charges_at, now, locale).await?
+        }
         Mail::ChargeFailed { subscription } => charge_failed(conn, subscription, locale).await?,
         Mail::Cancelled { subscription } => cancelled(conn, subscription, locale).await?,
         Mail::Ended {
@@ -239,6 +242,7 @@ impl Letter {
             args,
             items,
             action: Some("payments.email.action".into()),
+            ..Composed::default()
         }
     }
 }
@@ -431,6 +435,7 @@ async fn charge_ahead(
     conn: &mut PgConnection,
     id: Id,
     charges_at: DateTime<Utc>,
+    now: DateTime<Utc>,
     locale: &str,
 ) -> una_core::Result<Option<Letter>> {
     let row = subscriptions::load(conn, Some(id), None, false).await?;
@@ -439,7 +444,7 @@ async fn charge_ahead(
             matches!(row.status.as_str(), "trialing" | "active")
                 && !row.cancel_at_period_end
                 && row.current_period_end == charges_at
-                && charges_at > Utc::now()
+                && charges_at > now
         })
         .map(|row| {
             let template = match (row.status.as_str(), row.starts_at) {

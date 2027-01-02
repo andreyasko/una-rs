@@ -2,9 +2,9 @@ mod account;
 
 pub(crate) use account::SECURITY_SETTINGS;
 pub use account::{
-    AccountStanding, CONFIRM_WINDOW_SECS, Me, StandingAction, me_of, recently_confirmed,
+    AccountStanding, CONFIRM_WINDOW_SECS, Me, StandingAction, me_of, recently_confirmed, rights_of,
 };
-pub use profiles::{ListClass, ProfileImage, profile_to_edit, set_profile_image};
+pub use profiles::{ListClass, ProfileImage, check_shows, profile_to_edit, set_profile_image};
 mod auth;
 mod external;
 mod links;
@@ -306,7 +306,7 @@ fn account_forms(r: &mut Registrar<'_>) {
             None,
             const {
                 &[
-                    FieldHint::new("display_name", Widget::Text),
+                    FieldHint::new("display_name", Widget::Text).required(),
                     FieldHint::new("handle", Widget::Text),
                     FieldHint::new("about", Widget::Textarea),
                     FieldHint::new("visible_to", Widget::Select),

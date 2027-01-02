@@ -1,7 +1,8 @@
 {
   "dashboard.posts": "Публикации",
-  "problem.already_published": "Опубликованное нельзя вернуть в черновики или запланировать заново.",
+  "problem.already_published": "Опубликованное нельзя вернуть в черновики или запланировать.",
   "problem.anonymous_disabled": "На этом сайте нельзя публиковать анонимно.",
+  "problem.not_in_future": "Выберите время в будущем.",
   "settings.posts": "Публикации",
   "settings.posts.about": "Статьи с обложками, категориями и отложенной публикацией.",
   "form.posts.allow_anonymous": "Анонимные публикации",

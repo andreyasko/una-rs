@@ -115,7 +115,7 @@ async fn changed_since(
                        WHERE recipient_id = $1 AND channels & 1 <> 0
                          AND xact >= pg_snapshot_xmin($2::text::pg_snapshot)
                          AND NOT pg_visible_in_snapshot(xact, $2::text::pg_snapshot)
-                         AND ($3::bigint IS NULL OR (xact, id) > ($3::bigint::text::xid8, $4::bigint))
+                         AND (xact, id) > (COALESCE($3::bigint::text::xid8, '0'::xid8), $4::bigint)
                        ORDER BY xact, id LIMIT $5
                    ) n ON true"#,
         ctx.profile.get(),

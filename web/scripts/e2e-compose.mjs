@@ -21,7 +21,7 @@ import { join } from 'node:path';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 export async function composeChecks(t) {
-    const { api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot } = t;
+    const { api, verifyEmail, go, js, until, key, typeText, clickOn, check, ui, send, alone, sleep, signInAs, clearSession, viewport, sent, words, focused, shot, admin, confirmed } = t;
     const s = 'compose';
     const said = (text, k) => text === words[k];
     /** A field's error by its code, as the app words it: a module's words, the app's own, else the line that names the code. */
@@ -83,6 +83,68 @@ export async function composeChecks(t) {
     // ---------- Where the composer is: the home feed, one's own timeline, a group one may post into ----------
     const homeSlot = await until(`${q('[data-ui="member-page"] .member-main [data-ui="composer-slot"] [data-ui="compose-open"]')}`, 8000);
     check(s, 'the composer is above the home feed', homeSlot, await js(`[...document.querySelectorAll('[data-ui="composer-slot"]')].map((e) => [e.dataset.feed, e.hidden])`));
+    // ---------- What is being written, while what the account may do changes ----------
+    // Each change of the site's switches has the page ask `/me` again (app/realtime.ts), and its answer differs here.
+    await confirmed(admin);
+    const switches = (await api('GET', '/admin/settings', undefined, admin.token)).find((g) => g.key === 'feature_switches').value;
+    const reports = (on) => api('PUT', '/admin/settings/feature_switches', on ? switches : { ...switches, reports_enabled: false }, admin.token);
+    const mayReport = async () => (await api('GET', '/me', undefined, writer.token)).permissions.join();
+    const talk = (await api('POST', '/feed-posts', { body_html: '<p>Something to answer</p>' }, writer.token)).object.id;
+    const written = {};
+    let on = true;
+    const missed = { held: false, changed: false, asked: false };
+    try {
+        // Changed after the page was made, with `/me` in it, and before its script runs: nothing told the page.
+        const was = await mayReport();
+        const scripts = [];
+        const stop = await intercept([{ urlPattern: '*/assets/index-*.js' }], (p) => void scripts.push(p));
+        const opening = go('/');
+        for (let i = 0; i < 80 && !scripts.length; i++) await sleep(100);
+        missed.held = scripts.length > 0;
+        on = !on;
+        await reports(on);
+        missed.changed = was !== (await mayReport());
+        // The server has told everyone who listens.
+        await sleep(1000);
+        for (const p of scripts) go_on(p);
+        await opening;
+        await stop();
+        missed.asked = await until(`performance.getEntriesByType('resource').some((e) => e.name.endsWith('/api/v1/me'))`, 8000);
+        for (const [path, field, open] of [
+            ['/', '[data-ui="compose-form"] [data-ui="editor-text"]', '[data-ui="compose-open"]'],
+            ['/posts/new', 'main form [data-ui="editor-text"]'],
+            ['/groups/new', 'main form input:not([type="hidden"], [type="file"], [type="search"])'],
+            ['/settings/profiles/new', '[data-ui="new-profile-form"] input[name="display_name"]'],
+            [`/feed-posts/${talk}`, 'main [data-ui="comment-box"] textarea'],
+        ]) {
+            await go(path);
+            if (open) {
+                await until(q(open), 8000);
+                await clickOn(open);
+            }
+            const shown = await until(q(field), 8000);
+            // A change saved before the page's stream is open isn't heard by it.
+            await until(`performance.getEntriesByName('una-realtime-live').length > 0`, 8000);
+            await js(`(() => { const e = ${q(field)}; if (!e) return; e.focus(); e.__kept = true; performance.clearResourceTimings(); })()`);
+            await typeText('Half a word');
+            // A change is told to the pages whose stream is open: one that comes before a page's first `hello` isn't heard.
+            await until(`performance.getEntriesByName('una-realtime-live').length > 0`, 15_000);
+            const before = await mayReport();
+            on = !on;
+            await reports(on);
+            const asked = await until(`performance.getEntriesByType('resource').some((e) => e.name.endsWith('/api/v1/me'))`, 8000);
+            await sleep(500);
+            const now = await js(`(() => { const e = ${q(field)}; return { kept: e?.__kept === true, text: (e?.value ?? e?.textContent ?? '').includes('Half a word'), focus: document.activeElement === e }; })()`);
+            written[path.startsWith('/feed-posts') ? 'comment' : path] = { shown, asked, changed: before !== (await mayReport()), ...now };
+            await js(`(() => { ${q(field)}?.select?.(); if (!${q(field)}?.select) document.execCommand('selectAll'); document.execCommand('delete'); })()`);
+            await sleep(700);
+        }
+    } finally {
+        if (!on) await reports(true);
+        await api('DELETE', `/feed-posts/${talk}`, undefined, writer.token);
+    }
+    check(s, 'a page whose account may do something else since it was made asks what, once its stream is open', missed.held && missed.changed && missed.asked, missed);
+    check(s, 'what is being written stays, with the focus in it, while what the account may do changes: a post, a new group, a new profile, a comment', Object.values(written).every((w) => Object.values(w).every(Boolean)), written);
     await go(`/people/${readerMe.active_profile_id}`);
     await until(q(feed), 8000);
     const elsewhere = await js(`({ slot: !!${ui('composer-slot')}, composer: !!${ui('compose-open')} })`);
@@ -469,6 +531,29 @@ export async function composeChecks(t) {
     // The count shows before the server has answered; the server is asked once the write has settled, as for the item above.
     await until(`${q(`${row} > .thread-comment [data-ui="react"]`)}.getAttribute('aria-busy') !== 'true'`, 6000);
     check(s, 'a comment takes a reaction, counted by the server', commentReacted && (await api('GET', `/content/${first.id}/social`, undefined, writer.token)).stats.reactions === 1, { commentReacted });
+
+    // Deleting a comment that has a reply: its place stays, for the reply.
+    const parent = await api('POST', `/content/${first.target_id}/comments`, { body: 'Soon gone' }, writer.token);
+    const child = await api('POST', `/content/${first.target_id}/comments`, { body: 'Still here', parent_id: parent.id }, writer.token);
+    const above = `#comment-${parent.id}`;
+    await go(`${await js('location.pathname')}?kept=1#comment-${parent.id}`);
+    await until(ui('thread'), 8000);
+    await until(q(above), 8000);
+    await menu(`${above} > .thread-comment`, 'delete');
+    await until(ui('delete-confirm'), 6000);
+    await clickOn('[data-ui="delete-confirm"]');
+    await until(`${q(`${above} > .thread-comment [data-ui="comment-body"]`)}?.textContent.trim() === ${JSON.stringify(words['web.thread.deleted'])}`, 8000);
+    await clickOn(`${above} > [data-ui="replies-toggle"]`);
+    await until(q(`#comment-${child.id}`), 8000);
+    const place = await js(`(() => { const r = ${q(above)}; return { says: r?.querySelector(':scope > .thread-comment [data-ui="comment-body"]')?.textContent.trim(), author: !!r?.querySelector(':scope > .thread-comment .author'), reply: r?.querySelector('#comment-${child.id} [data-ui="comment-body"]')?.textContent.trim() }; })()`);
+    await menu(`#comment-${child.id} > .thread-comment`, 'delete');
+    await until(ui('delete-confirm'), 6000);
+    await clickOn('[data-ui="delete-confirm"]');
+    const bothGone = await until(`!${q(above)}`, 8000);
+    const inThread = (await api('GET', `/content/${first.target_id}/comments`, undefined, writer.token)).items.map((c) => c.id);
+    check(s, 'a deleted comment with a reply keeps its place, saying so, and the reply; both go with the reply', place.says === words['web.thread.deleted'] && !place.author && place.reply === 'Still here' && bothGone && inThread.join() === first.id, { place, bothGone, inThread });
+    if (!(await js(`!!${q(reply)}`))) await clickOn(`${row} > [data-ui="replies-toggle"]`);
+    await until(q(reply), 8000);
 
     // Deleting a comment.
     await menu(`${reply} > .thread-comment`, 'delete');

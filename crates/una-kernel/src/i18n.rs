@@ -447,11 +447,6 @@ impl I18n {
             .map(String::as_str)
     }
 
-    /// Whether a built-in catalog defines `key`.
-    pub fn is_builtin_key(&self, key: &str) -> bool {
-        self.key_modules.contains_key(key)
-    }
-
     /// Whether `key` is one the site's wording may set: a built-in key, or
     /// one of the site's own under `custom.`. A label a module words
     /// belongs to that module's API; anything else is an orphan.

@@ -10,6 +10,8 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 
 use anyhow::{Context, bail};
+use axum::http::Uri;
+use axum::http::uri::Authority;
 use figment::Figment;
 use figment::providers::{Env, Format, Serialized, Toml};
 use serde::de::DeserializeOwned;
@@ -50,6 +52,9 @@ pub struct Config {
 /// A server that misses a change notification lags by at most this long.
 const MAX_SESSION_CACHE_SECS: u64 = 300;
 const MAX_ITEM_CACHE_SECS: u64 = 3_600;
+/// A job's lease is renewed at a third of its length, by tries a second long
+/// at least.
+const MIN_LEASE_SECS: u64 = 3;
 /// Ids start this long after a process does and come back this long after
 /// it was frozen or lost its node id, and queueing a job or an event waits
 /// that long for them: more would hold requests and their connections.
@@ -268,11 +273,18 @@ impl Config {
                 crate::idempotency::MAX_KEY_DAYS
             );
         }
+        self.http.validate_redirect_hosts()?;
         if self.worker.concurrency == 0 {
             bail!("worker.concurrency must be at least 1");
         }
         if self.worker.heavy_concurrency == 0 {
             bail!("worker.heavy_concurrency must be at least 1");
+        }
+        if self.worker.lease_secs < MIN_LEASE_SECS {
+            bail!(
+                "worker.lease_secs must be at least {MIN_LEASE_SECS}: \
+                 a shorter lease ends before a running job can renew it"
+            );
         }
         if self.database.url.is_empty() {
             bail!("database.url is required");
@@ -314,6 +326,9 @@ pub struct HttpConfig {
     pub admin_bind: Option<SocketAddr>,
     /// Externally visible base URL, used to build absolute links.
     pub public_url: String,
+    /// Other host names that reach this server, such as `www.example.com`:
+    /// a request to one is redirected to `app_url`.
+    pub redirect_hosts: Vec<String>,
     /// Origins allowed to call the API from a browser with credentials.
     pub cors_origins: Vec<String>,
     pub request_timeout_ms: u64,
@@ -324,6 +339,16 @@ pub struct HttpConfig {
     /// client fills the process: one more from it is refused with `429
     /// rate_limited`. 0 means no limit.
     pub max_in_flight_per_client: usize,
+    /// The most connections held at once, whatever they are doing; one more
+    /// is closed unanswered. An open WebSocket isn't one of them. 0 means no
+    /// limit.
+    pub max_connections: usize,
+    /// How long a new connection has to send its first request's headers.
+    /// 0 means no limit.
+    pub header_timeout_ms: u64,
+    /// How long a connection is kept after an answer for the next request's
+    /// headers. 0 means no limit.
+    pub idle_timeout_ms: u64,
     pub body_limit_bytes: usize,
     /// Days an `Idempotency-Key`'s record and answer are kept, per account:
     /// a write sent again with its key within them is answered as the first
@@ -364,6 +389,31 @@ impl HttpConfig {
             .any(|trusted| trusted == origin)
     }
 
+    /// The site's own names can't be among `redirect_hosts`: a request to
+    /// one would be redirected to itself for ever, or never reach the API.
+    fn validate_redirect_hosts(&self) -> anyhow::Result<()> {
+        for host in &self.redirect_hosts {
+            let bare = host
+                .parse::<Authority>()
+                .is_ok_and(|a| a.host() == host && !host.ends_with('.'));
+            if !bare {
+                bail!(
+                    "http.redirect_hosts takes bare host names such as www.example.com, got {host:?}"
+                );
+            }
+            let own = [self.public_url.as_str(), self.app_url()]
+                .into_iter()
+                .filter_map(|url| url.parse::<Uri>().ok())
+                .any(|url| url.host().is_some_and(|own| own.eq_ignore_ascii_case(host)));
+            if own {
+                bail!(
+                    "http.redirect_hosts can't hold {host}, the host of http.public_url or http.app_url"
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub fn secure_cookies(&self) -> bool {
         self.secure_cookies
             .unwrap_or_else(|| self.public_url.starts_with("https://"))
@@ -376,10 +426,14 @@ impl Default for HttpConfig {
             bind: SocketAddr::from((Ipv4Addr::LOCALHOST, 8080)),
             admin_bind: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 9464))),
             public_url: "http://localhost:8080".into(),
+            redirect_hosts: Vec::new(),
             cors_origins: Vec::new(),
             request_timeout_ms: 30_000,
             max_in_flight: 512,
             max_in_flight_per_client: 64,
+            max_connections: 8192,
+            header_timeout_ms: 30_000,
+            idle_timeout_ms: 130_000,
             body_limit_bytes: 2 * 1024 * 1024,
             idempotency_key_days: 7,
             docs: None,
@@ -480,7 +534,8 @@ pub struct WorkerConfig {
     /// Fallback polling interval; new work normally wakes the worker at once.
     pub poll_interval_ms: u64,
     /// How long a claimed job is reserved before another worker may retry it.
-    /// Running jobs renew their lease, so this bounds recovery after a crash.
+    /// Running jobs renew their lease, so this bounds recovery after a crash,
+    /// and a run that can't renew it for this long is stopped.
     pub lease_secs: u64,
 }
 
@@ -530,6 +585,41 @@ mod tests {
         assert!(config.validate().is_err());
         config.http.idempotency_key_days = 366;
         assert!(config.validate().is_err(), "a year at most");
+    }
+
+    #[test]
+    fn redirect_hosts_are_bare_names_other_than_the_sites_own() {
+        let with = |host: &str| {
+            let mut config = Config::default();
+            config.http.public_url = "https://api.example.com".into();
+            config.http.app_url = Some("https://example.com".into());
+            config.http.redirect_hosts = vec![host.into()];
+            config.validate()
+        };
+        with("www.example.com").expect("another name of the site");
+        for refused in [
+            "",
+            "https://www.example.com",
+            "www.example.com:8080",
+            "www.example.com/",
+            "someone@www.example.com",
+            "www.example.com.",
+            "example.com",
+            "API.example.com",
+        ] {
+            assert!(with(refused).is_err(), "{refused:?}");
+        }
+    }
+
+    /// A lease is renewed at a third of its length, and tries that fail are
+    /// a second apart: a shorter one couldn't be held.
+    #[test]
+    fn a_job_lease_is_three_seconds_at_least() {
+        let mut config = Config::default();
+        config.worker.lease_secs = 3;
+        config.validate().expect("the shortest there is");
+        config.worker.lease_secs = 2;
+        assert!(config.validate().is_err());
     }
 
     /// A file written for 0.5 sets `node_id`; it still means that id.

@@ -15,9 +15,11 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Postgres, QueryBuilder};
 use una_acl::{Acl, RoleSet};
-use una_content::{Audience, ContentMeta, Contexts, Moderation, Picks, ViewerCtx};
+use una_content::{
+    Audience, ContentMeta, ContentState, Contexts, Gates, Moderation, Picks, ViewerCtx,
+};
 use una_core::{Error, Id, Page, PageRequest, Result};
-use una_identity::{MaybeViewer, Profile, Viewer};
+use una_identity::{MaybeViewer, Profile, ProfileStatus, Viewer};
 use una_kernel::AppState;
 use una_media::Media;
 
@@ -32,6 +34,8 @@ pub struct KindSpec {
     pub noun: &'static str,
     /// What several are called in messages: `posts`.
     pub plural: &'static str,
+    /// The permission to write one.
+    pub create: &'static str,
     /// The permission to edit someone else's.
     pub edit_any: &'static str,
     /// The permission to delete someone else's.
@@ -43,7 +47,8 @@ pub struct KindSpec {
     pub review_exempt: &'static str,
     /// The item's page in the web app, `{id}` standing for its id:
     /// `/posts/{id}`. Emails link to it, after `http.app_url`. Installed
-    /// with [`install_path`].
+    /// with [`install_path`]. Empty for a kind that has no page, which
+    /// nothing links to then.
     pub path: &'static str,
 }
 
@@ -100,7 +105,9 @@ impl Specs {
 /// Says where the kind's items have their page ([`KindSpec::path`]) and
 /// what its rules are ([`Specs`]); for `Registrar::install`.
 pub fn install_path(state: &AppState, spec: &KindSpec) {
-    state.ext::<Paths>().install_item(spec.kind, spec.path);
+    if !spec.path.is_empty() {
+        state.ext::<Paths>().install_item(spec.kind, spec.path);
+    }
     state.ext::<Specs>().install(spec);
 }
 
@@ -153,8 +160,9 @@ pub async fn resolve_audience(
     Ok(Shared { audience, picks })
 }
 
-/// The audience and picks after an edit of item `item`: what the edit asks
-/// for, and what the item has where it asks for nothing. Picks that stay
+/// The audience and picks an edit of `item` gives it, with what the item has
+/// for the half it doesn't ask for; `None` when it asks for neither, and
+/// they stay as they are when it is written. Picks that stay
 /// aren't checked again; a friend picked before who isn't one any more
 /// stays picked and sees nothing until they are friends again.
 pub async fn resolve_change(
@@ -164,7 +172,10 @@ pub async fn resolve_change(
     audience: Option<Audience>,
     profiles: Option<&[Id]>,
     roles: Option<&[String]>,
-) -> Result<Shared> {
+) -> Result<Option<Shared>> {
+    if audience.is_none() && profiles.is_none() && roles.is_none() {
+        return Ok(None);
+    }
     let current = if item.audience == Audience::Selected {
         una_content::picks_of(state.db(), &[item.id])
             .await?
@@ -197,7 +208,49 @@ pub async fn resolve_change(
         (None, _) => item.audience,
     };
     let picks = check_picks(state, item.author_id, audience, picks, &current).await?;
-    Ok(Shared { audience, picks })
+    Ok(Some(Shared { audience, picks }))
+}
+
+/// Saves what an edit asks for of the audience ([`resolve_change`]) and of
+/// comments; what it doesn't ask for stays ([`una_content::set_shared`]).
+pub async fn save_shared(
+    conn: &mut PgConnection,
+    state: &AppState,
+    id: Id,
+    shared: Option<&Shared>,
+    comments_enabled: Option<bool>,
+) -> Result<()> {
+    let audience = shared.map(|shared| (shared.audience, &shared.picks));
+    una_content::set_shared(conn, state, id, audience, comments_enabled).await
+}
+
+/// Writes the state an edit leaves its item in, and answers it. `read` is
+/// the item as the edit's checks saw it, `now` as [`una_content::hold`]
+/// answers it, and `asked` the state the edit names. Where the two differ,
+/// someone changed it meanwhile, and that stands: an edit that keeps the
+/// state it read, or names none, keeps the one there is, and nothing but an
+/// edit that saw the item hidden shows it again. One published meanwhile
+/// can't be a draft or wait for its time any more (`409 already_published`),
+/// as for an edit that came later.
+pub async fn save_state(
+    conn: &mut PgConnection,
+    read: &ContentMeta,
+    now: &ContentMeta,
+    asked: Option<ContentState>,
+) -> Result<ContentState> {
+    let Some(asked) = asked else {
+        return Ok(now.state);
+    };
+    if now.published_at.is_some() && matches!(asked, ContentState::Draft | ContentState::Scheduled)
+    {
+        return Err(Error::conflict("already_published"));
+    }
+    let hidden = now.state == ContentState::Hidden && read.state != ContentState::Hidden;
+    if asked == read.state || hidden || asked == now.state {
+        return Ok(now.state);
+    }
+    una_content::set_state(conn, now.id, asked).await?;
+    Ok(asked)
 }
 
 /// An item's audience and, with `selected`, who was picked.
@@ -368,9 +421,8 @@ pub fn edits_any(state: &AppState, viewer: &Viewer, spec: &KindSpec) -> bool {
     state.ext::<Acl>().allows(&viewer.roles, spec.edit_any)
 }
 
-/// Lets the item's author edit it, and whoever holds the kind's
-/// edit-any permission. An author editing an item in a group must still be
-/// allowed to post there ([`still_posts_in`]).
+/// Lets whoever holds the kind's edit-any permission edit the item, one of
+/// their own profiles' too, and its author while they may ([`check_author`]).
 pub async fn require_edit(
     state: &AppState,
     viewer: &Viewer,
@@ -378,16 +430,30 @@ pub async fn require_edit(
     spec: &KindSpec,
     item: &ContentMeta,
 ) -> Result<()> {
-    if ctx.owns(item.author_id) {
-        return still_posts_in(state, item).await;
+    if ctx.owns(item.author_id) && !edits_any(state, viewer, spec) {
+        return check_author(state, viewer, spec, item).await;
     }
     state.ext::<Acl>().check(&viewer.roles, spec.edit_any)
 }
 
-/// For an item in a group: its author may still post there, as a member,
-/// and as an admin where only admins post. Someone who left or was banned
-/// can delete what they posted but no longer change it.
-pub async fn still_posts_in(state: &AppState, item: &ContentMeta) -> Result<()> {
+/// Whether the item's author, who is asking, may still change it: someone
+/// suspended or waiting for approval may delete what they wrote and not
+/// change it, unless the site lets them write ([`Acl::check_change_own`]).
+/// That is asked of the profile that wrote it too, or acting as another of
+/// one's profiles would get around it. Nor may someone who left the item's
+/// group or was banned from it: they must still be allowed to post there, as
+/// a member, and as an admin where only admins post. Of an item behind a gate
+/// the gate is asked ([`Gates::check_author`]).
+pub async fn check_author(
+    state: &AppState,
+    viewer: &Viewer,
+    spec: &KindSpec,
+    item: &ContentMeta,
+) -> Result<()> {
+    check_standing(state, viewer, item.author_id, spec.create).await?;
+    if item.gate.is_some() {
+        return state.ext::<Gates>().check_author(state, item).await;
+    }
     if let Some(context) = item.context_id {
         state
             .ext::<Contexts>()
@@ -395,6 +461,44 @@ pub async fn still_posts_in(state: &AppState, item: &ContentMeta) -> Result<()> 
             .await?;
     }
     Ok(())
+}
+
+/// Whether neither the viewer nor `author`, one of their profiles, is kept
+/// from changing what was written under `permission`.
+pub async fn check_standing(
+    state: &AppState,
+    viewer: &Viewer,
+    author: Id,
+    permission: &str,
+) -> Result<()> {
+    let acl = state.ext::<Acl>();
+    acl.check_change_own(&viewer.roles, permission)?;
+    if viewer.profile_id == Some(author) {
+        return Ok(());
+    }
+    let roles = una_identity::profile_roles(state, author).await?;
+    acl.check_change_own(&roles, permission)
+}
+
+/// Whether the standing of `author`, one of the viewer's profiles, lets
+/// them change what it wrote under `permission`, as [`check_standing`]
+/// asks. The acting profile's is in the viewer's roles.
+pub fn author_stands(
+    acl: &Acl,
+    ctx: &ViewerCtx,
+    author: Option<&Profile>,
+    permission: &str,
+) -> bool {
+    author.is_none_or(|p| match p.status {
+        _ if ctx.acting == Some(p.id) => true,
+        ProfileStatus::Active => true,
+        // A site may let them write all the same.
+        ProfileStatus::Pending => {
+            let pending = RoleSet::from_names([una_kernel::roles::PENDING.to_owned()]);
+            acl.may_change_own(&pending, permission)
+        }
+        _ => false,
+    })
 }
 
 /// Lets the item's author delete it, a moderator of the group it is in,
@@ -409,10 +513,10 @@ pub async fn require_delete(
     if ctx.owns(item.author_id) {
         return Ok(());
     }
-    if let (Some(context), Some(profile)) = (item.context_id, viewer.profile_id)
+    if let Some(context) = state.ext::<Gates>().context_of(state, item).await?
         && state
             .ext::<Contexts>()
-            .moderates(state, profile, context)
+            .moderates(state, viewer, context)
             .await?
     {
         return Ok(());
@@ -452,7 +556,8 @@ pub async fn audit_staff_change_in(
     if ctx.owns(item.author_id) {
         return Ok(());
     }
-    let by = if item.context_id.is_some_and(|c| ctx.moderates.contains(&c)) {
+    let context = state.ext::<Gates>().context_in(&mut *conn, item).await?;
+    let by = if context.is_some_and(|c| ctx.moderates.contains(&c)) {
         "group_moderator"
     } else {
         "permission"
@@ -469,7 +574,7 @@ pub async fn audit_staff_change_in(
             StaffChange::Unresolve => "moderation.unresolve",
         },
         target: item.id.to_string(),
-        details: serde_json::json!({ "kind": item.kind, "by": by, "context": item.context_id }),
+        details: serde_json::json!({ "kind": item.kind, "by": by, "context": context }),
         account: Some(viewer.account_id),
         profile: viewer.profile_id,
         ip,
@@ -776,6 +881,8 @@ pub fn excerpt(text: &str, length: usize) -> String {
 pub struct Subject {
     pub id: Id,
     pub author_id: Id,
+    /// The group it is in, whose moderators may delete it. An item behind a
+    /// gate has none of its own: its module gives the one the gate says.
     pub context_id: Option<Id>,
     pub audience: Audience,
 }
@@ -979,6 +1086,18 @@ impl Loaded<'_> {
         self.ctx.owns(subject.author_id)
     }
 
+    /// Whether the viewer, who wrote the item, may still change it by their
+    /// standing, as [`check_author`] asks.
+    pub fn may_change(&self, spec: &KindSpec, subject: &Subject) -> bool {
+        self.acl.may_change_own(&self.roles, spec.create)
+            && author_stands(
+                &self.acl,
+                self.ctx,
+                self.profiles.get(&subject.author_id),
+                spec.create,
+            )
+    }
+
     /// Whether the viewer holds `permission`.
     pub fn allows(&self, permission: &str) -> bool {
         self.acl.allows(&self.roles, permission)
@@ -1006,7 +1125,7 @@ impl Loaded<'_> {
         self.marks.viewer(
             subject.id,
             comments_open,
-            owner || self.allows(spec.edit_any),
+            owner && self.may_change(spec, subject) || self.allows(spec.edit_any),
             owner || self.moderates(spec, subject),
         )
     }

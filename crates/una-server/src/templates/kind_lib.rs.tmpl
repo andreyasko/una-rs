@@ -1,0 +1,172 @@
+//! __MODULE_TITLE__: titled rich text with an audience, comments, reactions,
+//! moderation and a card in feeds, by the rules every content kind shares.
+//!
+//! The shared row in `content` has an item's author, audience, state and
+//! counters; `__MODULE___items` has what is this kind's own.
+
+mod api;
+mod export;
+mod view;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+use sqlx::migrate::Migrator;
+use una_content::{Card, CardSource, Cards};
+use una_core::{FieldError, Id};
+use una_identity::export::ExportSources;
+use una_kernel::{
+    AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
+};
+use una_social::ModerationRegistry;
+use una_social::kind::{self, KindSpec};
+use utoipa::ToSchema;
+
+pub use api::{New__KIND_PASCAL__, __KIND_PASCAL__Changes};
+pub use view::__KIND_PASCAL__;
+
+static MIGRATIONS: Migrator = sqlx::migrate!();
+
+pub const KIND: &str = "__KIND__";
+
+pub mod permissions {
+    pub const CREATE: &str = "__MODULE__.create";
+    pub const EDIT_ANY: &str = "__MODULE__.edit_any";
+    pub const DELETE_ANY: &str = "__MODULE__.delete_any";
+}
+
+/// The kind as the rules every kind shares see it.
+pub(crate) const SPEC: KindSpec = KindSpec {
+    kind: KIND,
+    noun: "__KIND_WORDS__",
+    plural: "__MODULE_WORDS__",
+    create: permissions::CREATE,
+    edit_any: permissions::EDIT_ANY,
+    delete_any: permissions::DELETE_ANY,
+    spam_kind: "blog-post",
+    review_exempt: una_social::permissions::MODERATE,
+    // The web app has no page for these. With one, "/__MODULE__/{id}" here
+    // has notifications and emails link to it.
+    path: "",
+};
+
+pub struct __MODULE_PASCAL__Module;
+
+impl Module for __MODULE_PASCAL__Module {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            name: "__MODULE__",
+            version: env!("CARGO_PKG_VERSION"),
+            core: false,
+            depends_on: &["content", "social"],
+        }
+    }
+
+    fn register(&self, r: &mut Registrar<'_>) {
+        r.requires::<una_acl::Acl>();
+        r.requires::<Cards>();
+        r.requires::<ExportSources>();
+        r.requires::<ModerationRegistry>();
+        r.settings::<__MODULE_PASCAL__Settings>();
+        r.permission(PermissionSpec {
+            key: permissions::CREATE,
+            description: "Write __MODULE_WORDS__.",
+            granted_to: roles::MEMBERS,
+            quota: Some(Quota {
+                count: 30,
+                period_secs: 3_600,
+            }),
+            sensitive: false,
+        });
+        r.permission(PermissionSpec {
+            key: permissions::EDIT_ANY,
+            description: "Edit anyone's __MODULE_WORDS__.",
+            granted_to: roles::STAFF,
+            quota: None,
+            sensitive: false,
+        });
+        r.permission(PermissionSpec {
+            key: permissions::DELETE_ANY,
+            description: "Delete anyone's __MODULE_WORDS__.",
+            granted_to: roles::STAFF,
+            quota: None,
+            sensitive: false,
+        });
+        r.install(|state: AppState| async move { install(&state) });
+        r.routes(api::routes());
+        r.translations("en", include_str!("../i18n/en.json"));
+        r.translations("ru", include_str!("../i18n/ru.json"));
+    }
+
+    fn migrations(&self) -> Option<&'static Migrator> {
+        Some(&MIGRATIONS)
+    }
+}
+
+fn install(state: &AppState) -> anyhow::Result<()> {
+    kind::install_path(state, &SPEC);
+    state.ext::<Cards>().install(KIND, Arc::new(ItemCards));
+    // An item a moderator approves is announced then.
+    state
+        .ext::<ModerationRegistry>()
+        .install(KIND, Arc::new(una_social::Announced));
+    state
+        .ext::<ExportSources>()
+        .install(Arc::new(export::ItemsExport))
+}
+
+/// Feeds show an item's title and the start of its text.
+struct ItemCards;
+
+impl CardSource for ItemCards {
+    // Its triggers tell servers when a card they hold has changed. Whatever
+    // else a card comes to show needs triggers of its own.
+    fn table(&self) -> &'static str {
+        "__MODULE___items"
+    }
+
+    fn cards<'a>(
+        &'a self,
+        state: &'a AppState,
+        ids: &'a [Id],
+    ) -> BoxFuture<'a, una_core::Result<HashMap<Id, Card>>> {
+        Box::pin(async move {
+            let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
+            let rows = sqlx::query!(
+                r#"SELECT id AS "id: Id", title, text FROM __MODULE___items WHERE id = ANY($1)"#,
+                &raw
+            )
+            .fetch_all(state.db().rw())
+            .await?;
+            Ok(rows
+                .into_iter()
+                .map(|r| {
+                    let card = Card {
+                        title: Some(r.title),
+                        text: view::excerpt(&r.text),
+                        ..Card::default()
+                    };
+                    (r.id, card)
+                })
+                .collect())
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct __MODULE_PASCAL__Settings {
+    /// New items wait for a moderator before others can see them.
+    pub moderate_new: bool,
+}
+
+impl SettingsGroup for __MODULE_PASCAL__Settings {
+    const KEY: &'static str = "__MODULE__";
+    const STUDIO: Option<&'static str> = Some("studio.content");
+
+    fn validate(&self) -> Result<(), Vec<FieldError>> {
+        Ok(())
+    }
+}

@@ -31,13 +31,14 @@ import { send } from '../app/send';
 import { activeProfile, me } from '../app/session';
 import { askOffered, offered, offeredBefore } from '../payments/api';
 import { hrefOf, labelOf } from '../frame/links';
-import { Icon } from '../frame/nav';
+import { Icon } from '../frame/icon';
 import type { NavLink } from '../app/navigation';
 import { useTitle } from '../frame/title';
 import { NotFound } from '../pages/not-found';
 import { links, loadLinks, loadMenu } from './api';
 import { attentionSection, checkup, type Attention } from './model';
 import { known, SECTIONS, sectionOf, type Screen, type Section, type SectionId } from './routes';
+import { ScrollBar } from '../ui/scrollbar';
 import { Wait } from '../ui/wait';
 import './settings.css';
 
@@ -330,6 +331,7 @@ function Switcher(props: { me: Me }): JSX.Element {
                             )}
                         </For>
                     </ul>
+                    <ScrollBar />
                 </div>
             </Show>
         </div>

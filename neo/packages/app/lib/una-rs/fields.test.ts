@@ -16,6 +16,12 @@ test('each widget sends its value tagged with the field type', () => {
     assert.deepEqual(entryValue('date_time', 'datetime', '2026-01-02T03:04:05Z'), { type: 'datetime', value: '2026-01-02T03:04:05.000Z' });
 });
 
+test("a date and time from the picker is the device's, though the picker ends it with a Z", () => {
+    process.env.TZ = 'Australia/Sydney';
+    assert.deepEqual(entryValue('date_time', 'datetime', '2027-03-05 18:00:00Z'), { type: 'datetime', value: '2027-03-05T07:00:00.000Z' });
+    assert.deepEqual(entryValue('date_time', 'datetime', '2027-03-05 18:00'), { type: 'datetime', value: '2027-03-05T07:00:00.000Z' });
+});
+
 test('an empty widget clears the field', () => {
     for (const [widget, value] of [['text', ''], ['select', ''], ['checkboxes', []], ['range', ''], ['number', ''], ['date', null]] as const) {
         assert.equal(entryValue(widget, widget, value), null, widget);

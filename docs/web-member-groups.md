@@ -1,9 +1,7 @@
 # The member app: groups (stage 4e)
 
-Built 23 November 2026 for stage 4 of the web client track ([review.md](private/review.md),
-"Web client track", "Stage 4: the member app" and "A design pass in every
-stage"), on the member app of [web-member.md](web-member.md) (the gate, the
-feeds, the item view, the socket) and the writes of
+Built 23 November 2026 for stage 4 of the web client track, on the
+member app of [web-member.md](web-member.md) (the gate, the feeds, the item view, the socket) and the writes of
 [web-member-compose.md](web-member-compose.md). Before it, `/groups/{id}` was
 in the gate's list for its timeline under stage 3's read-only header, and a
 member on `/groups` or `/groups/new`, which the rail and the account menu
@@ -170,11 +168,21 @@ which the form takes as the group (18 December 2026).
 | **A. A dialog from the header: people found by name, Invite on each; an invite link under it for moderators** (built) | Done from where the group is; several people in one go | — |
 | B. UNA's invite page | Room for a long list | A navigation away for a moment's job |
 
+Someone who is in the group already can't be invited: una-rs answers
+`already_member`, said at their row.
+
 An invite link is shown once (`x-una-secret`: una-rs keeps only its hash),
 in a field that selects itself, with Copy; it can be revoked while the dialog
 is open. Its address, `/groups/{id}/join?token=`, is a page of the app's
 that names the group (when the viewer may see it; a secret group's link
 names none) and has Join.
+
+The people found are Members' rows (`rows/person-row.tsx`), with Invite at
+the end; what una-rs refused is said under the row it is about, until the next
+press. Invite, Make a link and Revoke each go once they are done, so focus
+goes to what stands in their place: the row's "Invited", the link made, Make a
+link. These changes have no view transition: a status, or one field, in an open
+dialog.
 
 ### Finding groups
 

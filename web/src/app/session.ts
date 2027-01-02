@@ -9,7 +9,12 @@ import { createSignal } from 'solid-js';
 import { csrfCookie, get, onCsrfFailed, onSessionLost, Problem, setCsrf, type Me } from './api';
 import { takeMe } from './embedded';
 
-const [me, setMeNow] = createSignal<Me | null | undefined>(undefined);
+/**
+ * What `/me` said, but the token, which `api.ts` holds. Every open page asks again when anything of the site's settings
+ * is saved: an answer that says the same is no change, and nothing that reads `me()` is drawn or asked for again.
+ */
+const said = (m: Me | null | undefined) => JSON.stringify(m, (key, value) => (key === 'csrf_token' ? undefined : value));
+const [me, setMeNow] = createSignal<Me | null | undefined>(undefined, { equals: (a, b) => said(a) === said(b) });
 export { me };
 
 /**
@@ -23,11 +28,29 @@ export function onStandingSwap(swap: (update: () => void) => void) {
 /** A stored `me` from before `standing` was sent has none: good standing, as far as it knows. */
 export const standingOf = (m: Me | null | undefined) => m?.standing?.state ?? null;
 
+/** Whether the viewer is suspended: they show nothing new of themselves, and join and answer nothing; they may leave, and clear what is there. */
+export const suspended = (): boolean => standingOf(me()) === 'suspended';
+
+/**
+ * Whether the viewer is offered to follow and befriend: one who may, and one who will once their address is confirmed or
+ * their profile approved, whom the refusal tells so (frame/standing.tsx).
+ */
+export const offeredTies = (): boolean => !denied('graph.connect') || ['unconfirmed', 'pending'].includes(standingOf(me()) ?? '');
+
+/** Whether a profile's page may say or show anything new: not while it or who acts is suspended, but by staff. */
+export const mayShow = (of: { status?: string }): boolean => !suspended() && (of.status !== 'suspended' || can('identity.profiles.edit_any'));
+
 /**
  * Whether the viewer may use `permission` now, as `/me` says: a role of theirs holds it and the site hasn't switched
  * off what it allows (Studio's feature switches). Otherwise what it does isn't offered; una-rs refuses it anyway.
  */
 export const can = (permission: string): boolean => me()?.permissions.includes(permission) ?? false;
+
+/**
+ * Whether `/me` says the viewer may not. What an item says of them (`viewer.can_react`) was true when it was read;
+ * `/me` is asked again as soon as the site's switches change, so an open page closes with it.
+ */
+export const denied = (permission: string): boolean => !!me() && !can(permission);
 
 function setMe(m: Me | null) {
     const was = me();

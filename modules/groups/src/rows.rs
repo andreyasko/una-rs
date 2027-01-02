@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
+use una_acl::RoleSet;
 use una_core::{Id, Result};
 use una_identity::row_actions::{
     GROUP_ROW, RowActionSource, RowActionSpec, RowActions, RowFacts, RowMenuSpec, RowState,
@@ -51,7 +52,11 @@ struct Standing {
     status: Option<Status>,
 }
 
-struct PageStanding(HashMap<Id, Standing>);
+struct PageStanding {
+    groups: HashMap<Id, Standing>,
+    /// They are suspended, and join nothing.
+    suspended: bool,
+}
 
 /// Join's state for a group and the acting profile's place in it: nothing
 /// for a member (the row says so already) or someone banned, nor for a
@@ -77,9 +82,11 @@ fn join_state(s: Standing) -> Option<RowState> {
 impl RowFacts for PageStanding {
     fn decide(&self, action: &str, row: &RowSubject) -> Option<RowState> {
         (action == JOIN)
-            .then(|| self.0.get(&row.id).copied())
+            .then(|| self.groups.get(&row.id).copied())
             .flatten()
             .and_then(join_state)
+            // A request that waits is still theirs to take back.
+            .filter(|s| !self.suspended || s.pressed == Some(true))
     }
 }
 
@@ -96,6 +103,7 @@ impl RowActionSource for GroupActions {
         &'a self,
         state: &'a AppState,
         acting: Id,
+        roles: &'a RoleSet,
         rows: &'a [RowSubject],
     ) -> BoxFuture<'a, Result<Box<dyn RowFacts>>> {
         Box::pin(async move {
@@ -110,8 +118,9 @@ impl RowActionSource for GroupActions {
             )
             .fetch_all(state.db().ro())
             .await?;
-            Ok(Box::new(PageStanding(
-                found
+            Ok(Box::new(PageStanding {
+                suspended: roles.suspended(),
+                groups: found
                     .into_iter()
                     .map(|r| {
                         (
@@ -123,7 +132,7 @@ impl RowActionSource for GroupActions {
                         )
                     })
                     .collect(),
-            )) as Box<dyn RowFacts>)
+            }) as Box<dyn RowFacts>)
         })
     }
 }

@@ -6,6 +6,7 @@ use anyhow::{Context, bail};
 use axum::extract::{Request, State};
 use axum::middleware::{self, Next};
 use axum::response::IntoResponse;
+use chrono::{DateTime, Utc};
 use metrics_exporter_prometheus::PrometheusHandle;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -20,7 +21,7 @@ use crate::events::{AnySubscriber, Dispatcher, Subscriber};
 use crate::extension::Extensions;
 use crate::http::ApiError;
 use crate::i18n::{DEFAULT_LOCALE, I18n};
-use crate::jobs::{JobEntry, Worker};
+use crate::jobs::{Enqueue, JobEntry, Worker};
 use crate::listener::{self, Signals};
 use crate::module::{BackgroundTask, GaugeSampler, Modules, Registry};
 use crate::node::{IdSource, Keeper, Node};
@@ -348,11 +349,6 @@ impl Kernel {
         sample_once(&self.state, &self.gauges).await
     }
 
-    /// Cron entries, for inspection.
-    pub fn cron_entries(&self) -> &[CronSpec] {
-        &self.cron
-    }
-
     fn worker(&self) -> Worker {
         // Jobs and event subscribers read from the primary. Nearly every
         // one reads rows and writes from what it read (fan-out reads the
@@ -377,6 +373,26 @@ impl Kernel {
             any_subscribers: self.any_subscribers.clone(),
             wake: self.signals.outbox.clone(),
         }
+    }
+
+    /// What a running server does as time passes from `from` to `to`, for a
+    /// test that jumps between them: caches whose time ran out are read
+    /// again, and each cron entry that came due is queued, once however
+    /// often it did.
+    #[doc(hidden)]
+    pub async fn time_passed(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> anyhow::Result<()> {
+        listener::catch_up(&self.state, &self.signals).await;
+        let due = self
+            .cron
+            .iter()
+            .filter_map(|spec| {
+                let fire_at = spec.next_after(from).filter(|at| *at <= to)?;
+                Some(spec.job_for(fire_at))
+            })
+            .collect();
+        let mut conn = self.state.db().rw().acquire().await?;
+        Enqueue::send_all(due, &mut conn, self.state.ids()).await?;
+        Ok(())
     }
 
     #[doc(hidden)]

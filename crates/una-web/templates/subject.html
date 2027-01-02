@@ -16,7 +16,7 @@
 <h1 class="page-head-title">{{ d.title if subject.kind == "event" else d.display_name }}</h1>
 <p class="page-head-facts">
 {%- if subject.kind == "event" -%}
-<time datetime="{{ d.starts_at }}">{% if d.all_day %}{{ d.starts_at|day }}{% else %}{{ d.starts_at|moment }}{% endif %}</time>
+<time datetime="{{ d.starts_at }}">{% if d.all_day %}{{ d.starts_at|day_in(d.timezone) }}{% else %}{{ d.starts_at|moment(d.timezone) }}{% endif %}</time>
 {%- if d.location %}<span>{{ d.location }}</span>{% endif -%}
 {%- if d.going_count > 0 %}<span>{{ t("web.event.going") }}: {{ d.going_count }}</span>{% endif -%}
 {%- elif subject.kind == "group" -%}

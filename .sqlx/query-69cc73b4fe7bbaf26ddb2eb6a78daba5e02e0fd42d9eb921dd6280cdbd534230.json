@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'app', app, 'since', created_at\n                   ) ORDER BY created_at, app), '[]') AS \"rows!\"\n                   FROM studio_bookmarks WHERE account_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "69cc73b4fe7bbaf26ddb2eb6a78daba5e02e0fd42d9eb921dd6280cdbd534230"
+}

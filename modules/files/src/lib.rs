@@ -128,6 +128,7 @@ impl Family {
             kind: self.kind(),
             noun: self.kind(),
             plural: self.module(),
+            create: permissions.create,
             edit_any: permissions.edit_any,
             delete_any: permissions.delete_any,
             spam_kind: self.spam_kind(),
@@ -207,6 +208,16 @@ fn install(state: &AppState, family: Family) {
     state
         .ext::<una_social::ModerationRegistry>()
         .install(family.kind(), Arc::new(ItemModeration));
+}
+
+/// An album's photo or video has the album's audience, and an edit of its own
+/// is refused (`follows_album`).
+fn album_decides(item: &serde_json::Value) -> &'static [&'static str] {
+    if item["album_id"].is_null() {
+        &[]
+    } else {
+        &["audience"]
+    }
 }
 
 /// What the three modules register alike.
@@ -336,14 +347,15 @@ fn register(family: Family, r: &mut Registrar<'_>, description: [&'static str; 6
             None,
             const {
                 &[
-                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("title", Widget::Text).required(),
                     FieldHint::new("text_html", Widget::RichText),
                     FieldHint::new("audience", Widget::Select),
                     FieldHint::new("comments_enabled", Widget::Toggle),
                 ]
             },
         )
-        .source(view_path),
+        .source(view_path)
+        .without(album_decides),
     );
     r.routes(
         OpenApiRouter::new()
@@ -474,6 +486,14 @@ impl Module for FilesModule {
 struct ItemModeration;
 
 impl una_social::ModerationHooks for ItemModeration {
+    fn hold<'a>(
+        &'a self,
+        conn: &'a mut sqlx::PgConnection,
+        item: Id,
+    ) -> BoxFuture<'a, una_core::Result<()>> {
+        Box::pin(api::hold_album(conn, item))
+    }
+
     fn approved<'a>(
         &'a self,
         _state: &'a AppState,

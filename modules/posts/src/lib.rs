@@ -50,6 +50,7 @@ pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
     kind: KIND,
     noun: "post",
     plural: "posts",
+    create: permissions::CREATE,
     edit_any: permissions::EDIT_ANY,
     delete_any: permissions::DELETE_ANY,
     spam_kind: "blog-post",
@@ -229,9 +230,9 @@ fn blocks_and_forms(r: &mut Registrar<'_>) {
             None,
             const {
                 &[
-                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("title", Widget::Text).required(),
                     FieldHint::new("summary", Widget::Textarea),
-                    FieldHint::new("body_html", Widget::RichText),
+                    FieldHint::new("body_html", Widget::RichText).required(),
                     FieldHint::new("cover_media_id", Widget::Media),
                     FieldHint::new("media_ids", Widget::Media),
                     FieldHint::select("category_id", "/posts/categories"),

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM comments WHERE id = $1 AND erased_at IS NOT NULL) AS \"placeholder!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "placeholder!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c8d4b097d4759bce7d62fb9cce809fd41b4312c0240407639fff60077ea823cf"
+}

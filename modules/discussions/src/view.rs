@@ -179,6 +179,7 @@ async fn personal(state: &AppState, profile: Id, ids: &[i64]) -> Result<HashMap<
                       SELECT count(*) FROM (
                           SELECT 1 FROM comments cm JOIN content cc ON cc.id = cm.id
                           WHERE cm.target_id = d.id AND cm.id > r.last_read_id AND cc.state = 'published'
+                            AND cm.erased_at IS NULL
                           LIMIT 1000
                       ) unread
                   ) END AS "unread!"
@@ -220,13 +221,14 @@ impl Menu {
         }
     }
 
-    fn decide(&self, r: &Row, v: &ViewerState, own: bool) -> Vec<RowAction> {
+    fn decide(&self, r: &Row, v: &ViewerState, own: bool, changes: bool) -> Vec<RowAction> {
         if self.shared.offered.is_empty() {
             return Vec::new();
         }
         let facts = Facts {
             item: self.shared.facts(&v.item, own, r.featured),
             moderates: v.can_moderate,
+            author: own && changes,
             pinned: r.pinned,
             locked: r.locked,
             resolvable: r.resolvable,
@@ -288,7 +290,7 @@ pub(crate) async fn hydrate(
             let own = loaded.owns(&subject);
             let actions = viewer_state
                 .as_ref()
-                .map(|v| menu.decide(&r, v, own))
+                .map(|v| menu.decide(&r, v, own, loaded.may_change(&SPEC, &subject)))
                 .unwrap_or_default();
             Discussion {
                 id: r.id,

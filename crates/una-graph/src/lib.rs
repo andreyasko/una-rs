@@ -32,6 +32,8 @@ pub mod rows;
 
 pub use api::befriend_in;
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_core::{FieldError, Id, Result};
@@ -196,6 +198,19 @@ fn lock_key(scope: &str, a: i64, b: i64) -> String {
     format!("graph.{scope}:{}:{}", a.min(b), a.max(b))
 }
 
+/// Takes the locks of `keys` one after another in the order given, in one
+/// round trip.
+async fn advisory_locks(conn: &mut PgConnection, keys: &[String]) -> Result<()> {
+    sqlx::query!(
+        "SELECT pg_advisory_xact_lock(hashtextextended(k, 0))
+         FROM (SELECT k FROM unnest($1::text[]) WITH ORDINALITY AS t(k, n) ORDER BY n) keys",
+        keys,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 async fn advisory_lock(conn: &mut PgConnection, key: &str) -> Result<()> {
     sqlx::query!("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", key)
         .execute(conn)
@@ -219,10 +234,11 @@ pub async fn lock_pairs(conn: &mut PgConnection, profile: Id, others: &[Id]) -> 
     let mut others: Vec<Id> = others.iter().copied().filter(|o| *o != profile).collect();
     others.sort_unstable();
     others.dedup();
-    for other in others {
-        lock_pair(conn, profile, other).await?;
-    }
-    Ok(())
+    let keys: Vec<String> = others
+        .iter()
+        .map(|other| lock_key("pair", profile.get(), other.get()))
+        .collect();
+    advisory_locks(conn, &keys).await
 }
 
 /// Locks, until `conn`'s transaction ends, the count of an account's
@@ -241,6 +257,46 @@ pub(crate) async fn lock_account_blocks(conn: &mut PgConnection, account: Id) ->
 pub async fn block_between(conn: &mut PgConnection, actor: Id, other: Id) -> Result<Blocking> {
     lock_pair(&mut *conn, actor, other).await?;
     blocking_now(conn, actor, other).await
+}
+
+/// Which of `pairs` have a block between them either way, under the lock
+/// [`block_between`] takes of each: two round trips however many they are.
+/// The locks are taken in the order [`lock_pairs`] would, whoever comes
+/// first in a pair, so transactions whose pairs overlap can't wait for each
+/// other.
+pub async fn blocked_pairs(
+    conn: &mut PgConnection,
+    pairs: &[(Id, Id)],
+) -> Result<HashSet<(Id, Id)>> {
+    if pairs.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut ordered: Vec<(i64, i64)> = pairs
+        .iter()
+        .map(|(a, b)| (a.get().min(b.get()), a.get().max(b.get())))
+        .collect();
+    ordered.sort_unstable();
+    ordered.dedup();
+    let keys: Vec<String> = ordered
+        .into_iter()
+        .map(|(a, b)| lock_key("pair", a, b))
+        .collect();
+    advisory_locks(&mut *conn, &keys).await?;
+    // Read once the locks are held: a block made while they were waited for
+    // is seen.
+    let (a, b): (Vec<i64>, Vec<i64>) = pairs.iter().map(|(a, b)| (a.get(), b.get())).unzip();
+    Ok(sqlx::query!(
+        r#"SELECT a AS "a!: Id", b AS "b!: Id" FROM unnest($1::bigint[], $2::bigint[]) AS t(a, b)
+           WHERE EXISTS (SELECT 1 FROM blocks WHERE blocker_id = a AND blocked_id = b)
+              OR EXISTS (SELECT 1 FROM blocks WHERE blocker_id = b AND blocked_id = a)"#,
+        &a,
+        &b,
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.a, r.b))
+    .collect())
 }
 
 /// How `actor` and `other` block each other now, without the lock: for

@@ -18,16 +18,34 @@ una make module job_board
 
 The first makes the workspace, with its guardrails test, `.sqlx/` script,
 agent skills and `AGENTS.md`. The second, run in the site, adds a module
-crate with a migration, checked queries, a permission, a config section and
-tests, and prints the lines that add it to the site.
+crate with a migration, checked queries, a permission, a config section, a
+part of a member's export and tests, and prints the lines that add it to the site.
 
-**These need the release after 0.6.** `v0.6.0` has the commands `serve`,
+To a module that exists, `una make migration`, `make job` and `make event`
+add one file each and print what has it used. `una dev` runs the site,
+builds it again as its files change (those of a local una-rs checkout too)
+and restarts it.
+
+For content of the site's own, `una make kind recipes recipe` writes a module
+with a kind: items with a title and rich text, an audience, groups, comments,
+reactions, moderation and spam checks, a card in feeds with the triggers that
+keep it current, a part of a member's export, both catalogs and tests of the
+refused paths. It prints the rest: the crates the workspace still lacks, the
+registration, and the list's budget, items and export for the site's
+guardrails. Run it with the site's own binary (`cargo run -p site -- make
+kind recipes recipe`), which knows the names the site has and refuses them.
+The web app has no page for the kind, so nothing links to an item until the
+module's `KindSpec::path` names one. It is a start to change: a kind that
+needs no code of its own can be a runtime type instead, made in Studio
+without a build.
+
+**These need 0.7 or later.** `v0.6.0` has the commands `serve`,
 `worker`, `migrate`, `openapi` and `admin`, and no Cargo features on
 `una-server`, `ModuleSet`, `una_kernel::http::Ext`, `Registrar::requires` or
 `Registrar::profile_type`; `una-fields`, `una-types`, `una-export` and
-`una-web` came after it too. `una new site` pins the tag of its own version,
-so until that release is tagged give it a checkout with
-`--una-path ../una-rs` (a relative path is read from the new site's folder).
+`una-web` came after it too. `una new site` pins the tag of its own version;
+to build against a checkout instead, give it `--una-path ../una-rs` (a
+relative path is read from the new site's folder).
 
 ## The layout
 
@@ -69,9 +87,9 @@ A site picks which of una-rs's feature modules it runs, in either of two ways:
   module out of the list. It refuses to drop a core module, or one that
   another in the list depends on.
 - `default-features = false` on `una-server`, with the features it wants
-  (`groups`, `posts`, `discussions`, `timeline`, `invites`, `files`,
-  `albums`, `events`, `agents`, `messages`, `payments`), leaves the others
-  out of the binary.
+  (`groups`, `posts`, `discussions`, `timeline`, `invites`, `contact`,
+  `files`, `albums`, `events`, `agents`, `messages`, `payments`, `threads`),
+  leaves the others out of the binary.
 
 The tables of a module left out still exist: una-rs's migrations are one set,
 and create triggers, indexes and pages on them. An admin can also turn a
@@ -85,8 +103,8 @@ crate the site names uses the same source and tag:
 
 ```toml
 [workspace.dependencies]
-una-server = { git = "https://github.com/andreyasko/una-rs.git", tag = "v0.6.0" }
-una-kernel = { git = "https://github.com/andreyasko/una-rs.git", tag = "v0.6.0" }
+una-server = { git = "https://github.com/unacms/una-rs.git", tag = "v0.7.0" }
+una-kernel = { git = "https://github.com/unacms/una-rs.git", tag = "v0.7.0" }
 # ... una-core, una-identity, una-acl, una-testkit and whatever else it uses
 ```
 
@@ -246,6 +264,64 @@ async fn members_greet(pool: PgPool) {
 list. Cover the denied paths: a guest, a member without the permission, the
 wrong owner.
 
+What a test starts from is made through the routes, as a member, and not
+with SQL. `item_by` takes a module's own route:
+
+```rust
+let greeting = app.item_by(&ana, "/api/v1/hello/greetings").set("body", "Hi");
+let greeting = greeting.create().await;
+app.delete(&format!("/api/v1/hello/greetings/{greeting}"), &ana.auth).await;
+```
+
+`create` panics unless the route answers `201` with an `id`, saying what it
+answered instead, and gives that id and the body. `create_many(3)` makes
+three, and `attempt` gives whatever was answered, for the denied paths. The
+platform's kinds have names of their own when their modules are in the app,
+each valid as it starts: `app.post_by(&ana)`, `group_by`, `event_by`,
+`comment_by(&bob, &post)`, and `app.join(&bob, &group)`. A setter says what
+matters to the test, as
+`app.post_by(&ana).title("Tides").in_group(&group).with_cover()` does. A
+member's quotas hold, such as 10 groups a day.
+
+What waits, expires or resets is tested by letting time pass, not by
+back-dating rows:
+
+```rust
+app.travel(Duration::from_hours(2)).await;
+app.kernel.run_pending().await.unwrap();
+```
+
+`TestApp::travel` moves the app's clock and the database's `now()` together,
+so delayed jobs come due, quotas reset, and terms and sessions end; it queues
+each cron entry that came due, once. Two travels add up, and there is no way
+back. End transactions before the first one. Take a time to wait for from
+`app.clock.database_now()`, since `app.clock.now()` stands weeks away from
+the database's time until the first travel. For a module's own code to
+follow, it says `now()` in SQL, not `CURRENT_DATE`, `CURRENT_TIMESTAMP` or
+`LOCALTIMESTAMP`, and in Rust compares what the database stamped with
+`state.clock().database_now()`, not `Utc::now()`. Column defaults follow
+however they say it. A view, a `CHECK` constraint, a row policy, a trigger's
+`WHEN` and a function whose body isn't in quotes keep the real time: Postgres
+bound their `now()` when the migration made them.
+
+What a module calls out to is stood in for by a server on this machine:
+
+```rust
+let shop = una_testkit::fake_http().await;
+shop.stub(Method::GET, "/items/{id}", Answer::json(json!({ "price": 5 })));
+// ... the module, set up with `shop.base()` as the shop's address, calls it ...
+let asked = shop.assert_called(Method::GET, "/items/{id}");
+assert_eq!(asked.header("authorization"), Some("Bearer key"));
+```
+
+`stub_each` answers with several in turn and `stub_with` with what a closure
+makes of the request; `Answer::delay` and `Answer::dropped` are for what
+happens when the other side is slow or gone. A request nothing was stubbed
+for is answered `501` and fails the test when the server is dropped, so keep
+it until the calls are made. `una_kernel::outbound` refuses this machine's
+addresses here too: the module's own setting for private networks, off by
+default, is what a test turns on.
+
 ## The guardrails
 
 `una_testkit::guardrails` holds the checks this repository runs over its
@@ -266,11 +342,12 @@ una-rs, with the budgets and exceptions kept there.
 | `kept_cards_have_triggers` | every cacheable card source's table has the triggers that keep its cards current |
 | `foreign_keys_are_indexed` | every foreign key has an index, una-rs's own exceptions allowed |
 | `erasure_is_declared` | every column that refers to an account or a profile says what becomes of it when that is deleted: their rows stay, so no `ON DELETE` runs |
+| `export_is_declared` | every such column, and the table of every content kind, says which part of a member's export (`una_identity::export::ExportSource`) has its rows, or why none does |
 
 [examples/site/site/tests/guardrails.rs](../examples/site/site/tests/guardrails.rs)
-runs every one. The budgets count statements with `pg_stat_statements`, so
-the test database's server preloads it, as una-rs's `docker-compose.yml`
-and CI do.
+runs every one. The budgets count statements as sqlx logs them on the
+test's own thread, so the test database's server needs no extension, and
+what else runs on it changes no count.
 
 ## The site's document and clients
 

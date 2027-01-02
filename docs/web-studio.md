@@ -1,12 +1,11 @@
 # Studio in the web app (stage 2b)
 
-Built 21 November 2026 for stage 2 of the web client track
-([review.md](private/review.md), "Web client track"), on the frame of
+Built 21 November 2026 for stage 2 of the web client track, on the frame of
 [web-frame.md](web-frame.md). The first batch is Studio's home, Configuration,
 Permissions, Roles (member and Studio), Accounts and the Audit log; the
 second (22 November, "Second batch" at the end) Languages, Pages and
-menus, Modules and Agents. Profile fields is still a placeholder that
-lists its routes.
+menus, Modules and Agents. Profile fields came on 5 December, and the
+areas since are in "What's where".
 
 The user's rule is that parity means the jobs people can do, not UNA's
 screens ([neo-ui-gap-audit.md](neo-ui-gap-audit.md) for the components).
@@ -30,7 +29,7 @@ where the choice matters, alternatives for the user to pick.
 | `web/src/studio/roles.tsx` | Member roles and Studio roles. |
 | `web/src/studio/accounts.tsx` | Accounts. |
 | `web/src/studio/audit.tsx` | The audit log. |
-| `web/src/studio/jobs.tsx`, `workflows.tsx` | Background queue, dead-letter jobs, payload inspection, retry/forget, paused kinds, and durable multi-step Workflows tab (step timeline, digest-bound approval review, cancellation). |
+| `web/src/studio/jobs.tsx`, `workflows.tsx` | Background queue, dead-letter jobs, payload inspection, retry/forget (the question says when a queued job's workflow is cancelled with it), paused kinds, and durable multi-step Workflows tab (step timeline, digest-bound approval review, cancellation). |
 | `web/src/studio/fields.tsx`, `field-lists.tsx`, `types.tsx` | Profile fields (People, Organizations), choice lists with drag/keyboard/touch reordering, and zero-DDL Runtime Custom Content Types (`TypeManifest` drafts, digest-bound publishing, slot inspection, enable/disable). |
 | `web/src/studio/modules.tsx`, `packs.tsx`, `signals.tsx` | Modules toggle & dependency inspector, declarative App Packs (starter recipes, digest-bound atomic install, enable/disable), and budgeted Declared Signals (`types.item_created` / `config.changed`, per-day execution ceilings). |
 | `web/src/studio/agents.tsx`, `oversight.tsx` | Governed Agents (`/studio/agents`): Oversight-first landing view (Global Emergency Stop, daily token & high-severity budgets, digest-bound tool approvals queue with dry-run rehearsal, compiled `enforced` vs `advisory` rules), Agents list (with fixed tool severity badges), and Providers (Anthropic, OpenAI, Scripted). |
@@ -174,7 +173,8 @@ job) when the next modules' groups land.
 set how often; see where the site differs from the defaults.
 
 **Pattern:** one grid (`listPermissions` by `listRoles`): roles as
-columns in their order (suspended accounts hold nothing, so no column),
+columns in their order (a suspended account's cells can be pressed only
+where a module declares the permission for it, as the contact form's does),
 permissions as rows grouped by module, each row's header the permission's
 key and its description. A cell is ✓ or –; a cell the site set itself is
 filled and outlined, and its name says "set on this site" (`allowed, by
@@ -417,7 +417,7 @@ account) and these added:
 |---|---|
 | studio-areas | home: notices, a tile for each area, the dashboard; pinning puts an area first and is the launcher bookmark; unpinning puts it back |
 | | configuration: every group listed; "password" finds fields across groups; a match opens its group with focus in the field, labelled `form.identity.*`; saving asks to confirm; una-rs's field error shows at its field in `problem.out_of_range`'s words, with focus there; confirmed, the change saves |
-| | permissions: a named grid, roles as columns but suspended, grouped by module, one Tab stop; arrows, End and Home; Space flips a cell to an override that looks and reads different, focus kept; Delete puts it back; a permission's name opens quotas and a quota saves |
+| | permissions: a named grid, roles as columns, grouped by module, one Tab stop; arrows, End and Home; Space flips a cell to an override that looks and reads different, focus kept; Delete puts it back; a permission's name opens quotas and a quota saves |
 | | member roles: New role in a dialog, shown in the table; Delete asks, then deletes |
 | | Studio roles: owner's column holds all nine parts and can't change; a new Studio role with a part chosen, a cell gives another; Delete asks, then deletes |
 | | accounts: an email finds that account; Give and × for a member role and for a Studio role; taking the owner's own owner role is refused in `problem.owners_only`'s words beside the account |
@@ -431,15 +431,15 @@ account) and these added:
 | | accounts: taking a role from one's own account asks first |
 | studio-staff | staff holding `admin.assign_roles` and no Studio role see Studio with Overview, Roles and Accounts, and Accounts lists accounts |
 
-Screenshots of each area at 1280 and 390, light, are in
-[`web/docs-shots/`](../web/docs-shots/) (`studio-<area>-<width>-light.png`,
+Screenshots of each area at 1280 and 390, light, were in
+[`web/docs-shots/`](https://github.com/unacms/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/web/docs-shots), which the
+last commit that had them still shows (`studio-<area>-<width>-light.png`,
 and `studio-roles-studio-1280-light.png` for the Studio roles grid).
 
 ## Not done in this batch
 
-- The other areas (languages, pages and menus, profile fields, modules,
-  agents) are placeholders. (The second batch built all but profile
-  fields.)
+- The other areas: languages, pages and menus, profile fields, modules
+  and agents. (Built since, all but profile fields in the second batch.)
 - Permissions are worded by their `description`, English from the
   server, except Studio's parts: member permissions have no catalog words
   yet (`permission.<key>` is read when a module adds them).
@@ -462,7 +462,7 @@ and `studio-roles-studio-1280-light.png` for the Studio roles grid).
 Languages, Pages and menus, Modules and Agents, built for stage 2b's
 second batch, with three follow-ups to the first: Permissions' "only what
 this site changed", unsaved changes guarded when leaving, and `una seed`
-making the site's first owner. Profile fields is still a placeholder.
+making the site's first owner.
 
 ### What's where, second batch
 
@@ -870,7 +870,8 @@ the test accounts' emails by giving and taking `premium` with
 `una admin grant-role … member` is refused, which had stopped the check
 before its first scenario.
 
-Screenshots at 1280 and 390, light, are in `web/docs-shots/`:
+Screenshots at 1280 and 390, light, were in
+[`web/docs-shots/`](https://github.com/unacms/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/web/docs-shots):
 `studio-languages-*`, `studio-pages-*`, `studio-page-builder-*`,
 `studio-page-block-390-light` (a block open and picked up),
 `studio-menu-*` (a menu's editor), `studio-menus-390-light`,
@@ -878,7 +879,7 @@ Screenshots at 1280 and 390, light, are in `web/docs-shots/`:
 
 ### Not done in the second batch
 
-- Profile fields is still a placeholder.
+- Profile fields. (Built on 5 December.)
 - Block kinds are named by their `description`, English from the server,
   and their parameters by their names: block types have no catalog words
   yet (`form.block.<kind>.<param>` is read when a module adds them).

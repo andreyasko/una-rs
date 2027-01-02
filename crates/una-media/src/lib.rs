@@ -39,8 +39,9 @@ use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use subtle::ConstantTimeEq;
 use una_core::{Error, FieldError, Id, Result};
+use una_kernel::http::percent_encode;
 use una_kernel::{
-    AppState, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
+    AppState, Envelope, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, roles,
 };
 use utoipa::ToSchema;
 
@@ -105,6 +106,13 @@ impl Module for MediaModule {
             "media.prune_uploads",
             "0 */15 * * * *",
             process::PruneUploads,
+        );
+        r.on(
+            "forget_profile",
+            |state: AppState, e: Envelope<una_identity::events::ProfileDeleted>| async move {
+                profile_images::forget(&state, e.event.profile_id).await?;
+                Ok(())
+            },
         );
         r.settings::<BrandingSettings>();
         r.install(|state: AppState| async move {
@@ -382,19 +390,6 @@ fn download_name(name: &str) -> String {
     }
 }
 
-/// Percent-encodes everything but unreserved characters (RFC 3986).
-pub(crate) fn percent_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for b in text.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
 /// Attaches the account's unattached uploads to `content_id`, in order.
 /// Fails without changes if any id isn't such an upload, or is one that
 /// expired: its files may be going.
@@ -445,10 +440,15 @@ pub async fn for_content(state: &AppState, content_ids: &[Id]) -> Result<HashMap
 pub struct StoredMedia(api::MediaRow);
 
 /// The media of each of `content_ids` that has any, in order, unsigned.
+/// A write answers with what it saved, which the in-memory copies learn of
+/// only a moment later, so it reads past them.
 pub async fn stored_for_content(
     state: &AppState,
     content_ids: &[Id],
 ) -> Result<HashMap<Id, Vec<StoredMedia>>> {
+    if state.reads_primary() {
+        return load_stored_for_content(state, content_ids).await;
+    }
     let rows = state
         .ext::<ContentMedia>()
         .0
@@ -479,6 +479,9 @@ pub async fn load_stored_for_content(
     state: &AppState,
     content_ids: &[Id],
 ) -> Result<HashMap<Id, Vec<StoredMedia>>> {
+    if content_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
     let ids: Vec<i64> = content_ids.iter().map(|id| id.get()).collect();
     let mut grouped: HashMap<Id, Vec<StoredMedia>> = HashMap::new();
     for row in api::load_rows_for_content(state, &ids).await? {
@@ -509,7 +512,8 @@ pub const MEDIA_CHANGED: &str = "media.content";
 pub(crate) struct ContentMedia(una_kernel::IdCache<Vec<api::MediaRow>>);
 
 /// Makes `media_ids`, in order, the attachments of `content_id`: uploads no
-/// longer listed are detached and expire; new ones must be the account's
+/// longer listed are detached and expire, unless something else still shows
+/// them (the `media_orphaned` trigger asks); new ones must be the account's
 /// own unattached uploads.
 pub async fn replace_attachments(
     conn: &mut PgConnection,
@@ -573,36 +577,76 @@ pub fn check_count(count: usize, max: u32) -> Result<()> {
     Ok(())
 }
 
+/// Attaches a new item's uploads (`media`, as [`with_cover`] lists them),
+/// its cover among them: an image, refused otherwise.
+pub async fn attach_with_cover(
+    conn: &mut PgConnection,
+    account_id: Id,
+    content_id: Id,
+    cover: Option<Id>,
+    media: &[Id],
+) -> Result<()> {
+    attach(&mut *conn, account_id, content_id, media).await?;
+    check_cover(conn, cover).await
+}
+
+/// Refuses a cover that isn't an image. Asked once it's attached, so that
+/// nothing is said of an upload that isn't the account's own.
+async fn check_cover(conn: &mut PgConnection, cover: Option<Id>) -> Result<()> {
+    let Some(cover) = cover else {
+        return Ok(());
+    };
+    let image = sqlx::query_scalar!(
+        r#"SELECT kind::text = 'image' AS "image!" FROM media WHERE id = $1"#,
+        cover.get(),
+    )
+    .fetch_one(conn)
+    .await?;
+    if !image {
+        return Err(Error::invalid(
+            "cover_media_id",
+            "not_an_image",
+            "Upload an image.",
+        ));
+    }
+    Ok(())
+}
+
 /// Applies an edit to an item's cover and attachments. A new list (`media`)
-/// replaces the old one, with `cover` first. A new cover alone joins the
-/// attachments already there. Either way the item keeps at most `max`.
+/// replaces the old one, with `cover` first. A new cover alone, or none any
+/// more, takes the place of the `previous` one, which leaves the item, and
+/// the other attachments stay. Either way the item keeps at most `max`, and
+/// a new cover is an image.
 pub async fn change_attachments(
     conn: &mut PgConnection,
     account_id: Id,
     content_id: Id,
     cover: Option<Id>,
-    cover_changed: bool,
+    previous: Option<Id>,
     media: Option<&[Id]>,
     max: u32,
 ) -> Result<()> {
-    let all = match (media, cover) {
-        (Some(media), _) => with_cover(cover, media),
-        (None, Some(cover)) if cover_changed => {
+    let changed = cover != previous;
+    let all = match media {
+        Some(media) => with_cover(cover, media),
+        None if changed => {
             let mut keep: Vec<Id> = sqlx::query_scalar!(
                 r#"SELECT id AS "id: Id" FROM media WHERE content_id = $1 ORDER BY position"#,
                 content_id.get()
             )
             .fetch_all(&mut *conn)
             .await?;
-            if !keep.contains(&cover) {
-                keep.insert(0, cover);
-            }
-            keep
+            keep.retain(|id| Some(*id) != previous);
+            with_cover(cover, &keep)
         }
-        _ => return Ok(()),
+        None => return Ok(()),
     };
     check_count(all.len(), max)?;
-    replace_attachments(conn, account_id, content_id, &all).await
+    replace_attachments(&mut *conn, account_id, content_id, &all).await?;
+    if changed {
+        check_cover(conn, cover).await?;
+    }
+    Ok(())
 }
 
 /// An item's attachments as its cover and the rest.
@@ -616,9 +660,10 @@ pub fn split_cover(attached: Vec<Media>, cover: Option<Id>) -> (Option<Media>, V
 }
 
 /// Keeps the account's own unattached uploads for something other than
-/// content, such as a message: they stop expiring and can't be used again.
-/// Fails without changes if any id isn't such an upload. The caller
-/// records what they belong to and serves them with [`stored_by_ids`].
+/// content, such as a message: they stop expiring. Fails without changes if
+/// any id isn't such an upload, or something keeps it already. The caller
+/// records what they belong to, serves them with [`stored_by_ids`] and lets
+/// them go with [`release_pictures`].
 pub async fn claim(conn: &mut PgConnection, account_id: Id, media_ids: &[Id]) -> Result<()> {
     if media_ids.is_empty() {
         return Ok(());
@@ -643,34 +688,22 @@ pub async fn claim(conn: &mut PgConnection, account_id: Id, media_ids: &[Id]) ->
     Ok(())
 }
 
-/// Lets go of uploads taken with [`claim`]: they expire like any
-/// unattached upload.
-pub async fn release(conn: &mut PgConnection, media_ids: &[Id]) -> Result<()> {
-    if media_ids.is_empty() {
-        return Ok(());
-    }
-    let ids: Vec<i64> = media_ids.iter().map(|id| id.get()).collect();
-    sqlx::query!(
-        "UPDATE media SET expires_at = now() + interval '1 hour'
-         WHERE id = ANY($1) AND content_id IS NULL AND expires_at IS NULL",
-        &ids,
-    )
-    .execute(conn)
-    .await?;
-    Ok(())
-}
-
-/// Lets go of pictures something kept by id and no longer does (a profile's
-/// avatar and cover, replaced or deleted with it): each expires like any
-/// unattached upload, unless something else still holds it. One upload may
-/// be several things' picture, and expiring removes it from all of them.
+/// Lets go of uploads something kept by id and no longer does (a profile's
+/// avatar and cover, replaced or deleted with it, a message's files): each
+/// expires like any unattached upload, unless something else still holds it.
+/// One upload may be several things' picture or file, and expiring removes it
+/// from all of them. Call it after the change that stops naming them, in its
+/// transaction: what still names an upload holds it (`media_held` in the
+/// database, which the triggers on `media` and `message_media` ask too).
 pub async fn release_pictures(conn: &mut PgConnection, media_ids: &[Id]) -> Result<()> {
     if media_ids.is_empty() {
         return Ok(());
     }
     let ids: Vec<i64> = media_ids.iter().map(|id| id.get()).collect();
-    // Locked in a statement of its own: the next one then sees the place that
-    // whoever held a row gave it, or took from it.
+    // Taken first, in a statement of its own, so the check below sees what
+    // others letting go of the same upload, or taking it up, committed. Two
+    // profiles that share a picture and go at once would otherwise each see
+    // the other still holding it, and neither would let it go.
     sqlx::query_scalar!(
         "SELECT id FROM media WHERE id = ANY($1) ORDER BY id FOR UPDATE",
         &ids,
@@ -679,13 +712,8 @@ pub async fn release_pictures(conn: &mut PgConnection, media_ids: &[Id]) -> Resu
     .await?;
     sqlx::query!(
         "UPDATE media m SET expires_at = now() + interval '1 hour'
-         WHERE m.id = ANY($1) AND m.content_id IS NULL
-           AND NOT EXISTS (SELECT 1 FROM profiles WHERE avatar_media_id = m.id)
-           AND NOT EXISTS (SELECT 1 FROM profiles WHERE cover_media_id = m.id)
-           AND NOT EXISTS (SELECT 1 FROM site_images WHERE media_id = m.id)
-           AND NOT EXISTS (SELECT 1 FROM pages WHERE cover_media_id = m.id)
-           AND NOT EXISTS (SELECT 1 FROM page_sections WHERE cover_media_id = m.id)
-           AND NOT EXISTS (SELECT 1 FROM message_media WHERE media_id = m.id)",
+         WHERE m.id = ANY($1) AND m.content_id IS NULL AND m.expires_at IS NULL
+           AND NOT media_held(m.id)",
         &ids,
     )
     .execute(conn)

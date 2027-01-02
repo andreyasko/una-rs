@@ -89,7 +89,28 @@ pub enum FieldValue {
     },
 }
 
+/// Whether HTML holds nothing but what an emptied editor leaves: paragraphs
+/// and line breaks. Anything else may show something.
+fn is_blank_html(html: &str) -> bool {
+    const LEFT: [&str; 6] = ["<p>", "</p>", "<br>", "<br/>", "<br />", "&nbsp;"];
+    let mut rest = html.trim_start();
+    while let Some(after) = LEFT.iter().find_map(|left| rest.strip_prefix(left)) {
+        rest = after.trim_start();
+    }
+    rest.is_empty()
+}
+
 impl FieldValue {
+    /// Whether it says nothing, which clears the field as `null` does.
+    pub(crate) fn is_blank(&self) -> bool {
+        match self {
+            Self::Text { value } | Self::Textarea { value } => value.trim().is_empty(),
+            Self::RichText { value_html } => is_blank_html(value_html),
+            Self::MultiSelect { values } | Self::Checkboxes { values } => values.is_empty(),
+            _ => false,
+        }
+    }
+
     /// The type it is tagged with, as field definitions name types.
     pub fn type_name(&self) -> &'static str {
         match self {

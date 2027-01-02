@@ -26,6 +26,7 @@ import { Intro } from '../blocks/intro';
 import { Media } from '../blocks/media';
 import { Post } from '../blocks/post';
 import { Profile } from '../blocks/profile';
+import { about as blockAbout, refused } from '../blocks/refused';
 import { BLOCKS, SPLASH } from '../blocks/registry';
 import { showsSomething } from '../blocks/shows';
 import { eventAt, mainBlocks as ofSubject, plainSubject, subjectBlock, tabAt } from '../blocks/subject';
@@ -149,7 +150,11 @@ function Layout(): JSX.Element {
             })()}
         >
             <Show when={shown()} fallback={<div class="page narrow" aria-busy="true" />}>
-                {(p) => <Page page={p()} />}
+                {(p) => (
+                    <Show when={refused(p())} fallback={<Page page={p()} />}>
+                        {(e) => <Loading>{e().status === 404 ? <NotFound /> : <Failed error={e()} />}</Loading>}
+                    </Show>
+                )}
             </Show>
         </Show>
     );
@@ -169,16 +174,17 @@ function clip(text: string, max: number): string {
     return `${cut.trimEnd()}…`;
 }
 
-/** What a page about something is called, as the server's `<title>` says (meta.rs): its first subject block's title or name. */
+/**
+ * What a page about something is called, as the server's `<title>` says (`subject` in meta.rs): the title or name of the
+ * block its address names, or of the first of a subject's on a page whose address names nothing.
+ */
 function heading(page: ResolvedPage): string {
-    for (const cell of page.cells) {
-        for (const b of cell.blocks) {
-            const d = (b.data ?? {}) as Subject;
-            const Component = BLOCKS[b.kind];
-            if (Component === Post || Component === Discussion || Component === Media || Component === Album || Component === Event) return d.title ?? '';
-            if (Component === Profile || Component === Group) return d.display_name ?? '';
-            if (Component === Activity) return d.object?.card?.title || clip(d.object?.card?.text ?? '', 80);
-        }
+    for (const b of [blockAbout(page), ...page.cells.flatMap((c) => c.blocks)]) {
+        const d = (b?.data ?? {}) as Subject;
+        const Component = b && BLOCKS[b.kind];
+        if (Component === Post || Component === Discussion || Component === Media || Component === Album || Component === Event) return d.title ?? '';
+        if (Component === Profile || Component === Group) return d.display_name ?? '';
+        if (Component === Activity) return d.object?.card?.title || clip(d.object?.card?.text ?? '', 80);
     }
     return '';
 }
@@ -195,12 +201,12 @@ const headingBlock = (page: ResolvedPage) => {
 /** The page una-rs resolved: inside the boundary, so its title is known when it names itself. */
 function Page(props: { page: ResolvedPage }): JSX.Element {
     // The site's front page (its splash, or a landing's intro at `/`) welcomes to the site, as UNA's home page and the
-    // server's <title> do (meta.rs); a page about something, by it.
+    // server's <title> do (meta.rs), unless its title was set for this site; a page about something, by it.
     const location = useLocation();
     /** The tab added to the page that the address names, which names the browser's tab too. */
     const tab = () => props.page.profile_tabs?.items.find((i) => i.id === props.page.profile_tabs?.shown);
     const about = () => (tab() ? t('web.groups.title', { section: tab()!.name, name: heading(props.page) }) : heading(props.page));
-    const front = () => !!props.page.splash || (location.pathname === '/' && props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'layout.intro')));
+    const front = () => !!props.page.splash || (location.pathname === '/' && !(props.page.title && !props.page.title_key) && props.page.cells.some((c) => c.blocks.some((b) => b.kind === 'layout.intro')));
     const name = () => nameOf(props.page.title, props.page.title_key);
     useTitle(() => (front() ? welcome() : about() || withCategory(props.page.cells.flatMap((c) => c.blocks), name())));
     const Splash = BLOCKS[SPLASH];
@@ -300,7 +306,7 @@ function Shown(props: { block: ResolvedBlock; top?: string; compact?: boolean; h
     const title = () => words(props.block.title, props.block.title_key) || props.top || '';
     if (props.block.error || props.block.data == null) return null;
     const { kind, data, design, endpoint, target, address, preset, section_views: views, searchable } = props.block;
-    if (Component) return <Component block={{ kind, title: title(), data, heading: props.top != null, design, endpoint, target, address, preset, views, searchable, hosted: !!props.hosted, headed: props.headed, compact: props.compact }} search={location.search} basePath={location.pathname} />;
+    if (Component) return <Component block={{ kind, title: title(), data, heading: props.top != null, design, endpoint, target, address, preset, views, searchable, hosted: !!props.hosted, headed: props.headed, compact: props.compact, path: location.pathname }} search={location.search} basePath={location.pathname} />;
     return (
         <section class="card">
             <ul class="rows">

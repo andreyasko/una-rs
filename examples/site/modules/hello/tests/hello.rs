@@ -9,7 +9,7 @@ use hello::HelloModule;
 use serde_json::json;
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
-use una_testkit::{Auth, TestApp};
+use una_testkit::{Auth, Builder, Member, TestApp, racing};
 
 static MIGRATOR: LazyLock<Migrator> =
     LazyLock::new(|| una_testkit::migrator(&[Arc::new(HelloModule)]));
@@ -18,6 +18,10 @@ const GREETINGS: &str = "/api/v1/hello/greetings";
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(pool, vec![Arc::new(HelloModule)]).await
+}
+
+fn greeting<'a>(app: &'a TestApp, who: &'a Member, body: &str) -> Builder<'a> {
+    app.item_by(who, GREETINGS).set("body", body)
 }
 
 /// The bodies of a page of greetings, in the order they came.
@@ -36,11 +40,8 @@ async fn members_greet_and_anyone_reads_them_newest_first(pool: PgPool) {
     let ana = app.member("ana").await;
     let bob = app.member("bob").await;
     for (who, body) in [(&ana, "Hi"), (&bob, "Hello"), (&ana, "  Bye  ")] {
-        let reply = app
-            .post(GREETINGS, &who.auth, json!({ "body": body }))
-            .await;
-        assert_eq!(reply.status, 201, "{}", reply.body);
-        assert_eq!(reply.body["profile_id"], json!(who.profile_id));
+        let left = greeting(&app, who, body).create().await;
+        assert_eq!(left.body["profile_id"], json!(who.profile_id));
     }
 
     let first = app.get(&format!("{GREETINGS}?limit=2"), &Auth::None).await;
@@ -72,15 +73,10 @@ async fn a_greeting_says_something_short(pool: PgPool) {
     let app = app(&pool).await;
     let ana = app.member("ana").await;
     for body in ["   ".to_owned(), "a".repeat(281)] {
-        let reply = app
-            .post(GREETINGS, &ana.auth, json!({ "body": body }))
-            .await;
+        let reply = greeting(&app, &ana, &body).attempt().await;
         assert_eq!(reply.status, 422, "{}", reply.body);
     }
-    let longest = app
-        .post(GREETINGS, &ana.auth, json!({ "body": "é".repeat(280) }))
-        .await;
-    assert_eq!(longest.status, 201, "{}", longest.body);
+    greeting(&app, &ana, &"é".repeat(280)).create().await;
 }
 
 /// `[hello] max_greetings` caps what one profile keeps, and taking one
@@ -95,42 +91,27 @@ async fn a_profile_keeps_at_most_the_configured_greetings(pool: PgPool) {
     .await;
     let ana = app.member("ana").await;
     let bob = app.member("bob").await;
-    let mut kept = Vec::new();
-    for body in ["One", "Two"] {
-        let reply = app
-            .post(GREETINGS, &ana.auth, json!({ "body": body }))
-            .await;
-        assert_eq!(reply.status, 201, "{}", reply.body);
-        kept.push(reply.body["id"].as_str().unwrap().to_owned());
-    }
-    let third = app
-        .post(GREETINGS, &ana.auth, json!({ "body": "Three" }))
-        .await;
+    let kept = greeting(&app, &ana, "Hi").create_many(2).await;
+    let third = greeting(&app, &ana, "Three").attempt().await;
     assert_eq!(third.status, 409);
     assert_eq!(third.code(), Some(hello::LIMIT_REACHED));
     // The limit is each profile's own.
-    let bobs = app
-        .post(GREETINGS, &bob.auth, json!({ "body": "Mine" }))
-        .await;
-    assert_eq!(bobs.status, 201, "{}", bobs.body);
+    greeting(&app, &bob, "Mine").create().await;
 
     let taken_back = app
         .delete(&format!("{GREETINGS}/{}", kept[0]), &ana.auth)
         .await;
     assert_eq!(taken_back.status, 204);
-    let again = app
-        .post(GREETINGS, &ana.auth, json!({ "body": "Three" }))
-        .await;
-    assert_eq!(again.status, 201, "{}", again.body);
+    greeting(&app, &ana, "Three").create().await;
 }
 
 /// Requests that arrive together take turns: five at once from a profile
 /// allowed three leave exactly three.
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn the_limit_holds_for_requests_at_once(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana").await;
-    let greet = || app.post(GREETINGS, &ana.auth, json!({ "body": "Hi" }));
+    let greet = || greeting(&app, &ana, "Hi").attempt();
     let replies = tokio::join!(greet(), greet(), greet(), greet(), greet());
     let statuses = [replies.0, replies.1, replies.2, replies.3, replies.4].map(|r| r.status);
     assert_eq!(
@@ -152,10 +133,8 @@ async fn only_its_author_takes_a_greeting_back(pool: PgPool) {
     let app = app(&pool).await;
     let ana = app.member("ana").await;
     let bob = app.member("bob").await;
-    let reply = app
-        .post(GREETINGS, &ana.auth, json!({ "body": "Hi" }))
-        .await;
-    let greeting = format!("{GREETINGS}/{}", reply.body["id"].as_str().unwrap());
+    let left = greeting(&app, &ana, "Hi").create().await;
+    let greeting = format!("{GREETINGS}/{left}");
 
     let guest = app.delete(&greeting, &Auth::None).await;
     assert_eq!(guest.status, 401);
@@ -195,4 +174,30 @@ async fn an_unconfirmed_account_does_not_greet(pool: PgPool) {
     assert_eq!(reply.status, 403, "{}", reply.body);
     // Refused for the account's standing, which the code says, so clients can say what to do.
     assert_eq!(reply.code(), Some("email_unverified"));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_export_has_the_members_own_greetings(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let bob = app.member("bob").await;
+    for (who, body) in [(&ana, "Hi"), (&bob, "Hello")] {
+        let reply = app
+            .post(GREETINGS, &who.auth, json!({ "body": body }))
+            .await;
+        assert_eq!(reply.status, 201, "{}", reply.body);
+    }
+    let scope = una_identity::export::scope(app.state(), ana.account_id)
+        .await
+        .unwrap();
+    let sources = app
+        .state()
+        .ext::<una_identity::export::ExportSources>()
+        .all();
+    let hello = sources.iter().find(|s| s.name() == "hello").unwrap();
+    let part = hello.export(app.state(), &scope).await.unwrap();
+    let greetings = part.data["greetings"].as_array().unwrap();
+    assert_eq!(greetings.len(), 1, "{}", part.data);
+    assert_eq!(greetings[0]["body"], "Hi");
+    assert_eq!(greetings[0]["profile"], json!(ana.profile_id));
 }

@@ -24,10 +24,12 @@ export type RichNode = {
 };
 
 /** The tags the editor writes: a subset of the sanitizer's. */
-export const WRITES = ['p', 'br', 'strong', 'em', 'u', 's', 'a', 'ul', 'ol', 'li', 'blockquote', 'code', 'pre'] as const;
+export const WRITES = ['p', 'br', 'strong', 'em', 'u', 's', 'a', 'ul', 'ol', 'li', 'blockquote', 'code', 'pre', 'h2', 'h3', 'h4', 'hr'] as const;
 
 const MARKS = new Map(Object.entries({ B: 'strong', STRONG: 'strong', I: 'em', EM: 'em', U: 'u', S: 's', STRIKE: 's', DEL: 's', CODE: 'code' }));
 const BLOCKS = new Set(['P', 'DIV', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'TABLE', 'TR']);
+/** The headings the sanitizer keeps; another is a paragraph. */
+const HEADINGS = new Set(['H2', 'H3', 'H4']);
 const SKIPPED = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'MATH', 'NOSCRIPT', 'TITLE', 'HEAD', 'META', 'LINK']);
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
@@ -121,7 +123,12 @@ function blocks(node: RichNode): string[] {
         } else if (nameOf(child) === 'PRE') {
             const code = text(child).replace(/\n+$/, '');
             if (code.trim()) out.push(`<pre>${escape(code)}</pre>`);
-        } else if (nameOf(child) !== 'HR') out.push(...blocks(child));
+        } else if (nameOf(child) === 'HR') out.push('<hr>');
+        else if (HEADINGS.has(nameOf(child))) {
+            // No button makes one, but text written elsewhere has them, and an edit keeps them.
+            const words = line(children(child).map(inline).join(''));
+            if (words) out.push(`<${nameOf(child).toLowerCase()}>${words}</${nameOf(child).toLowerCase()}>`);
+        } else out.push(...blocks(child));
     }
     flush();
     return out.filter(Boolean);
@@ -133,7 +140,7 @@ export const serialize = (root: RichNode): string => blocks(root).join('');
 /** The words of serialized HTML, for counting and for telling an empty post. */
 export const plain = (html: string): string =>
     html
-        .replace(/<\/(?:p|li|blockquote|pre)>|<br>/g, '\n')
+        .replace(/<\/(?:p|li|blockquote|pre|h[234])>|<br>/g, '\n')
         .replace(/<[^>]*>/g, '')
         .replace(/&(amp|lt|gt|quot);/g, (_, n: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"' })[n]!)
         .trim();

@@ -70,6 +70,15 @@ impl Membership {
     }
 }
 
+/// Refuses someone suspended, unconfirmed or waiting for approval what the
+/// owner or a moderator of a conversation does there while that lasts,
+/// unless they could start one now.
+pub(crate) fn check_runs(state: &AppState, viewer: &Viewer) -> Result<()> {
+    state
+        .ext::<Acl>()
+        .check_change_own(&viewer.roles, permissions::START)
+}
+
 /// The profile's membership, or 404: a current member, and, in a talk of a
 /// group or an event, one of the group's or event's now
 /// (`messages_context_member`), so leaving or being removed counts before
@@ -514,7 +523,7 @@ async fn inbox_rows(
                  SELECT 1 FROM conversation_members o JOIN profiles p ON p.id = o.profile_id
                  WHERE o.conversation_id = m.conversation_id AND o.left_at IS NULL AND o.profile_id <> m.profile_id
                    AND (p.display_name ILIKE $7 OR p.handle::text ILIKE $7)))
-             AND ($4::timestamptz IS NULL OR (m.last_message_at, m.conversation_id) < ($4, $5))
+             AND (m.last_message_at, m.conversation_id) < (COALESCE($4::timestamptz, 'infinity'), $5)
            ORDER BY m.last_message_at DESC, m.conversation_id DESC LIMIT $6"#,
         me.get(),
         filter == ConversationFilter::Starred,
@@ -948,6 +957,7 @@ async fn update_conversation(
         if member.role != ConversationRole::Owner {
             return Err(Error::forbidden("not_conversation_owner").into());
         }
+        check_runs(&state, &viewer)?;
         let renamed = sqlx::query!(
             "UPDATE conversations SET title = $2 WHERE id = $1 AND title IS DISTINCT FROM $2",
             id.get(),
@@ -1145,6 +1155,7 @@ async fn add_members(
     if member.role != ConversationRole::Owner {
         return Err(Error::forbidden("not_conversation_owner").into());
     }
+    check_runs(&state, &viewer)?;
     let current = members(&mut tx, id).await?;
     let new: Vec<Id> = distinct(&input.profile_ids)
         .into_iter()
@@ -1209,8 +1220,11 @@ async fn remove_member(
     if profile != me {
         member.own_members()?;
     }
-    if profile != me && member.role != ConversationRole::Owner {
-        return Err(Error::forbidden("not_conversation_owner").into());
+    if profile != me {
+        if member.role != ConversationRole::Owner {
+            return Err(Error::forbidden("not_conversation_owner").into());
+        }
+        check_runs(&state, &viewer)?;
     }
     let known = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM conversation_members WHERE conversation_id = $1 AND profile_id = $2) AS "known!""#,
@@ -1412,13 +1426,19 @@ async fn clear_conversation(
 #[utoipa::path(
     post, path = "/conversations/{id}/typing", tag = "messages", operation_id = "typingInConversation",
     params(("id" = Id, Path)),
-    responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")),
+    responses(
+        (status = 204),
+        (status = 403, description = "`account_suspended`: who may send nothing isn't said to be typing.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, body = Problem, content_type = "application/problem+json"),
+    ),
 )]
 async fn typing(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
+    // Whoever is suspended sends nothing, and says nothing by typing either.
+    viewer.roles.check_not_suspended()?;
     let me = viewer.require_profile()?;
     let mut tx = state.db().rw().begin().await?;
     membership(&mut tx, id, me, false).await?;

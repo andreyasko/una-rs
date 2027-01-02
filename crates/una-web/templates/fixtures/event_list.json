@@ -30,6 +30,8 @@
             "duration_ms": null
           },
           "starts_at": "2026-12-15T18:00:00Z",
+          "all_day": false,
+          "timezone": "Europe/Berlin",
           "location": "Harbour Hall",
           "going_count": 14,
           "author": {
@@ -53,6 +55,8 @@
           "summary": "",
           "cover": null,
           "starts_at": "2026-12-20T15:00:00Z",
+          "all_day": true,
+          "timezone": "Australia/Sydney",
           "location": null,
           "going_count": 0,
           "author": {

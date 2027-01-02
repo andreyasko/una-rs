@@ -33,7 +33,7 @@
  * is kept with the secret, so a reload shows the step, not a spent
  * callback. A lazy route.
  */
-import { createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
+import { createSignal, flush, For, Match, onCleanup, Show, Switch } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { get, Problem } from '../app/api';
 import { completeSignup, finishExternal, keep, keepLinked, pending, verifyExternal, ways, type External, type Ways } from '../app/auth';
@@ -43,7 +43,7 @@ import { t } from '../app/i18n';
 import { problemText } from '../app/problems';
 import { useLocation, useNavigate } from '../app/router';
 import { useTitle } from '../frame/title';
-import { FormField, FormNotice, UNSHOWN, type Form } from './form-fields';
+import { FormField, FormNotice, unread, UNSHOWN, type Form } from './form-fields';
 import { Alert, CodeForm, Outcome, Providers } from './sign-in-parts';
 
 type Signup = Extract<Step, { kind: 'signup' }>;
@@ -332,7 +332,14 @@ function SignupForm(props: { step: Signup; name: string; done: (r: External) => 
     const submit = async (e: SubmitEvent) => {
         e.preventDefault();
         if (busy()) return;
-        const values = new FormData(e.currentTarget as HTMLFormElement);
+        const of = e.currentTarget as HTMLFormElement;
+        const values = new FormData(of);
+        const held = unread(of, values, hints());
+        if (held) {
+            setError(held);
+            flush();
+            return of.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+        }
         setBusy(true);
         setError(null);
         try {

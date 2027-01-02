@@ -37,9 +37,8 @@ import { folded, navigation, reloadNavigation, setFolded, type NavLink } from '.
 import { me } from '../app/session';
 import { remember } from '../app/storage';
 import { canOpenStudio } from '../app/studio-access';
-import { Icon } from './icon';
+import { Icon } from './nav-icon';
 import { countOf, hrefOf, isCurrent, isExternal, labelOf, refreshNotices, sameAs, shortCount, usable } from './links';
-export { Icon };
 import { installShortcut } from './shortcut';
 import './nav.css';
 

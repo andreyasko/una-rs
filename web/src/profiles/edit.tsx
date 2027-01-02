@@ -3,7 +3,8 @@
  * in place"): the form is `GET /forms/identity.profile?id=…`, one request
  * with its fields, their words, their choices and the current values, the
  * site's own fields among them; saved with `PATCH /profiles/{id}`, which is
- * sent only what changed (logic.ts, `editBody`). Every refusal is worded
+ * sent only what changed (logic.ts, `editBody`), and not while a field holds
+ * what can't be read (forms/unfinished.ts). Every refusal is worded
  * from the catalog at its field, or above the buttons.
  *
  * The picture and the cover are changed at once, not with Save (pictures.tsx),
@@ -13,16 +14,21 @@
  */
 import { createSignal, createUniqueId, For, onCleanup, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { Problem } from '../app/api';
 import { has, t } from '../app/i18n';
 import { notify } from '../app/notify';
 import { loadMe } from '../app/session';
 import { DATE_WORDS } from '../app/control-words';
+import { Editor, type EditorHandle } from '../compose/editor';
+import { unreadable } from '../forms/unfinished';
 import { fieldWords, refusalWords } from '../social/words';
 import { ChoiceSelect, DateControl } from '../ui/form-controls';
 import * as api from './api';
-import { current, editBody, errorField, ownChoices, richToText, type EditHint } from './logic';
+import { current, editBody, errorField, ownChoices, type EditHint } from './logic';
 import type { Changed } from './change-picture';
 import { Pictures } from './pictures';
+// The editor's own styles, which the composer has too.
+import '../social/social.css';
 import './profiles.css';
 import { Wait } from '../ui/wait';
 
@@ -61,6 +67,9 @@ export function ProfileEditor(props: { profile: api.Profile; onClose: (saved: bo
     const [error, setError] = createSignal<unknown>(null);
     const [busy, setBusy] = createSignal(false);
     const [pictures, setPictures] = createSignal(false);
+    const [changed, setChanged] = createSignal(false);
+    /** The editors of formatted text, each with what it wrote of the value it started from. */
+    const editors = new Map<string, { handle: EditorHandle; start: string }>();
     let root: HTMLFormElement | undefined;
     let gone = false;
     onCleanup(() => (gone = true));
@@ -82,11 +91,35 @@ export function ProfileEditor(props: { profile: api.Profile; onClose: (saved: bo
     const hints = () => (form()?.fields ?? []).filter((h) => SHOWN.has(h.widget));
     const values = () => (form()?.values ?? {}) as Record<string, unknown>;
 
+    /** What the form holds and what Save would send of it. An editor's text is compared with its own writing of the value, which may be spelled otherwise. */
+    const written = (of: HTMLFormElement) => {
+        const data = new FormData(of);
+        const start = { ...values() };
+        for (const [name, editor] of editors) {
+            data.set(name, editor.handle.value());
+            start[name] = editor.start;
+        }
+        return { body: editBody(hints(), start, data), held: unreadable(of, data, hints()) };
+    };
+    /** Whether something isn't saved, looked at once the control that changed holds its new value. */
+    const look = () =>
+        queueMicrotask(() => {
+            if (gone || !root) return;
+            const { body, held } = written(root);
+            setChanged(Object.keys(body).length > 0 || held.length > 0);
+        });
+
+    /** Shown at its fields; focus on the first, or on the words above the buttons. */
+    const refuse = (e: unknown) => {
+        setError(e);
+        queueMicrotask(() => (root?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? root?.querySelector<HTMLElement>('[data-ui="profile-edit-error"]'))?.focus());
+    };
+
     const save = async (e: SubmitEvent) => {
         e.preventDefault();
-        const f = form();
-        if (!f || busy() || !root) return;
-        const body = editBody(hints(), values(), new FormData(root));
+        if (!form() || busy() || !root) return;
+        const { body, held } = written(root);
+        if (held.length) return refuse(new Problem(422, 'invalid_input', held.map(({ hint, code }) => ({ field: errorField(hint), code, message: '' }))));
         if (!Object.keys(body).length) {
             props.onClose(pictures());
             return;
@@ -100,10 +133,7 @@ export function ProfileEditor(props: { profile: api.Profile; onClose: (saved: bo
             void loadMe().catch(() => {});
             props.onClose(true);
         } catch (err) {
-            if (gone) return;
-            setError(err);
-            // Focus goes to the first field una-rs refused, or the words above the buttons.
-            queueMicrotask(() => (root?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? root?.querySelector<HTMLElement>('[data-ui="profile-edit-error"]'))?.focus());
+            if (!gone) refuse(err);
         } finally {
             if (!gone) setBusy(false);
         }
@@ -118,7 +148,7 @@ export function ProfileEditor(props: { profile: api.Profile; onClose: (saved: bo
     const shownFields = () => hints().map(errorField);
 
     return (
-        <form class="profile-editor" data-ui="profile-editor" aria-labelledby={heading} ref={(el: HTMLFormElement) => (root = el)} onSubmit={(e) => void save(e)} novalidate>
+        <form class="profile-editor" data-ui="profile-editor" aria-labelledby={heading} ref={(el: HTMLFormElement) => (root = el)} onInput={look} onChange={look} onFocusOut={look} onSubmit={(e) => void save(e)} novalidate>
             <h2 id={heading} class="profile-editor-title">
                 {t('web.profile.edit.title')}
             </h2>
@@ -138,7 +168,7 @@ export function ProfileEditor(props: { profile: api.Profile; onClose: (saved: bo
                     </Show>
                 }
             >
-                <For each={hints()}>{(hint) => <Field hint={hint} schema={form()!.schema} value={current(hint, values())} audience={values()[`${hint.field}.audience`] as string | undefined} error={error()} />}</For>
+                <For each={hints()}>{(hint) => <Field hint={hint} schema={form()!.schema} value={current(hint, values())} audience={values()[`${hint.field}.audience`] as string | undefined} error={error()} onEdit={look} onEditor={(handle) => editors.set(hint.field, { handle, start: handle.value() })} />}</For>
             </Show>
             <Show when={error() && refusalWords(error(), ...shownFields())}>
                 {(words) => (
@@ -148,8 +178,9 @@ export function ProfileEditor(props: { profile: api.Profile; onClose: (saved: bo
                 )}
             </Show>
             <div class="actions">
+                {/* A picture is saved already; what is typed and not saved goes with a press, which Done wouldn't say. */}
                 <button type="button" class="button" data-ui="profile-edit-cancel" onClick={() => props.onClose(pictures())}>
-                    {pictures() ? t('web.profile.edit.done') : t('web.cancel')}
+                    {pictures() && !changed() ? t('web.profile.edit.done') : t('web.cancel')}
                 </button>
                 <button type="submit" class="button primary" data-ui="profile-edit-save" aria-disabled={busy() || !form() ? 'true' : undefined}>
                     {busy() ? t('web.profile.edit.saving') : t('web.profile.edit.save')}
@@ -160,7 +191,7 @@ export function ProfileEditor(props: { profile: api.Profile; onClose: (saved: bo
 }
 
 /** One field of the form, drawn by its widget, with its words, its help line and una-rs's refusal of it. */
-function Field(props: { hint: EditHint; schema: unknown; value: unknown; audience?: string; error: unknown }): JSX.Element {
+function Field(props: { hint: EditHint; schema: unknown; value: unknown; audience?: string; error: unknown; onEdit: () => void; onEditor: (handle: EditorHandle) => void }): JSX.Element {
     const id = createUniqueId();
     const h = props.hint;
     const name = h.field;
@@ -185,9 +216,10 @@ function Field(props: { hint: EditHint; schema: unknown; value: unknown; audienc
 
     const control = (): JSX.Element => {
         switch (h.widget) {
-            case 'textarea':
             case 'rich_text':
-                return <textarea class="ui-input" id={id} name={name} rows="4" aria-invalid={invalid()} aria-describedby={described()} ref={(el: HTMLTextAreaElement) => (el.value = h.widget === 'rich_text' ? richToText(text(props.value)) : text(props.value))} />;
+                return <Editor label={labelOf(h)} initial={text(props.value)} invalid={!!problem()} describedBy={described()} handle={props.onEditor} onInput={props.onEdit} />;
+            case 'textarea':
+                return <textarea class="ui-input" id={id} name={name} rows="4" aria-invalid={invalid()} aria-describedby={described()} ref={(el: HTMLTextAreaElement) => (el.value = text(props.value))} />;
             case 'number':
                 return <input class="ui-input" id={id} name={name} type="number" step="any" inputmode="decimal" aria-invalid={invalid()} aria-describedby={described()} ref={(el: HTMLInputElement) => (el.value = text(props.value))} />;
             case 'date':
@@ -206,6 +238,7 @@ function Field(props: { hint: EditHint; schema: unknown; value: unknown; audienc
                         initial={text(props.value) || undefined}
                         problems={{ badInput: t('problem.invalid'), rangeUnderflow: t('problem.invalid'), rangeOverflow: t('problem.invalid') }}
                         words={DATE_WORDS()}
+                        onEdit={props.onEdit}
                     />
                 );
             case 'date_time':
@@ -226,6 +259,7 @@ function Field(props: { hint: EditHint; schema: unknown; value: unknown; audienc
                         none={h.entry ? t('web.profile.edit.none') : undefined}
                         placeholder={t('web.profile.edit.none')}
                         initial={text(props.value)}
+                        onEdit={props.onEdit}
                         aria={aria}
                     />
                 );
@@ -233,7 +267,8 @@ function Field(props: { hint: EditHint; schema: unknown; value: unknown; audienc
             case 'multi_select':
             case 'checkboxes':
                 return (
-                    <For each={choices()}>
+                    // A press on a radio doesn't take it off again: an optional one has a choice that says none.
+                    <For each={h.widget === 'radio' && h.entry && !h.required ? [{ value: '', words: t('web.profile.edit.none') }, ...choices()] : choices()}>
                         {(c) => (
                             <label class="profile-check">
                                 <input type={h.widget === 'radio' ? 'radio' : 'checkbox'} name={name} value={c.value} ref={(el: HTMLInputElement) => (el.checked = chosen(c.value))} aria-invalid={invalid()} />
@@ -274,6 +309,7 @@ function Field(props: { hint: EditHint; schema: unknown; value: unknown; audienc
                     required
                     choices={h.audience.choices.map((v) => ({ value: v, label: choiceWords('', v) }))}
                     initial={props.audience ?? h.audience.default}
+                    onEdit={props.onEdit}
                 />
             </div>
         );
@@ -304,10 +340,14 @@ function Field(props: { hint: EditHint; schema: unknown; value: unknown; audienc
             when={group}
             fallback={
                 <div class="ui-field" data-ui="profile-field" data-field={name}>
-                    <Show when={h.widget !== 'toggle' && h.widget !== 'date'}>
+                    <Show when={h.widget !== 'toggle' && h.widget !== 'date' && h.widget !== 'rich_text'}>
                         <label class="ui-label" for={id}>
                             {labelOf(h)}
                         </label>
+                    </Show>
+                    {/* The editor isn't a control a label can name: it takes the same words as its own. */}
+                    <Show when={h.widget === 'rich_text'}>
+                        <span class="ui-label">{labelOf(h)}</span>
                     </Show>
                     {input}
                     {h.widget === 'date' ? null : said}

@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use una_core::Id;
 use una_kernel::Roles;
 use una_messages::MessagesSettings;
-use una_testkit::{Auth, Member, Reply, TestApp};
+use una_testkit::{Auth, Member, Reply, TestApp, racing};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::new(
@@ -2466,7 +2466,7 @@ async fn someone_waits_for_a_lock(pool: &PgPool) {
 /// deleted sees it deleted, and doesn't write into the tombstone.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_write_waiting_on_a_delete_sees_it(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let (ana, bob) = (app.member("ana").await, app.member("bob").await);
     let id = conversation(&app, &ana, &[&bob]).await;
     let message = say(&app, &ana, &id, "Soon gone").await;
@@ -2558,7 +2558,7 @@ async fn newest_messages_are_held_as_a_view(pool: PgPool) {
 /// the browser's), and stands guard that the two still go through together.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn reading_while_the_other_sends_never_deadlocks(pool: PgPool) {
-    let app = app(&pool).await;
+    let app = app(&racing(&pool)).await;
     let ana = app.member("ana_race").await;
     let bob = app.member("bob_race").await;
     let id = conversation(&app, &ana, &[&bob]).await;

@@ -105,6 +105,13 @@ test('a request can be cancelled, an invitation accepted or declined, and a ban 
     const banned = groupMay(group({ viewer: viewer('banned', 'member') }));
     assert.deepEqual([banned.join, banned.leave, banned.invite, banned.chat], [null, null, false, false]);
 });
+test('someone suspended joins nothing, and still cancels, declines and leaves', () => {
+    const may = (g) => [groupMay(g, true).join, groupMay(g, true).leave];
+    assert.deepEqual(may(group()), [null, null]);
+    assert.deepEqual(may(group({ viewer: viewer('pending', 'member') })), [null, 'cancel']);
+    assert.deepEqual(may(group({ viewer: viewer('invited', 'member') })), [null, 'decline']);
+    assert.deepEqual(may(group({ viewer: viewer('active', 'member') })), [null, 'leave']);
+});
 test("a member leaves and chats; the owner leaves only by giving the group away; the tools are the API's word", () => {
     const m = groupMay(group({ viewer: viewer('active', 'member', { can_invite: true }) }));
     assert.deepEqual([m.join, m.leave, m.chat, m.invite, m.moderate, m.edit, m.remove], [null, 'leave', true, true, false, false, false]);
@@ -114,6 +121,8 @@ test("a member leaves and chats; the owner leaves only by giving the group away;
 test('Settings is a section for those who may edit the group', () => {
     assert.deepEqual(sections(group()), ['timeline', 'about', 'members', 'content']);
     assert.deepEqual(sections(group({ viewer: viewer('active', 'admin', { can_edit: true }) })).at(-1), 'settings');
+    // A suspended owner changes nothing in it and may still delete it there.
+    assert.deepEqual(sections(group({ viewer: viewer('active', 'owner', { can_edit: false, can_delete: true }) })).at(-1), 'settings');
 });
 test('a join counts the member once and gives a member what members may; leaving takes it away', () => {
     const now = joined(group(), 'active');
@@ -184,6 +193,9 @@ test("a row is the item's title (else its summary), who posted it, when, and a l
     assert.equal(contentRow('files', { id: '4', kind: 'video', title: 'Clip' }).href, '/videos/4', 'a file item is shown by its own kind');
     assert.equal(contentRow('events', { id: '5', title: 'Meetup', starts_at: '2027-01-01T18:00:00Z', created_at: 'y' }).at, '2027-01-01T18:00:00Z');
     assert.equal(contentRow('discussions', { id: '6', title: '' }).title, '');
+    // An all-day event in Tokyo begins the day before in UTC: its day is told by its own clocks.
+    assert.equal(contentRow('events', { id: '7', title: 'Day', starts_at: '2027-01-01T15:00:00Z', timezone: 'Asia/Tokyo', all_day: true }).zone, 'Asia/Tokyo');
+    assert.equal(contentRow('posts', { id: '8', title: 'P', created_at: 'x' }).zone, undefined);
 });
 
 test("deleting waits for the group's name, letter case and spaces at the ends aside", () => {

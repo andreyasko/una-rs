@@ -125,7 +125,11 @@ How it holds the line:
   parsed again and copied into the editor node by node. The editor never sets
   a string as markup.
 - **Paste and drop** are taken as plain text; files among them become
-  attachments. Markup from another page never reaches the editor.
+  attachments. Markup from another page never reaches the editor. Where
+  files aren't taken (uploads are off for the site or the member, a post is
+  being edited, a form's field has none), text that comes with a picture of
+  itself, as office apps copy it, is taken as text, and a file alone is
+  answered with "Files can't be added here."
 - Mentions and tags are una-rs's to find in the text (`@handle`, `#tag`).
   While a handle is typed, people who match are offered under the editor
   (`GET /search/profiles`), chosen with the arrows and Enter.
@@ -165,6 +169,8 @@ the start edge, 16 px then 12 px a level), so three levels fit 390 px.
   "Show n new comments", in a polite live region. Nothing on screen moves
   until the reader asks.
 - **Deleting** asks first; the comment leaves and focus goes to the thread.
+  una-rs keeps one that has replies as "Deleted comment", with no words and
+  no author, until its last reply goes, so the replies can still be read.
 - Bodies are plain text in the API and are shown as text.
 
 ### Reactions

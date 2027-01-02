@@ -114,6 +114,41 @@ async fn quotas_are_counted_and_overrides_apply(pool: PgPool) {
     ));
 }
 
+/// A use counted in the transaction of what it's for goes with it.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_use_rolled_back_isnt_counted(pool: PgPool) {
+    let db = Db::from_pool(pool.clone());
+    let account = account(&pool).await;
+    let acl = Acl::new(SPECS);
+    acl.reload(&db).await.unwrap();
+    let used = async || {
+        acl.usage(&db, account, &member(), "posts.create")
+            .await
+            .unwrap()
+            .used
+    };
+
+    let mut tx = pool.begin().await.unwrap();
+    for _ in 0..2 {
+        acl.consume_in(&mut tx, account, &member(), "posts.create")
+            .await
+            .unwrap();
+    }
+    let third = acl
+        .consume_in(&mut tx, account, &member(), "posts.create")
+        .await;
+    assert!(matches!(third, Err(Error::RateLimited { .. })));
+    tx.rollback().await.unwrap();
+    assert_eq!(used().await, 0);
+
+    let mut tx = pool.begin().await.unwrap();
+    acl.consume_in(&mut tx, account, &member(), "posts.create")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(used().await, 1);
+}
+
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn roles_can_be_assigned_with_expiry(pool: PgPool) {
     let db = Db::from_pool(pool.clone());

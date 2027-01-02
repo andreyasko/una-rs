@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::QueryBuilder;
-use una_content::ViewerCtx;
+use una_content::{Gates, ViewerCtx, ViewerValues, push_visible_by_id};
 use una_core::{Id, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
@@ -82,7 +82,7 @@ pub(crate) async fn about(
 }
 
 /// [`about`] for a reader's context: a viewer's, or a recipient's as a
-/// job sees it (`recipient_ctx`, the audience alone).
+/// job sees it (`recipients::recipient_ctx`, the audience alone).
 pub(crate) async fn about_for(
     state: &AppState,
     ctx: &ViewerCtx,
@@ -149,9 +149,10 @@ async fn load_seen(state: &AppState, ctx: &ViewerCtx, ids: Vec<i64>) -> Result<H
          WHERE o.id = ANY(",
     );
     query.push_bind(ids).push(") AND ");
-    una_content::push_visible(&mut query, "o", ctx);
+    let (viewer, gates) = (ViewerValues::Bound(ctx), state.ext::<Gates>());
+    push_visible_by_id(&mut query, "o", viewer, &gates);
     query.push(" AND (cm.id IS NULL OR (t.id IS NOT NULL AND ");
-    una_content::push_visible(&mut query, "t", ctx);
+    push_visible_by_id(&mut query, "t", viewer, &gates);
     query.push("))");
     Ok(query
         .build_query_as::<Seen>()

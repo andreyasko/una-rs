@@ -161,6 +161,14 @@ The bar under an item, in a feed and on its page, and under a comment
   a reaction" beside it. What a finger or the keyboard opened, a mouse passing
   over doesn't close; what a mouse opened never takes focus or gives it. These
   are NEO's timings; UNA waits 800 ms and closes after 1000.
+- **Where no reaction may be given** (reactions are off for the site, or the
+  viewer's role has none), one's own can still be taken back, by its button;
+  with none of one's own, the count stands alone with React's icon and opens
+  who reacted. A count of none draws nothing. An open page follows the site's
+  switch: what an item said of its viewer holds only while `/me` agrees
+  (`denied`, `web/src/app/session.ts`), for reactions, votes and comments;
+  what the page holds is asked again after `/me`, so what was answered
+  while they were off comes back once they are on.
 - **On** (a reaction or a vote given): the segment takes the soft fill and the
   pill's own edge the accent, all round (the danger colour for a vote down); a
   segment inside a group has no edge of its own.
@@ -205,6 +213,9 @@ Ask what the choice changes (UI SDK's
   edge says it's on and can be turned off, which a chosen tab never is.
   `sm` is for tabs inside a card or a panel. A tab may have an icon before its
   label and a count after it (`.u-tab-count`).
+- **One panel at a time.** The panel being left goes as the new one comes, with
+  no way out of its own: UI SDK would keep it until every transition in it has
+  ended, with the new one under it, which then jumps up (`ui.css`).
 - **Pages use links, not UI SDK.** Tabs that are pages are on pages guests
   open first, so they stay plain links that the router follows, and the
   current one is `aria-current="page"`. UI SDK's route tabs would load its
@@ -386,8 +397,8 @@ frame is 16:9, the shape every card gives a cover, and always filled.
    an avatar sets `width`, `height`, `inline-size` or `block-size` (or their
    `min-`/`max-`) to a number rather than a token, or a rule sets
    `--tab-icon` to a number;
-5. a source other than `frame/icon.tsx` imports `icons.gen` to draw icons
-   itself.
+5. a source other than `frame/icon.tsx` and `frame/nav-icon.tsx` imports
+   `icons.gen` or `icons-more.gen` to draw icons itself.
 
 Exceptions are explicit: a JSX control in `ALLOW` in the script, with why (a
 picture that opens a viewer, Studio's permission grid, the navigation's rows,
@@ -404,7 +415,8 @@ Every icon, avatar, row and popup width is a token from `tokens.css`, never
 a number typed where it is used, so one change moves every place and compact
 density follows by itself:
 
-- **Icons** are `Icon` (`frame/icon.tsx`), which has no size of its own: the
+- **Icons** are `Icon` (`frame/icon.tsx`; the navigation alone takes it from
+  `frame/nav-icon.tsx`, with its own icons), which has no size of its own: the
   slot that holds it sizes it. A button sizes its icon by the button's size
   (the table above); a menu row's slot (`.u-menu-row-icon`) and a tab beside
   their words take a regular control's (24 px) at 44 px (40 compact) and
@@ -426,7 +438,26 @@ density follows by itself:
   drive the same menus over WebMCP. `E2E_ONLY=layout` fails when a part
   measures other than its token in either density. A new shared component
   (a menu, a popover, a row) gets the same: its own code in `/ui`, both
-  densities, measured.
+  densities, measured, as the sidebar's Create row and the menu beside it
+  (`frame/create.tsx`) are.
+
+## Scrollbars
+
+What scrolls inside the page has one of two bars (29 December 2026); the page's own stays the browser's.
+
+- **A rounded box draws its own** (`ui/scrollbar.tsx`), as UNA's popups and its Studio's blocks do: a 4 px track and
+  thumb 2 px in from the box's edge, which run round its corners with it. The browser's bar is square there, cuts the
+  corners off and takes room from the rows. Every popup, dialog, sheet and drawer of `src/ui/` has it, and so have the
+  command palette's list and Studio's settings navigation. A new box takes `<ScrollBar />` as its last child, and
+  that is all: it hides the browser's bar, needs no class and takes no room in the box, whatever its layout.
+- It shows while the pointer or the focus is in the box or the box scrolls, and the whole time the palette is open; a
+  box whose content fits has none. A mouse can drag it. The box scrolls by wheel, finger and keyboard as before, so
+  it is hidden from screen readers. In a right-to-left page it is at the left.
+- **Every other box** (the messenger's columns, tables, code) has the browser's thin bar in the same greys, from one
+  rule in `app.css`; a strip that hides its bar still does.
+- The greys are `--scroll-track` and `--scroll-thumb`, UNA's Studio's, with a stronger thumb for more contrast.
+- `/ui/overlays` shows both, and `E2E_ONLY=layout` checks where the bar is, in both directions, that it goes to the end
+  with what scrolls, and that a mouse drags it.
 
 ## Busy effects: the beam and the orb
 
@@ -523,14 +554,12 @@ Aligned `web/` with UNA PHP Artificer (`template/css/tailwind.css`) and NEO
    Settings (`src/settings/account.tsx`). Scoped strictly inside
    `@media (pointer: fine)` in `tokens.css` so coarse touch devices never drop
    below 44 px tap targets:
-   - **Controls:** UNA's compact steps (`24 / 32 / 36 / 44 / 52`, meeting
-     WCAG 2.2 AA 24×24 minimum): the small ones 4 px down, the regular and
-     larger ones 8 px or more, as UNA's `html[data-density="compact"]`.
-   - **Avatars:** `16 / 24 / 32 / 36 / 56 / 80 / 128 / 256`, the row tier
-     locked to the controls.
+   - **Controls and avatars:** the compact columns of the tables in "The set",
+     above: every control 4 px down, the smallest at WCAG 2.2 AA's 24×24
+     minimum, and the avatars of rows locked to them.
    - **Typography & spacing:** text at 15/16 of standard (`13 / 15 / 17 / 22 / 28 / 34 px`, a block's title `19 px`) over a `12 px` readable floor (for
      WCAG legibility and Cyrillic clarity), even compact spacing (`4 / 6 / 10 /
-     12 / 16 / 24 / 36 px`), and tighter chrome (`--bar-height: 48px`,
+     12 / 16 / 24 / 36 px`), and tighter chrome (`--bar-height: 56px`,
      `--card-pad: 12px`, `--radius-card: 16px`, `--radius-popup: 16px`, `--radius-row: 10px`).
 
 Documented visually with interactive specimens and sketch diagrams in the

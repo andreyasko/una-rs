@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE jobs j SET run_at = w.wake_at\n             FROM unnest($1::bigint[], $2::bigint[]) AS t (job, workflow)\n             JOIN workflows w ON w.id = t.workflow\n             WHERE j.id = t.job AND w.status = 'waiting' AND w.wake_at > now()\n               AND j.unique_key = 'wf:' || w.id || ':wake:' || w.wait_step",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d2c4df71513591f5b0ae1d563d54b2eb51f46933fcbd725483af4d1c30e66ffb"
+}

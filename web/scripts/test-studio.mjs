@@ -23,6 +23,9 @@
 // - src/studio/bulk.ts sends a write for each row picked a few at a time and
 //   lets them all finish, so one failure neither hides the others' outcome nor
 //   leaves writes on their way; Cancel in the confirm dialog sends no more.
+// - src/studio/paged.ts keeps only the last answer asked for: a slow one for
+//   a filter left since doesn't replace the rows of the one chosen; and it
+//   reads on from the cursor a page gave.
 //
 //   node scripts/test-studio.mjs
 
@@ -47,6 +50,7 @@ const { canOpenStudio } = await import('../src/app/studio-access.ts');
 const { findPlural, missingForms, pluralTemplate } = await import('../src/studio/plurals.ts');
 const { keysAsSent } = await import('../src/studio/block-keys.ts');
 const { sendEach } = await import('../src/studio/bulk.ts');
+const { paged } = await import('../src/studio/paged.ts');
 
 let failed = 0;
 function expect(name, ok, observed) {
@@ -81,6 +85,50 @@ function expect(name, ok, observed) {
     });
     expect('a confirmation closed sends no more', closed.sent.length <= 4 && closed.left === 0 && closed.failure?.error.dismissed === true, closed);
     expect('nothing picked sends nothing', (await sendEach([], () => Promise.reject(new Error('sent')))) === null);
+}
+
+// ---------- A list read a page at a time ----------
+{
+    const real = globalThis.fetch;
+    const asked = [];
+    globalThis.fetch = (url) => new Promise((resolve, reject) => {
+        const at = new URL(url, 'http://una.test');
+        asked.push({
+            query: at.searchParams.toString(),
+            answer: (items, next_cursor = null) => resolve(Response.json({ items, next_cursor })),
+            fail: () => reject(new TypeError('offline')),
+        });
+    });
+    let status = 'pending';
+    const list = paged('/admin/agents/approvals', () => ({ limit: '20', status }));
+    const seen = () => ({ items: list.items(), next: list.next(), busy: list.busy(), error: !!list.error() });
+    const pending = list.reload();
+    status = 'rejected';
+    const rejected = list.reload();
+    asked[1].answer(['r1', 'r2'], 'c1');
+    await rejected;
+    asked[0].answer(['p1']);
+    await pending;
+    expect('a slow answer for the filter left does not replace the one chosen', seen().items.join() === 'r1,r2' && seen().next === 'c1' && !seen().busy, seen());
+    const more = list.more();
+    expect('the next page is asked from the cursor, with the same filter', asked[2].query === 'limit=20&status=rejected&cursor=c1' && list.busy(), asked[2].query);
+    asked[2].answer(['r3']);
+    await more;
+    expect('and added to the rows, with no more after the last', seen().items.join() === 'r1,r2,r3' && seen().next === null, seen());
+    const late = list.reload();
+    status = 'approved';
+    const last = list.reload();
+    asked[4].answer(['a1'], 'c2');
+    await last;
+    asked[3].fail();
+    await late;
+    expect('a request left that fails says nothing', seen().items.join() === 'a1' && !seen().error, seen());
+    status = 'cancelled';
+    const lost = list.reload();
+    asked[5].fail();
+    await lost;
+    expect('a list that did not come offers no more of the one before', seen().error && seen().next === null, seen());
+    globalThis.fetch = real;
 }
 
 expect('1,5 is one and a half', parseNumber('1,5').value === 1.5, parseNumber('1,5'));

@@ -1,9 +1,9 @@
 /**
- * The sidebar's Create button, at its foot under Search: the add menu's
- * items (`GET /layout/navigation`'s `add`, UNA's Plus menu) in a menu whose
- * code its press loads (create-menu.tsx), as the account menu's does.
- * Words and an icon; the icon alone, square, where the sidebar is icons
- * alone. Nothing when the viewer can make nothing here (a guest, a site
+ * The sidebar's Create row, at its foot under Search: the add menu's
+ * items (`GET /layout/navigation`'s `add`, UNA's Plus menu) in a menu beside
+ * the sidebar, whose code its press loads (create-menu.tsx), as the account
+ * menu's does. A row as the others are, with a chevron at its end; the icon
+ * alone where the sidebar is icons alone. Nothing when the viewer can make nothing here (a guest, a site
  * that emptied the menu).
  *
  * It comes in the sidebar edge's chunk (rail-edge.tsx), as the navigation's
@@ -23,7 +23,7 @@ const menuCode = pressed(() => import('./create-menu'));
 
 /** Lucide's `plus`, drawn here rather than in the navigation's icons (icons.gen.ts), which every first view loads. */
 const Plus = (): JSX.Element => (
-    <svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M5 12h14" />
         <path d="M12 5v14" />
     </svg>
@@ -34,7 +34,9 @@ export function Create(d: Deps): JSX.Element {
     const label = () => t('web.nav.create');
     const face = () => (
         <>
-            <Plus />
+            <span class="nav-icon">
+                <Plus />
+            </span>
             <span class="nav-label">{label()}</span>
         </>
     );
@@ -49,7 +51,7 @@ export function Create(d: Deps): JSX.Element {
                 fallback={
                     <button
                         type="button"
-                        class="button primary rail-create"
+                        class="u-tab nav-item rail-create"
                         aria-label={label()}
                         title={folded() ? label() : undefined}
                         aria-haspopup="menu"

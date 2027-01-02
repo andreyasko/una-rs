@@ -29,7 +29,7 @@
  *
  * Bodies are plain text, as the API has them: shown as text, never as HTML.
  */
-import { createEffect, createSignal, For, Show, onCleanup } from 'solid-js';
+import { createEffect, createSignal, flush, For, Show, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Problem } from '../app/api';
 import { t } from '../app/i18n';
@@ -38,13 +38,13 @@ import { problemText } from '../app/problems';
 import { hold, onChange } from '../app/realtime';
 import { queue } from '../app/send';
 import { useLocation } from '../app/router';
-import { activeProfile, can, me } from '../app/session';
+import { activeProfile, can, denied, me } from '../app/session';
 import { Byline } from '../blocks/parts';
 import { When } from '../member/parts';
 import * as api from './api';
 import { ItemBar } from './actions';
 import { tell } from './bus';
-import { appended, commentAt, emptyThread, merged, removed, replaced, sending, sent, shown, unsent, type Thread as Level } from './state';
+import { appended, commentAt, emptyThread, merged, placeholder, removed, replaced, sending, sent, shown, unsent, type Thread as Level } from './state';
 import { fieldWords, refusalWords } from './words';
 import './social.css';
 
@@ -216,8 +216,11 @@ function Box(props: {
     value?: string;
     ui: string;
     autofocus?: boolean;
+    hidden?: boolean;
     onSubmit: (body: string) => Promise<unknown>;
     onCancel?: () => void;
+    /** Whether something is written in it. */
+    onWritten?: (written: boolean) => void;
 }): JSX.Element {
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal<unknown>(null);
@@ -237,6 +240,7 @@ function Box(props: {
         area.value = '';
         try {
             await props.onSubmit(body);
+            props.onWritten?.(!!area.value);
         } catch (e) {
             if (area) {
                 area.value = kept;
@@ -253,6 +257,7 @@ function Box(props: {
         <form
             class="thread-box"
             data-ui={props.ui}
+            hidden={props.hidden}
             onSubmit={(e) => {
                 e.preventDefault();
                 void submit();
@@ -274,6 +279,7 @@ function Box(props: {
                 placeholder={props.label}
                 aria-invalid={fieldError() ? 'true' : undefined}
                 aria-describedby={fieldError() ? `${id}-error` : undefined}
+                onInput={(e) => props.onWritten?.(!!e.currentTarget.value)}
                 onKeyDown={(e) => {
                     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                         e.preventDefault();
@@ -395,17 +401,27 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
         setOpen(next);
         if (next && !below.loaded()) void below.more();
     };
+    /** The reply's box has words in it; they are on their way. */
+    const [written, setWritten] = createSignal(false);
+    const [sending, setSending] = createSignal(false);
+    const closeReply = () => {
+        setReplying(false);
+        setWritten(false);
+    };
     const reply = async (body: string) => {
         setOpen(true);
-        setReplying(false);
+        // Out of sight as it is sent, not gone: a refusal brings it back with its words and why.
+        setSending(true);
         // What is there is read first, so the new reply lands after it.
-        if (!below.loaded() && c().replies > 0) await below.more();
         try {
+            if (!below.loaded() && c().replies > 0) await below.more();
             await below.add(body, activeProfile());
             props.within.replace({ ...c(), replies: c().replies + 1 });
-        } catch (e) {
-            setReplying(true);
-            throw e;
+            closeReply();
+        } finally {
+            setSending(false);
+            // Drawn first: words and focus go back into it.
+            flush();
         }
     };
     let row: HTMLLIElement | undefined;
@@ -455,20 +471,30 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
                             onEdit={() => setEditing(true)}
                             remove={() => api.deleteComment(c().id)}
                             onRemoved={() => {
-                                props.within.remove(c().id);
-                                props.onRemoved();
+                                // With replies it keeps its place, as una-rs keeps it: no words, nor who wrote them.
+                                if (c().replies > 0) {
+                                    props.within.replace(placeholder(c()));
+                                    // Drawn first: the menu that had focus is gone with it.
+                                    flush();
+                                    if (row) row.tabIndex = -1;
+                                    row?.focus();
+                                } else {
+                                    props.within.remove(c().id);
+                                    props.onRemoved();
+                                }
                             }}
                         >
-                            <Show when={viewer().can_comment}>
-                                <button type="button" class="button bordered pill mini" data-ui="reply" aria-expanded={replying() ? 'true' : 'false'} onClick={() => setReplying(!replying())}>
+                            <Show when={viewer().can_comment && !denied('social.comment')}>
+                                <button type="button" class="button bordered pill mini" data-ui="reply" aria-expanded={replying() ? 'true' : 'false'} onClick={() => (replying() ? closeReply() : setReplying(true))}>
                                     {t('web.thread.reply')}
                                 </button>
                             </Show>
                         </ItemBar>
                     )}
                 </Show>
-                <Show when={replying()}>
-                    <Box label={t('web.thread.reply_to', { name: c().author?.display_name ?? '' })} submit={t('web.thread.reply')} ui="reply-box" autofocus onSubmit={reply} onCancel={() => setReplying(false)} />
+                {/* As the thread's own box: comments switched off for the site take it, unless there are words in it to keep. */}
+                <Show when={replying() && (!denied('social.comment') || written())}>
+                    <Box label={t('web.thread.reply_to', { name: c().author?.display_name ?? '' })} submit={t('web.thread.reply')} ui="reply-box" autofocus hidden={sending()} onWritten={setWritten} onSubmit={reply} onCancel={closeReply} />
                 </Show>
             </div>
             <Show when={c().replies > 0 || below.level().entries.length > 0}>
@@ -478,7 +504,10 @@ function Row(props: { comment: Comment; pending: boolean; target: string; within
             </Show>
             <Show when={open()}>
                 <List level={below} target={props.target} nested refreshers={props.refreshers} openers={props.openers} onRemoved={() => {
-                    props.within.replace({ ...c(), replies: Math.max(0, c().replies - 1) });
+                    const left = Math.max(0, c().replies - 1);
+                    // A placeholder goes with its last reply.
+                    if (c().deleted && !left) return props.within.remove(c().id), props.onRemoved();
+                    props.within.replace({ ...c(), replies: left });
                     props.onRemoved();
                 }} />
             </Show>
@@ -523,6 +552,7 @@ export function Thread(props: {
     if (!props.first) void top.more();
     const refreshers = new Set<() => void>();
     const openers: Openers = new Map();
+    const [written, setWritten] = createSignal(false);
     let section: HTMLElement | undefined;
     let end: HTMLDivElement | undefined;
 
@@ -624,8 +654,9 @@ export function Thread(props: {
                     </button>
                 </Show>
             </div>
-            <Show when={props.canComment ?? can('social.comment')}>
-                <Box label={t('web.thread.write')} submit={t('web.thread.send')} ui="comment-box" onSubmit={(body) => top.add(body, activeProfile())} />
+            {/* Comments switched off for the site take an open page's box too, unless there are words in it to keep. */}
+            <Show when={((props.canComment ?? can('social.comment')) && !denied('social.comment')) || written()}>
+                <Box label={t('web.thread.write')} submit={t('web.thread.send')} ui="comment-box" onWritten={setWritten} onSubmit={(body) => top.add(body, activeProfile())} />
             </Show>
         </div>
     );

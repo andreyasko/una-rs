@@ -1,7 +1,7 @@
 /**
  * The navigation on phones whose site lays it out vertically (app/navigation.ts): the sidebar's menu in a drawer
  * from the start edge, opened by the top bar's menu button. The site at its head, the menu as the sidebar's vertical
- * capsule tabs, then what the member can make (the add menu, as the sidebar's Create button has it); a press on one
+ * capsule tabs, then what the member can make (the add menu, as the sidebar's Create row has it); a press on one
  * follows it and closes the drawer. Escape, the close icon or a press outside close it,
  * and focus goes back to the button. UI SDK's dialog behind the wrapper (ui/dialog.tsx). Lazy: its code comes with
  * the first press.
@@ -11,6 +11,8 @@ import type { JSX } from '@solidjs/web';
 import { t } from '../app/i18n';
 import { navigation } from '../app/navigation';
 import { Drawer as Root } from '../ui/dialog';
+// The whole set of icons: what the member can make has some the navigation's own lacks.
+import './icon';
 import { usable } from './links';
 import { Item, RAIL_TABS, withStudio } from './nav';
 

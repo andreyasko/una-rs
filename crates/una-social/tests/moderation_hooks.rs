@@ -1,5 +1,6 @@
 //! What a kind's module is told when a moderator deletes or rejects one of
-//! its items through a report (`una_social::ModerationHooks`).
+//! its items, through a report or in the queue
+//! (`una_social::ModerationHooks`).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -160,6 +161,35 @@ async fn a_kind_hears_what_moderators_do_to_its_items(pool: PgPool) {
         ),
     ];
     assert_eq!(*told.0.lock().unwrap(), expected);
+
+    // One that waits is rejected in the queue, once.
+    told.0.lock().unwrap().clear();
+    let waiting = item(&app, &ana, "note").await;
+    sqlx::query("UPDATE content SET moderation = 'pending' WHERE id = $1")
+        .bind(waiting.get())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let decide = format!("/api/v1/moderation/content/{waiting}");
+    let reject = json!({ "decision": "reject" });
+    app.post(&decide, &bob.auth, reject.clone())
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "permission_denied");
+    app.post(&decide, &mod_.auth, reject.clone())
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    app.post(&decide, &mod_.auth, reject)
+        .await
+        .assert_problem(StatusCode::CONFLICT, "not_pending");
+    assert_eq!(
+        *told.0.lock().unwrap(),
+        [(
+            "rejected",
+            waiting,
+            ContentState::Published,
+            Moderation::Rejected
+        )]
+    );
 
     // A kind that installs none is changed all the same.
     let other = item(&app, &ana, "sketch").await;

@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.email::text AS \"email!\", a.locale,\n                  a.status = 'active' AND a.email_verified_at IS NOT NULL AS \"reachable!\",\n                  (SELECT p.display_name FROM profiles p\n                   WHERE p.account_id = a.id AND p.kind = 'person' AND p.status <> 'deleted'\n                   ORDER BY p.id LIMIT 1) AS name\n           FROM accounts a WHERE a.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "locale",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "locale"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "reachable!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "26d36dbb815a08d1940b6fbbf33a1f280eabfaa553333e96b6fe82ab2b56191b"
+}

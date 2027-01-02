@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE jobs\n         SET status = 'queued', attempts = 0, last_error = NULL,\n             run_at = COALESCE((SELECT wake_at FROM workflows WHERE id = $2), now()),\n             locked_by = NULL, locked_until = NULL, updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1b8b09fdfe5abdffd297b7c0cf6e48394d0b8141e9fc35682e342b3dc4851b69"
+}

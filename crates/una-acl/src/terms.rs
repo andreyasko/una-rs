@@ -111,9 +111,9 @@ pub async fn prolong_profile_role_in(
     // profile is locked so that two terms for it add up even when neither
     // finds a row to lock below; `NO KEY UPDATE` leaves rows that refer to
     // the profile free to be written.
-    sqlx::query_scalar!(
-        "SELECT 1 AS one FROM profiles
-         WHERE id = $1 AND kind IN ('person', 'organization') FOR NO KEY UPDATE",
+    let now = sqlx::query_scalar!(
+        r#"SELECT now() AS "now!" FROM profiles
+           WHERE id = $1 AND kind IN ('person', 'organization') FOR NO KEY UPDATE"#,
         profile.get(),
     )
     .fetch_optional(&mut *conn)
@@ -130,7 +130,7 @@ pub async fn prolong_profile_role_in(
     .await?;
     if held.as_ref().is_some_and(|h| h.expires_at.is_none()) {
         return Ok(Prolonged {
-            starts_at: Utc::now(),
+            starts_at: now,
             ends_at: None,
         });
     }
@@ -177,9 +177,9 @@ pub async fn hold_profile_role_until_in(
     role: &str,
     until: DateTime<Utc>,
 ) -> Result<Prolonged> {
-    sqlx::query_scalar!(
-        "SELECT 1 AS one FROM profiles
-         WHERE id = $1 AND kind IN ('person', 'organization') FOR NO KEY UPDATE",
+    let now = sqlx::query_scalar!(
+        r#"SELECT now() AS "now!" FROM profiles
+           WHERE id = $1 AND kind IN ('person', 'organization') FOR NO KEY UPDATE"#,
         profile.get(),
     )
     .fetch_optional(&mut *conn)
@@ -192,7 +192,6 @@ pub async fn hold_profile_role_until_in(
     )
     .fetch_optional(&mut *conn)
     .await?;
-    let now = Utc::now();
     let from = match &held {
         Some(h) => match h.expires_at {
             None => {

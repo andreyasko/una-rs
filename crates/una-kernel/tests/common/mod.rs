@@ -8,9 +8,13 @@ use una_db::Db;
 use una_kernel::{AppState, Config, Kernel, KernelOptions, Module, Registry};
 
 pub async fn kernel(pool: &PgPool, modules: Vec<Arc<dyn Module>>) -> Kernel {
+    kernel_with(Config::for_tests(), pool, modules).await
+}
+
+pub async fn kernel_with(config: Config, pool: &PgPool, modules: Vec<Arc<dyn Module>>) -> Kernel {
     let registry = Registry::build(&modules).unwrap();
     Kernel::new(
-        Config::for_tests(),
+        config,
         registry,
         Db::from_pool(pool.clone()),
         KernelOptions::default(),

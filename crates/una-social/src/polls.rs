@@ -529,6 +529,9 @@ async fn add_poll(
     if item.kind == "comment" {
         return Err(Error::forbidden("polls_not_allowed").into());
     }
+    if let Some(spec) = state.ext::<crate::kind::Specs>().get(&item.kind) {
+        crate::kind::check_author(&state, &viewer, &spec, &item).await?;
+    }
     let mut tx = state.db().rw().begin().await?;
     create_poll(&mut tx, &state, id, &request, "poll").await?;
     tx.commit().await?;

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workflow_steps (workflow_id, step_key, status, attempts)\n         VALUES ($1, $2, 'waiting', 1)\n         ON CONFLICT (workflow_id, step_key) DO UPDATE SET\n             status = 'waiting',\n             error = NULL\n         WHERE workflow_steps.status <> 'completed'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "33a9a3ba4cef8fd7a2db62c50a4dc7590a5bcaf75ef6adb97d8d922fb2d8e913"
+}

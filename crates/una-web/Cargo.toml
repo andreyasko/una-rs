@@ -27,6 +27,7 @@ chrono = { workspace = true }
 form_urlencoded = { workspace = true }
 futures = { workspace = true }
 include_dir = { version = "0.7.4", optional = true }
+jiff = { workspace = true }
 metrics = { workspace = true }
 minijinja = { workspace = true, features = ["macros"] }
 percent-encoding = { workspace = true }
@@ -41,6 +42,8 @@ tracing = { workspace = true }
 utoipa = { workspace = true }
 
 [dev-dependencies]
+una-acl = { workspace = true }
+una-admin = { workspace = true }
 una-db = { workspace = true }
 una-layout = { workspace = true }
 una-server = { workspace = true }

@@ -66,7 +66,7 @@ async fn received_by(
 ) -> Result<()> {
     // What it may see now, by the audience alone, as its notifications are
     // written and mailed.
-    let Some(ctx) = crate::recipient_ctx(state, profile).await? else {
+    let Some(ctx) = crate::recipients::recipient_ctx(state, profile).await? else {
         return Ok(());
     };
     let mut after: Option<(chrono::DateTime<chrono::Utc>, i64)> = None;
@@ -76,7 +76,7 @@ async fn received_by(
                       object_id AS "object_id: Id", data, read_at, channels, created_at, updated_at
                FROM notifications
                WHERE recipient_id = $1
-                 AND ($2::timestamptz IS NULL OR (updated_at, id) < ($2, $3))
+                 AND (updated_at, id) < (COALESCE($2::timestamptz, 'infinity'), $3)
                ORDER BY updated_at DESC, id DESC LIMIT $4"#,
             profile.get(),
             after.map(|a| a.0),

@@ -51,7 +51,7 @@ export function AccountSection(props: { me: Me }): JSX.Element {
                     {t('web.settings.appearance.note')}
                 </p>
                 <Loading>
-                    <AccessChoices name="settings" />
+                    <AccessChoices />
                 </Loading>
                 <p class="muted small" id="density-note">
                     {t('web.display.density.note')}

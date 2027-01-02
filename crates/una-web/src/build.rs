@@ -14,6 +14,7 @@ use axum::http::HeaderValue;
 use bytes::Bytes;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use una_kernel::digest::hex;
 
 use crate::csp;
 
@@ -472,10 +473,6 @@ fn file(path: &str, body: Bytes, digest: &[u8]) -> File {
 fn weak_tag(hex: &str) -> HeaderValue {
     HeaderValue::from_str(&format!("W/\"{hex}\""))
         .unwrap_or_else(|_| HeaderValue::from_static("W/\"\""))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// By extension: what a Vite build and its `public/` folder hold.

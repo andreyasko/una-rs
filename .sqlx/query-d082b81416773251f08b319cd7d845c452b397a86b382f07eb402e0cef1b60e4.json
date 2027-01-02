@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workflows\n             SET status = CASE WHEN wait_kind IS NULL THEN 'running'::workflow_status\n                               ELSE 'waiting'::workflow_status END,\n                 job_died = false, error = NULL, finished_at = NULL, updated_at = now()\n             WHERE id = ANY($1) AND status = 'failed' AND job_died",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d082b81416773251f08b319cd7d845c452b397a86b382f07eb402e0cef1b60e4"
+}

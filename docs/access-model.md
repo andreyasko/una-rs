@@ -103,7 +103,7 @@ account is Master; Master can't be granted and its actions can't be edited.
   needs, and a site keeps an owner (see "Studio roles (per account)").
   `admin.manage` is gone. Since A1 the last permanent admin (active,
   `admin` with no end date) can't be revoked, given an end date or
-  deleted, through the API or the CLI (`una_acl::keep_a_permanent_admin`);
+  deleted, through the API or the CLI (`una_acl::keep_a_permanent_admin_of`);
   A3 keeps the last owner the same way.
 - **The audit (A6)** covers Studio changes, CLI role changes (`"by":
   "cli"`), imports' owner changes, moderation decisions, staff edits and
@@ -146,7 +146,27 @@ account is Master; Master can't be granted and its actions can't be edited.
 - Derived, never granted: `guest`, `account`, `unconfirmed`, `pending`,
   `suspended`, `member`. Account status (suspended, unverified email)
   applies to every profile of the account; profile status (pending,
-  suspended) applies to that profile only.
+  suspended) applies to that profile only. `suspended` holds only what a
+  module declares for it, which is the contact form (`contact.send`): a
+  site can take that away and add nothing. Whoever is limited this way
+  changes what they wrote only where they could write it now, whichever of
+  their profiles they act as (`Acl::check_change_own`,
+  `una_social::kind::check_author`); acting as one that holds the kind's
+  edit-any permission, they change it as staff. They may always delete it, or
+  take a poll or a link's preview out of it. A role in a group lets them moderate
+  no content there while it lasts (`Contexts::moderates`), and neither it
+  nor being a conversation's owner lets them run it: its settings, members,
+  pictures and tabs, and others' messages (`check_runs` in `groups` and in
+  `messages`). They may still leave, and an owner may give the group away
+  or delete it, as deleting their profile needs. Someone suspended also
+  shows nothing new of themselves: not in their profile's name, texts,
+  pictures or tabs (`una_identity::check_shows`, asked of the profile
+  changed too, so acting as another doesn't get around it), nor by joining a
+  group, answering an event, typing, or going back into a group's or an
+  event's talk they left (`RoleSet::check_not_suspended`). They may clear
+  what is there, choose who sees it, and leave what they are in. An account
+  sees its own profile, its fields and whom it is tied to whatever its
+  standing, and someone waiting for approval completes theirs.
 - Granted, with optional expiry and a queue for paid renewals: `premium`,
   `moderator`, `administrator`, and roles a site adds. Payments (Phase 4)
   grant and renew them on a profile, which is what UNA's paid levels do and
@@ -202,7 +222,11 @@ How A4 built it (21 November):
   making profiles. The quota's size is the most generous of the acting
   profile's roles and the account's, so a premium profile uses its larger
   quota against the same count. Storage is counted per account too
-  (`account_storage`), against the acting roles' limits.
+  (`account_storage`), against the acting roles' limits. Making a group, a
+  profile, a runtime type's item, photos, videos, files or a report counts
+  its use in the transaction that makes it (`Acl::consume_in`), so one that
+  is refused or fails gives the use back. Elsewhere `Acl::consume` counts
+  the attempt.
 - **The admin API and the CLI.** `grantRole` takes `profile` in its body
   and `revokeRole` as a query parameter: one of the account's person or
   organization profiles. Without it `grantRole` gives the role to the
@@ -376,9 +400,9 @@ One registry, declared by modules as today, in three families:
   as `extensions(("x-una-permission" = json!([...])))`: a Studio
   permission, `studio` for any of them, or a member permission (a
   module's categories, `admin.assign_roles`), any one of the list. The
-  checks are `una_admin::require_admin(_change)(_any)`;
-  `una_admin::require_change` keeps taking a module's category permission,
-  Studio or member, as the module names it. Two guardrails hold it:
+  checks are `una_admin::require_admin(_change)(_any)`; a module's
+  categories take `require_admin_change_any` with `studio.content` and the
+  module's own permission. Two guardrails hold it:
   `admin_routes_name_their_permission` (every `/admin/` operation names
   declared permissions, and so may a staff route elsewhere that a Studio
   app calls, by the same rules; `the_permission_guardrail_sees_each_fault`
@@ -394,7 +418,7 @@ One registry, declared by modules as today, in three families:
   | `studio.content` | `use content`: content modules | the content modules' settings groups (`posts`, `discussions`, `groups`, `events`, `messages`, `photos`, `videos`, `files`, `albums`) through `listSettings` and `updateSettings`; with `posts.manage_categories` or `discussions.manage_categories`: the modules' category routes |
   | `studio.users` | `use users`: accounts | with `admin.assign_roles`: `listAccounts`, `grantRole`, `revokeRole` (the staff roles need `studio.users`); with `studio.configuration` and `admin.assign_roles`: `listRoles`; members' orders: `listPaymentOrders`, `getPaymentOrder`, and `refundPaymentOrder` (a change: a recent confirmation, audited about the buyer) |
   | `studio.configuration` | `use configuration`: settings, permissions and roles builders, agents | `listSettings`, `updateSettings` (every group), `listPermissions`, `setGrant`, `resetGrant`, `createRole`, `updateRole`, `deleteRole`, `/admin/agents/*` (12) |
-  | `studio.extensions` | `use extensions`: audit, notifications, timeline, invitations | `listAudit`, `listNotificationDefaults`, `updateNotificationDefaults`; the `timeline` and `invites` settings groups through `listSettings` and `updateSettings`; with `invites.manage`: `listInviteRequests`, `decideInviteRequest` (outside `/admin/`, named and checked as admin routes are) |
+  | `studio.extensions` | `use extensions`: audit, notifications, timeline, invitations, contact | `listAudit`, `listNotificationDefaults`, `updateNotificationDefaults`; the `timeline`, `invites` and `contact` settings groups through `listSettings` and `updateSettings`; with `invites.manage`: `listInviteRequests`, `decideInviteRequest` (outside `/admin/`, named and checked as admin routes are) |
   | `studio.integrations` | `use integrations` | with `studio.configuration`: `listSignInProviders`; the `sign_in` settings group through `listSettings` and `updateSettings` |
   | `studio.roles` | `manage roles` | `/admin/studio/roles*`, `listStudioPermissions`, `grantStudioRole`, `revokeStudioRole` |
   | `studio.apps` | `manage apps`: launcher, enable and uninstall | `setModule`, `setLauncherOrder`, `featureApp`, `unfeatureApp` |
@@ -544,6 +568,9 @@ How A5 built it (22 November):
   hold a sensitive permission, so nobody else pays a query.
 - **The predicate has no staff clause.** `push_visible` is the audience
   rule and the author's own items, for everyone; `content.view_any` is gone.
+  An item behind a gate has the gate's rule in the audience's place
+  ([architecture.md](architecture.md#who-sees-what)), with no clause for
+  staff either: they open one by id in the ways below, audited the same.
   Lists, feeds, search and counts show staff what their audience shows
   them. By id (`una_content::visible`, one query as before) an item is also
   served: waiting, rejected, scheduled or processing to holders of
@@ -643,6 +670,71 @@ How A5 built it (22 November):
   the subject item too: `profile.picture` (which one, and whether it was
   removed), `profile.tab_add`, `profile.tab_edit`, `profile.tab_remove` and
   `profile.tab_order`. The page's own people record nothing.
+- **Pictures of who is gone (24 December).** Deleting a profile, alone or
+  with its account, deletes its avatar and cover: `media.forget_profile`
+  hears `identity.profile_deleted`, takes both off the profile's row and
+  lets the uploads go (`una_media::release_pictures`), in one transaction.
+  They expire in an hour and `media.prune_uploads` deletes them with their
+  stored files within the quarter after. The address `/images/{id}` is `404`
+  as soon as the profile is gone; a browser that fetched the picture may
+  keep its copy for the day the answer allows. An upload something else
+  still shows stays until that lets it go: another of the account's
+  profiles, a group (a group outlives the account that made it), the site's
+  branding, a page's or section's cover, a message. Nothing else is told:
+  the change to the row drops the profile from memory on every node and
+  queues its pages' purge at the CDN (triggers on `profiles`), and an
+  item's stored document (`content_docs`) names its author by id, so what
+  the profile wrote shows no picture from the next read. A deleted profile
+  takes no new picture either: staff get `404`, and the importer skips one
+  that is deleted, or whose account is (`deleted_in_una_rs`). Profiles
+  deleted before this had theirs let go by a migration (docs/upgrade.md,
+  "pictures of deleted profiles").
+- **Deleted items (28 December).** An item or comment someone deletes is
+  out of sight at once, its author's own lists included, and is erased with
+  its files 30 days later, or as many days as the site sets (1 to 365,
+  `social.erase_deleted`). The database dates the deletion, whichever
+  statement makes it. Until then only a report on it shows it, to
+  moderators, and those reads are recorded. An open report on it, or on a
+  comment on it, keeps it until the report is closed, so deleting something
+  doesn't take it from under a moderator; an album stays while a photo in it
+  does. A deleted comment with answers stays without its words, as before.
+  Nothing restores a deleted item, and an import doesn't bring back an
+  erased one. The author's storage limit stops counting its files when it is
+  deleted, not when it is erased: they can no longer reach them to make
+  room.
+- **One upload, several uses (24 December).** An upload may be a message's
+  file and then its author's avatar, or an avatar and then a post's
+  attachment. It goes when the last thing showing it lets it go, whichever
+  that is: a message deleted or erased, an attachment taken off an item, an
+  item deleted for good, a picture replaced. The database's `media_held`
+  lists what else may show an upload, and is asked everywhere one is let go
+  (`una_media::release_pictures`, and the triggers `message_media_released`
+  and `media_orphaned`), with the upload's row locked. `deleteMedia` asks it
+  too, and refuses its uploader (`404`) while anything uses the upload or a
+  module has claimed it. A new column that
+  names an upload not attached to an item is added there. Sharing isn't
+  refused instead: that would not keep the uploads sites already share, and
+  each place that takes an upload would have to know all the others. Two
+  orders are refused, as before: a message doesn't take an upload something
+  keeps already, and a profile doesn't take one attached to an item.
+- **Imports keep deletions (24 December).** A profile deleted here on its
+  own stays deleted on every later import, and its fields, ties,
+  memberships, levels, marks and pictures aren't brought again
+  (`people::gone` in the importer is the one test of it), nor is anything
+  UNA has of its writing that no run had brought. What was erased with
+  `delete_content`, here or by `POST /me/delete`, stays erased while UNA
+  still has it: an item the importer remembers bringing and that has no
+  row was deleted here (`content::gone`), and nothing UNA has on it is
+  brought. The same goes for a group and what was posted in it. An account
+  a full import deletes, as UNA no longer has it, loses what one deleted
+  by its member does: both go through
+  `una_identity::deletion::erase_accounts_in`, which takes the email, the
+  password, the second factor and the sessions, hides the profiles, erases
+  their fields and publishes `identity.profile_deleted` for each, in the
+  caller's transaction. Who may go is the caller's to check: `POST
+  /me/delete` refuses the last admin and last owner, and the importer keeps
+  them. The importer deletes no content of the account's
+  (`parity/EXPECTED_DIFFS.md`, "Deleted in una-rs").
 - **Sensitive grants are owners'.** `setGrant` of a sensitive permission
   and `createRole` copying one are owners' alone (`403 owners_only`), and
   never to `guest`, `account`, `unconfirmed`, `pending`, `suspended` or
@@ -818,6 +910,10 @@ How A6 built it (22 November):
     then; so do the invitation it joined by, the request behind that, and
     the addresses its profiles sent invitations to. One that wasn't
     confirmed may be someone else's, and what names it stays.
+  - What it wrote to the site through the contact form while signed in
+    goes (`contact.forget_account`), and an email of it still waiting isn't
+    sent. What a guest wrote names no account: it goes after 30 days, as
+    all of it does (`contact.prune_messages`).
   - Its roles, quotas, preferences, saved views, the tabs added to its
     profiles' pages, bookmarks and the notifications it received go.
   - The audit log keeps its rows about the account until their retention

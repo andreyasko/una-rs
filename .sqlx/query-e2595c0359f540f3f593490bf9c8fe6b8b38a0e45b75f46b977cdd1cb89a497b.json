@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "COMMIT AND CHAIN",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e2595c0359f540f3f593490bf9c8fe6b8b38a0e45b75f46b977cdd1cb89a497b"
+}

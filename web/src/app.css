@@ -10,6 +10,10 @@ body { margin: 0; background: var(--bg); color: var(--text); font: var(--text-m)
 /* With viewport-fit=cover (index.html) the page reaches under a phone's notch in landscape; the insets keep it out.
    Physical sides, as the insets are. */
 body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+/* What scrolls inside the page has a thin bar in the tokens' greys; the page's own is the browser's. A rounded box (a popup, a dialog)
+   draws its own, round its corners (ui/scrollbar.tsx). */
+body { scrollbar-color: var(--scroll-thumb) transparent; }
+:where(body *) { scrollbar-width: thin; }
 a { color: var(--accent-strong); }
 /* A link in running text, hovered, one step darker; links with a class of their own (the brand, rows, buttons) keep theirs. */
 a:not([class]):hover { color: var(--link-hover); }
@@ -41,10 +45,10 @@ main:focus, main h1:focus { outline: none; }
 @media (max-width: 1023px) {
     :root[data-bar='hidden'] .bar { transform: translateY(-100%); }
 }
-/* A website's header (the guests' default, `header_width`): the bar's content keeps to a 1280 px column, edge to edge
- * with a wide page's, while its line and background span the window. Padding, not a wrapper, so the parts stay the
+/* A website's header (the guests' default, `header_width`): the bar's content keeps to --site-width, edge to edge
+ * with a wide page's and the footer's, while its line and background span the window. Padding, not a wrapper, so the parts stay the
  * bar's children for frame/fit.ts and the sections' rules. */
-.bar[data-width='contained'] { padding-inline: max(var(--space-4), calc((100% - 1280px) / 2 + var(--space-4))); }
+.bar[data-width='contained'] { padding-inline: max(var(--space-4), calc((100% - var(--site-width)) / 2 + var(--space-4))); }
 @media (min-width: 1024px) {
     .bar { position: fixed; inset-inline: 0; }
     #app:has(> .bar) { padding-block-start: var(--bar-visible-height, var(--bar-height)); }
@@ -105,7 +109,7 @@ main:focus, main h1:focus { outline: none; }
 /* The Accessibility choices (frame/access.tsx) sit among the other fieldsets as if they were theirs. */
 .access { display: contents; }
 .access-switch-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0 0 var(--space-4); cursor: pointer; }
-.access-switch-label { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 600; font-size: var(--text-s); color: var(--fg); }
+.access-switch-label { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 500; font-size: var(--text-s); color: var(--fg); }
 .access-switch-label svg { inline-size: var(--icon-xs); block-size: var(--icon-xs); color: var(--muted); flex: none; }
 .ui-row { display: flex; gap: var(--space-1); align-items: center; }
 
@@ -116,7 +120,7 @@ main:focus, main h1:focus { outline: none; }
 
 /* Pages & unified server-driven multi-column layout grid (shared by SSR, guest takeover, and member pages). */
 /* 16 px all around at every width. */
-.page { padding: var(--space-4); margin-inline: auto; max-inline-size: 1200px; }
+.page { padding: var(--space-4); margin-inline: auto; max-inline-size: var(--site-width); }
 @media (min-width: 1024px) {
     :root:not([data-bar='hidden']) { --sticky-top: calc(var(--bar-visible-height) + var(--space-4)); }
 }
@@ -124,7 +128,7 @@ main:focus, main h1:focus { outline: none; }
 .layout-page { --layout-gap: var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--layout-gap); align-content: start; }
 .layout-page[data-width='narrow'] { max-inline-size: var(--content-width); }
 .layout-page[data-width='standard'] { max-inline-size: 1080px; }
-.layout-page[data-width='wide'] { max-inline-size: 1280px; }
+.layout-page[data-width='wide'] { max-inline-size: var(--site-width); }
 .layout-page[data-width='full'] { max-inline-size: none; }
 .layout-page[data-pad-hidden~='desktop'] { padding-inline: 0; --page-bleed: 0px; }
 .layout-page[data-gap-hidden~='desktop'] { --layout-gap: 0px; }
@@ -263,7 +267,7 @@ main:focus, main h1:focus { outline: none; }
 .shell:is([data-layout='rail'], [data-skeleton]) > .site-footer { grid-column: 2; }
 .shell:has(> main :is([data-endless], [data-footer='off'])) > .site-footer { display: none; }
 .site-footer { color: var(--muted); font-size: var(--text-s); line-height: 1.5; }
-.site-footer-inner { max-inline-size: 1200px; margin-inline: auto; padding: var(--space-5) var(--space-4); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
+.site-footer-inner { max-inline-size: var(--site-width); margin-inline: auto; padding: var(--space-5) var(--space-4); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
 .site-footer-links, .site-footer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
 .site-footer-meta { margin-inline-start: auto; }
 .site-footer a:not(.button) { color: inherit; text-decoration: none; }
@@ -408,7 +412,7 @@ main:focus, main h1:focus { outline: none; }
     transform: translate3d(var(--ind-x, 0px), var(--ind-y, 0px), 0);
 }
 @media (prefers-reduced-motion: reduce) {
-    .nav-indicator[data-ready], .bar { transition: none; }
+    :where(:root:not([data-motion='full'])) .nav-indicator[data-ready], :where(:root:not([data-motion='full'])) .bar { transition: none; }
 }
 :root[data-motion='reduce'] .nav-indicator[data-ready],
 :root[data-motion='reduce'] .bar { transition: none; }

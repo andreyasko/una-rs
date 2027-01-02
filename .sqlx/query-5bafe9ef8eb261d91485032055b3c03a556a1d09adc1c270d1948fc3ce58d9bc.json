@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH held AS MATERIALIZED (\n             SELECT id FROM comments WHERE id = ANY($1) ORDER BY id DESC FOR UPDATE\n         )\n         DELETE FROM comments WHERE id IN (SELECT id FROM held)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5bafe9ef8eb261d91485032055b3c03a556a1d09adc1c270d1948fc3ce58d9bc"
+}

@@ -28,7 +28,9 @@ MODULES_PKGS=(
     una-albums
     una-files
     una-invites
+    una-contact
     una-agents
+    una-threads
 )
 CORE_PKGS=(
     una-identity

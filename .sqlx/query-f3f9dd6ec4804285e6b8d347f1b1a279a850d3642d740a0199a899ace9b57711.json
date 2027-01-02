@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO contact_messages (id, account_id, repeat_key, name, email, subject, body)\n         VALUES ($1, $2, $3, $4, $5, $6, $7)\n         ON CONFLICT (repeat_key) WHERE repeat_key IS NOT NULL DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bytea",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f3f9dd6ec4804285e6b8d347f1b1a279a850d3642d740a0199a899ace9b57711"
+}

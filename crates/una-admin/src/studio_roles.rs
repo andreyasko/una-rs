@@ -7,7 +7,6 @@ use std::collections::BTreeSet;
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use una_acl::{Acl, Granted, OWNER, OwnerChange, StudioRoleProps};
@@ -21,6 +20,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::accounts::{RoleGrant, exists};
+use crate::revisions::announce_change;
 use crate::{StudioSettings, audit_in, permissions, require_admin, require_admin_change};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
@@ -334,6 +334,9 @@ async fn update_studio_role(
         "title": changes.title, "position": changes.position, "permissions": changes.permissions,
     });
     audit_in(&mut tx, &state, by, ip, "studio_role.update", &key, details).await?;
+    if changes.permissions.is_some() {
+        announce_change(&mut tx).await?;
+    }
     tx.commit().await?;
     acl.reload(state.db()).await.map_err(Error::Internal)?;
     Ok(Json(studio_role(&state, &key).await?))
@@ -427,7 +430,10 @@ async fn grant_studio_role(
             return Err(Error::forbidden("owners_only").into());
         }
     }
-    if grant.expires_at.is_some_and(|at| at <= Utc::now()) {
+    if grant
+        .expires_at
+        .is_some_and(|at| at <= state.clock().database_now())
+    {
         return Err(
             Error::invalid("expires_at", "invalid_expiry", "Pick a time in the future.").into(),
         );

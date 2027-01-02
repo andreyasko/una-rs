@@ -49,6 +49,7 @@ pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
     kind: KIND,
     noun: "album",
     plural: "albums",
+    create: permissions::CREATE,
     edit_any: permissions::EDIT_ANY,
     delete_any: permissions::DELETE_ANY,
     spam_kind: "message",
@@ -106,6 +107,9 @@ fn install_kind(r: &mut Registrar<'_>) {
         state
             .ext::<una_social::ModerationRegistry>()
             .install(KIND, Arc::new(AlbumModeration));
+        if let Some(holds) = state.try_ext::<una_social::erase::ErasureHolds>() {
+            holds.install(Arc::new(AlbumParts));
+        }
         Ok(())
     });
 }
@@ -196,7 +200,7 @@ fn forms(r: &mut Registrar<'_>) {
             None,
             const {
                 &[
-                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("title", Widget::Text).required(),
                     FieldHint::new("text_html", Widget::RichText),
                     FieldHint::new("audience", Widget::Select),
                     FieldHint::new("comments_enabled", Widget::Toggle),
@@ -215,8 +219,19 @@ fn forms(r: &mut Registrar<'_>) {
     ));
 }
 
+/// Holds an album's photos and videos before a change to all of them: they
+/// are found in the album's order, and something else that changes many of
+/// them (the erasure of their author) takes them by id.
+async fn hold_items(conn: &mut sqlx::PgConnection, album: Id) -> una_core::Result<()> {
+    let items = sqlx::query_scalar!("SELECT id FROM file_items WHERE album_id = $1", album.get())
+        .fetch_all(&mut *conn)
+        .await?;
+    una_content::hold_all(conn, &items).await
+}
+
 /// Marks an album's photos and videos deleted, as they go with it.
 pub(crate) async fn delete_items(conn: &mut sqlx::PgConnection, album: Id) -> una_core::Result<()> {
+    hold_items(&mut *conn, album).await?;
     sqlx::query!(
         "UPDATE content SET state = 'deleted', updated_at = now()
          WHERE id IN (SELECT id FROM file_items WHERE album_id = $1) AND state <> 'deleted'",
@@ -225,6 +240,42 @@ pub(crate) async fn delete_items(conn: &mut sqlx::PgConnection, album: Id) -> un
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// An album deleted long ago takes the rows of its photos and videos along
+/// when it is erased, so it stays while one of them does: one with an open
+/// report, or one that isn't deleted.
+struct AlbumParts;
+
+impl una_social::erase::ErasureHold for AlbumParts {
+    fn held<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _items: &'a [Id],
+    ) -> BoxFuture<'a, una_core::Result<Vec<Id>>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn stays_for_parts<'a>(
+        &'a self,
+        state: &'a AppState,
+        items: &'a [Id],
+        reported: &'a [Id],
+    ) -> BoxFuture<'a, una_core::Result<Vec<Id>>> {
+        Box::pin(async move {
+            let items: Vec<i64> = items.iter().map(|id| id.get()).collect();
+            let reported: Vec<i64> = reported.iter().map(|id| id.get()).collect();
+            Ok(sqlx::query_scalar!(
+                r#"SELECT DISTINCT f.album_id AS "album!: Id"
+                   FROM file_items f JOIN content c ON c.id = f.id
+                   WHERE f.album_id = ANY($1) AND (c.state <> 'deleted' OR c.id = ANY($2))"#,
+                &items,
+                &reported,
+            )
+            .fetch_all(state.db().rw())
+            .await?)
+        })
+    }
 }
 
 /// An album approved in the shared queue is announced, and its media,
@@ -241,6 +292,7 @@ impl una_social::ModerationHooks for AlbumModeration {
         item: &'a una_content::ContentMeta,
     ) -> BoxFuture<'a, una_core::Result<bool>> {
         Box::pin(async move {
+            hold_items(&mut *conn, item.id).await?;
             sqlx::query!(
                 "UPDATE content SET moderation = 'approved', updated_at = now()
                  WHERE id IN (SELECT id FROM file_items WHERE album_id = $1) AND moderation = 'pending'",
@@ -268,6 +320,7 @@ impl una_social::ModerationHooks for AlbumModeration {
         item: &'a una_content::ContentMeta,
     ) -> BoxFuture<'a, una_core::Result<()>> {
         Box::pin(async move {
+            hold_items(&mut *conn, item.id).await?;
             sqlx::query!(
                 "UPDATE content SET moderation = 'rejected', updated_at = now()
                  WHERE id IN (SELECT id FROM file_items WHERE album_id = $1)

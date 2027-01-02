@@ -15,6 +15,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@ui-sdk/solid/select';
+import { ScrollBar } from './scrollbar';
 import './ui.css';
 
 export type SelectOption = { value: string; label: string; disabled?: boolean };
@@ -59,6 +60,7 @@ export function SelectField(props: {
                             </SelectItem>
                         )}
                     </For>
+                    <ScrollBar />
                 </SelectContent>
             </Root>
         </div>

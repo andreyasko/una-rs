@@ -20,6 +20,8 @@ export type PageTabs = {
     page: string;
     items: () => ProfileTab[];
     may: () => boolean;
+    /** Whether they may add one or change what one says, when that is less than `may`: a suspended owner only takes tabs away and orders them. */
+    mayWrite?: () => boolean;
     /** The page as it is now, asked for again after a change; settles once it is drawn. */
     changed: () => Promise<void>;
 };
@@ -60,7 +62,7 @@ export function changing(tabs: PageTabs): Pick<Subject, 'tab' | 'end'> {
         end: (size) => {
             const name = () => t('web.profile.tab.add');
             return (
-                <Show when={tabs.may()}>
+                <Show when={tabs.may() && (tabs.mayWrite?.() ?? true)}>
                     <OnIntent
                         load={menus}
                         button={(on) => (

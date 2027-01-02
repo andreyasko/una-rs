@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM thread_channels ch WHERE ch.context_id = $1\n           AND NOT EXISTS (SELECT 1 FROM thread_messages m WHERE m.channel_id = ch.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cf514f5e56221d4c3a26e3dde8905371136c1ea751711ac75f48cc8f53e9d18e"
+}

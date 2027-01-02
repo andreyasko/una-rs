@@ -131,6 +131,22 @@ impl RoleSet {
             _ => None,
         }
     }
+
+    /// Whether these are a suspended account's or profile's roles.
+    pub fn suspended(&self) -> bool {
+        self.limited() == Some(Limited::Suspended)
+    }
+
+    /// `403 account_suspended` for someone suspended: asked where a change
+    /// takes no permission and others see what it makes of them, such as
+    /// their name or that they joined. What takes such a thing back, leaves
+    /// or is their own to see doesn't ask.
+    pub fn check_not_suspended(&self) -> Result<()> {
+        if self.suspended() {
+            return Err(denied(self));
+        }
+        Ok(())
+    }
 }
 
 /// A standing that replaces an account's roles until it changes: what
@@ -368,13 +384,20 @@ impl Acl {
     /// is granted, whether or not the site has it switched off
     /// ([`Acl::allows`]).
     pub fn grant(&self, roles: &RoleSet, permission: &str) -> Option<Option<Quota>> {
-        if roles.contains(roles::SUSPENDED) || is_studio(permission) {
+        if is_studio(permission) {
             return None;
         }
         let Some(defaults) = self.defaults.get(permission) else {
             tracing::warn!(permission, "checked a permission no module declares");
             return None;
         };
+        // Someone suspended holds only what its module says they do (the
+        // contact form): a site can take that away, and never give more.
+        if roles.contains(roles::SUSPENDED)
+            && !defaults.iter().any(|(role, _)| *role == roles::SUSPENDED)
+        {
+            return None;
+        }
         let overrides = self.overrides.load();
         let mut best: Option<Option<Quota>> = None;
         for role in roles.iter() {
@@ -423,14 +446,59 @@ impl Acl {
         self.check_on(permission)
     }
 
+    /// Whether `roles` may go on changing what they wrote under
+    /// `permission`: someone suspended, unconfirmed or waiting for approval
+    /// may only where they could write it now. Anyone else may, also once
+    /// the site no longer lets them write more, or anyone.
+    pub fn may_change_own(&self, roles: &RoleSet, permission: &str) -> bool {
+        roles.limited().is_none() || self.allows(roles, permission)
+    }
+
+    /// [`Acl::may_change_own`] as a check, refused as writing it is.
+    pub fn check_change_own(&self, roles: &RoleSet, permission: &str) -> Result<()> {
+        if roles.limited().is_none() {
+            return Ok(());
+        }
+        self.check(roles, permission)
+    }
+
     /// Checks the permission and, if it carries a quota, counts one use
     /// against the account. Call it as the action happens. Uses are the
     /// account's whichever of its profiles acts (callers pass the viewer's
     /// account), so making profiles doesn't multiply a quota; the quota's
     /// size is what `roles`, the acting profile's and the account's, grant.
+    ///
+    /// The use stays counted whatever becomes of the action. Where the
+    /// action is a transaction, [`Acl::consume_in`] counts only what was
+    /// done.
     pub async fn consume(
         &self,
         db: &Db,
+        account_id: Id,
+        roles: &RoleSet,
+        permission: &str,
+    ) -> Result<()> {
+        self.count_use(db.rw(), account_id, roles, permission).await
+    }
+
+    /// [`Acl::consume`] in the action's own transaction, so an action
+    /// refused or failed after it gives the use back. The account's count
+    /// stays locked until the transaction ends: check what can be checked
+    /// before it, [`Acl::check`] first of all, and count against several
+    /// permissions in one fixed order.
+    pub async fn consume_in(
+        &self,
+        conn: &mut PgConnection,
+        account_id: Id,
+        roles: &RoleSet,
+        permission: &str,
+    ) -> Result<()> {
+        self.count_use(conn, account_id, roles, permission).await
+    }
+
+    async fn count_use(
+        &self,
+        executor: impl sqlx::PgExecutor<'_>,
         account_id: Id,
         roles: &RoleSet,
         permission: &str,
@@ -457,7 +525,7 @@ impl Acl {
             period,
             quota.count as i32,
         )
-        .fetch_optional(db.rw())
+        .fetch_optional(executor)
         .await?;
         match used {
             Some(_) => Ok(()),
@@ -846,7 +914,7 @@ pub enum Grantee {
 
 /// Grants or renews a role for an account itself, which it holds whichever
 /// profile it acts as. An end date for the site's last permanent admin is
-/// refused (`409 last_admin`, see [`keep_a_permanent_admin`]).
+/// refused (`409 last_admin`, see [`keep_a_permanent_admin_of`]).
 pub async fn assign_role(
     db: &Db,
     account_id: Id,
@@ -880,18 +948,6 @@ async fn assign(
     grant_role_in(&mut tx, to, role, expires_in, by).await?;
     tx.commit().await?;
     Ok(())
-}
-
-/// [`assign_role`] in the caller's transaction, so that what else the
-/// change writes (its audit row) commits with it or not at all.
-pub async fn assign_role_in(
-    tx: &mut Transaction<'_, Postgres>,
-    account_id: Id,
-    role: &str,
-    expires_in: Option<Duration>,
-    by: Option<Id>,
-) -> Result<()> {
-    grant_role_in(tx, Grantee::Account(account_id), role, expires_in, by).await
 }
 
 /// Grants or renews a role for `to`, in the caller's transaction. A role
@@ -1011,6 +1067,35 @@ pub struct AdminGrant {
 /// owners with them ([`lock_guarded`]).
 pub async fn lock_admins(tx: &mut Transaction<'_, Postgres>) -> Result<Vec<AdminHolder>> {
     Ok(lock_guarded(tx).await?.admins)
+}
+
+/// Whom the site is reached through while it names nobody else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirstAdmin {
+    pub account: Id,
+    /// The account's own language, as stored.
+    pub locale: String,
+}
+
+/// The oldest of the accounts [`lock_admins`] would answer that has
+/// confirmed its email address, read without locking anything.
+pub async fn first_admin(db: &Db) -> Result<Option<FirstAdmin>> {
+    Ok(sqlx::query_as!(
+        FirstAdmin,
+        r#"SELECT a.id AS "account: Id", a.locale FROM accounts a
+           WHERE a.status = 'active' AND a.email_verified_at IS NOT NULL
+             AND a.id IN (SELECT account_id FROM account_roles
+                          WHERE role = $1 AND (expires_at IS NULL OR expires_at > now())
+                          UNION
+                          SELECT r.account_id FROM profile_roles r
+                          JOIN profiles p ON p.id = r.profile_id AND p.status = 'active'
+                          WHERE r.role = $1 AND (r.expires_at IS NULL OR r.expires_at > now()))
+           ORDER BY a.created_at, a.id
+           LIMIT 1"#,
+        roles::ADMIN,
+    )
+    .fetch_optional(db.rw())
+    .await?)
 }
 
 /// The admins and the owners, as [`lock_guarded`] finds them.
@@ -1141,14 +1226,6 @@ pub fn last_permanent_admin(admins: &[Holder], losing: Id) -> bool {
     permanent.next().is_some_and(|a| a.account == losing) && permanent.next().is_none()
 }
 
-/// Refuses (`409 last_admin`) a change that would leave a site without an
-/// active account holding `admin` with no end date, when it has one now:
-/// `losing` is the account whose own admin grant is taken away or given an
-/// end date. See [`keep_a_permanent_admin_of`].
-pub async fn keep_a_permanent_admin(tx: &mut Transaction<'_, Postgres>, losing: Id) -> Result<()> {
-    keep_a_permanent_admin_of(tx, Grantee::Account(losing)).await
-}
-
 /// Refuses (`409 last_admin`) taking away the admin grant of `losing` (an
 /// account or a profile), or giving it an end date, when that leaves the
 /// site without an active account holding `admin` with no end date and it
@@ -1187,7 +1264,7 @@ pub fn last_admin(admins: &[Holder], losing: Id) -> bool {
     only || last_permanent_admin(admins, losing)
 }
 
-/// [`keep_a_permanent_admin`] for an account that goes altogether
+/// [`keep_a_permanent_admin_of`] for an account that goes altogether
 /// (deleted), with its profiles: refused when it is the site's last admin
 /// of any kind, with or without an end date, or its last permanent one
 /// ([`last_admin`]). An account that holds no admin role, itself or
@@ -1228,19 +1305,10 @@ pub async fn prune_usage(db: &Db, longest_period_secs: u32) -> Result<u64> {
 
 /// Takes a role away from an account itself; its profiles keep theirs
 /// ([`take_role_everywhere_in`] takes those too). The site's last permanent
-/// admin keeps theirs (`409 last_admin`, see [`keep_a_permanent_admin`]).
+/// admin keeps theirs (`409 last_admin`, see [`keep_a_permanent_admin_of`]).
 pub async fn revoke_role(db: &Db, account_id: Id, role: &str) -> Result<()> {
     let mut tx = db.rw().begin().await?;
     revoke_role_in(&mut tx, account_id, role).await?;
-    tx.commit().await?;
-    Ok(())
-}
-
-/// Takes a role away from a profile, as [`revoke_role`] does from an
-/// account.
-pub async fn revoke_profile_role(db: &Db, profile: Id, role: &str) -> Result<()> {
-    let mut tx = db.rw().begin().await?;
-    take_role_in(&mut tx, Grantee::Profile(profile), role).await?;
     tx.commit().await?;
     Ok(())
 }

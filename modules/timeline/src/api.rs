@@ -260,18 +260,13 @@ async fn create_feed_post(
         },
     )
     .await?;
-    acl.consume(
-        state.db(),
-        viewer.account_id,
-        &viewer.roles,
-        permissions::POST,
-    )
-    .await?;
     let (_, ctx) = ctx_of(&state, &viewer).await?;
 
     let id = state.new_id()?;
     let activity = state.new_id()?;
     let mut tx = state.db().rw().begin().await?;
+    acl.consume_in(&mut tx, viewer.account_id, &viewer.roles, permissions::POST)
+        .await?;
     let checked = una_social::Checked {
         viewer: &viewer,
         text: &body.text,
@@ -365,7 +360,7 @@ async fn update_feed_post(
     if !ctx.owns(item.author_id) {
         return Err(Error::not_found("feed_post").into());
     }
-    una_social::kind::still_posts_in(&state, &item).await?;
+    una_social::kind::check_author(&state, &viewer, &crate::SPEC, &item).await?;
     let has_media = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM media WHERE content_id = $1)
                   OR EXISTS (SELECT 1 FROM polls WHERE content_id = $1) AS "e!""#,
@@ -375,6 +370,7 @@ async fn update_feed_post(
     .await?;
     let body = validate_body(&changes.body_html, has_media).map_err(Error::Invalid)?;
     let mut tx = state.db().rw().begin().await?;
+    una_content::hold(&mut tx, id).await?;
     sqlx::query!(
         "UPDATE feed_posts SET body_html = $2, body_text = $3, edited_at = now() WHERE id = $1",
         id.get(),
@@ -415,14 +411,14 @@ async fn moderates(state: &AppState, viewer: &Viewer, context: Option<Id>) -> Re
     {
         return Ok(true);
     }
-    match (context, viewer.profile_id) {
-        (Some(context), Some(profile)) => {
+    match context {
+        Some(context) => {
             state
                 .ext::<Contexts>()
-                .moderates(state, profile, context)
+                .moderates(state, viewer, context)
                 .await
         }
-        _ => Ok(false),
+        None => Ok(false),
     }
 }
 
@@ -672,18 +668,7 @@ async fn set_mark(
             let Some(owner) = activity.owner_id else {
                 return Err(Error::forbidden("permission_denied"));
             };
-            let allowed = staff
-                || ctx.owns(owner)
-                || match viewer.profile_id {
-                    Some(profile) => {
-                        state
-                            .ext::<Contexts>()
-                            .moderates(state, profile, owner)
-                            .await?
-                    }
-                    None => false,
-                };
-            if !allowed {
+            if !ctx.owns(owner) && !moderates(state, viewer, Some(owner)).await? {
                 return Err(Error::forbidden("permission_denied"));
             }
             if on {

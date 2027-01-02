@@ -443,6 +443,49 @@ const BUDGETS: &[Budget] = &[
         warm: 4,
         cold: 6,
     },
+    // Channels: what the viewer may do in the group, then the page.
+    Budget {
+        operation: "listThreadChannels",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/threads/channels?context_id={}", w.group),
+        warm: 5,
+        cold: 8,
+    },
+    // Messages: the viewer's groups, the channel, the page with what each
+    // says, then authors, uploads, links and the viewer's marks.
+    Budget {
+        operation: "listThreadMessages",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/threads/channels/{}/messages", w.channel),
+        warm: 4,
+        cold: 10,
+    },
+    Budget {
+        operation: "listThreadMessages",
+        viewer: As::Guest,
+        path: |w| {
+            format!(
+                "/api/v1/threads/channels/{}/messages?sort=active",
+                w.channel
+            )
+        },
+        warm: 2,
+        cold: 5,
+    },
+    Budget {
+        operation: "listThreadReplies",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/threads/messages/{}/replies", w.thread),
+        warm: 5,
+        cold: 11,
+    },
+    Budget {
+        operation: "listThreadRevisions",
+        viewer: As::Bob,
+        path: |w| format!("/api/v1/threads/messages/{}/revisions", w.thread),
+        warm: 2,
+        cold: 7,
+    },
     Budget {
         operation: "listMyInvites",
         viewer: As::Ana,
@@ -770,6 +813,10 @@ struct World {
     first_message: String,
     /// A group conversation of three: Ana's, with Bob and Cyd.
     group_conversation: String,
+    /// A channel of the group, open to everyone.
+    channel: String,
+    /// The message that started a thread in it, edited and answered.
+    thread: String,
 }
 
 impl World {
@@ -1870,6 +1917,8 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         .await;
     }
 
+    let (channel, thread) = seed_channels(app, &groups[0], [&ana, &bob]).await;
+
     World {
         ana_profile: ana.profile_id,
         ana,
@@ -1884,7 +1933,45 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
         conversation: direct,
         first_message,
         group_conversation: group_conversations[0].clone(),
+        channel,
+        thread,
     }
+}
+
+/// Three channels in ana's `group`, and in the first, which everyone reads,
+/// three threads of hers and bob's: one edited twice, with three replies.
+/// Each message has a picture and mentions somebody.
+async fn seed_channels(app: &TestApp, group: &str, people: [&Member; 2]) -> (String, String) {
+    let [ana, bob] = people;
+    let mut channels = Vec::new();
+    for slug in ["news", "plans", "help"] {
+        let body =
+            json!({ "context_id": group, "slug": slug, "name": slug, "readers": "everyone" });
+        let made = app.post("/api/v1/threads/channels", &ana.auth, body).await;
+        channels.push(id(&ok(app, made, "channel").await));
+    }
+    let say = async |who: &Member, path: String, shade: u8| {
+        let picture = upload(app, who, "said.jpg", &jpeg(shade)).await;
+        let body =
+            json!({ "body_html": format!("<p>@bob, words {shade}</p>"), "media_ids": [picture] });
+        let said = app.post(&path, &who.auth, body).await;
+        id(&ok(app, said, "message").await)
+    };
+    let mut threads = Vec::new();
+    for (who, shade) in [(ana, 201), (bob, 202), (ana, 203)] {
+        let path = format!("/api/v1/threads/channels/{}/messages", channels[0]);
+        threads.push(say(who, path, shade).await);
+    }
+    for (who, shade) in [(bob, 204), (ana, 205), (bob, 206)] {
+        let path = format!("/api/v1/threads/messages/{}/replies", threads[0]);
+        say(who, path, shade).await;
+    }
+    for revision in 1..=2 {
+        let body = json!({ "expected_revision": revision, "body_html": format!("<p>Said {revision}</p>") });
+        let path = format!("/api/v1/threads/messages/{}", threads[0]);
+        ok(app, app.patch(&path, &ana.auth, body).await, "edit").await;
+    }
+    (channels.swap_remove(0), threads.swap_remove(0))
 }
 
 /// Checks every budget with the caches as `config` leaves them. `warm`
@@ -1892,6 +1979,14 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
 async fn check_budgets(app: &TestApp, pool: &PgPool, warm: bool) {
     let world = seed(app, pool).await;
     budgets_hold(app, &world, BUDGETS, warm).await;
+}
+
+/// The caches at the longest lives a server may give them. A slow run
+/// outlasts the default ones, and what expired between asking for a page
+/// and counting it would be counted as the page's own query.
+fn keep_caches_warm(config: &mut una_kernel::Config) {
+    config.cache.sessions_seconds = 300;
+    config.cache.items_seconds = 3_600;
 }
 
 /// Closes ana's profile to all but her friends.
@@ -1945,6 +2040,150 @@ async fn budgets_hold(app: &TestApp, world: &World, budgets: &[Budget], warm: bo
     guardrails::budgets_hold(app, &budgets, warm).await;
 }
 
+/// A gate that opens to everyone, so that what keeps an item behind it out
+/// of the lists is the lists' own rule.
+struct OpenGate;
+
+impl una_content::Gate for OpenGate {
+    fn name(&self) -> &'static str {
+        "open"
+    }
+
+    fn push_opens(
+        &self,
+        query: &mut sqlx::QueryBuilder<sqlx::Postgres>,
+        _item: &str,
+        _viewer: una_content::ViewerValues<'_>,
+    ) {
+        query.push("TRUE");
+    }
+
+    fn context_of<'a>(
+        &'a self,
+        _conn: &'a mut sqlx::PgConnection,
+        _item: Id,
+    ) -> futures::future::BoxFuture<'a, una_core::Result<Option<Id>>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn check_author<'a>(
+        &'a self,
+        _state: &'a una_kernel::AppState,
+        _item: &'a una_content::ContentMeta,
+    ) -> futures::future::BoxFuture<'a, una_core::Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// An item behind a gate is listed by the module that keeps it and by no
+/// other: whatever a list is of, it shows none, even one everybody may read
+/// and even to its author. Asked of every list route, with items that are
+/// featured, tagged, searchable, saved, reacted to and put in the feeds.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn no_list_shows_an_item_behind_a_gate(pool: PgPool) {
+    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let world = seed(&app, &pool).await;
+    let state = app.state();
+    state
+        .ext::<una_content::Gates>()
+        .install(std::sync::Arc::new(OpenGate));
+    let mut hidden = Vec::new();
+    for kind in [
+        "post",
+        "discussion",
+        "event",
+        "album",
+        "file",
+        "feed_post",
+        "note",
+    ] {
+        let item = state.new_id().unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+        let new = una_content::NewGated {
+            kind,
+            author_id: world.ana.profile_id,
+            gate: "open",
+            moderation: una_content::Moderation::Approved,
+        };
+        una_content::insert_gated(&mut conn, item, &new)
+            .await
+            .unwrap();
+        let text = "question meetup trip doc post #rust";
+        una_social::index_text(&mut conn, state, item, world.ana.profile_id, text)
+            .await
+            .unwrap();
+        for sql in [
+            "UPDATE content SET featured_at = now() WHERE id = $1",
+            "INSERT INTO activities (id, verb, actor_id, object_id, owner_id)
+             SELECT id + 1, 'posted', author_id, id, author_id FROM content WHERE id = $1",
+            "INSERT INTO feed_inbox (profile_id, activity_id, actor_id, reason)
+             SELECT p.id, a.id, a.actor_id, 'followed' FROM activities a, profiles p
+             WHERE a.object_id = $1",
+        ] {
+            sqlx::query(sql)
+                .bind(item.get())
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        for who in [&world.ana, &world.bob] {
+            for (what, body) in [
+                ("favorite", json!({})),
+                ("reaction", json!({ "kind": "like" })),
+            ] {
+                let path = format!("/api/v1/content/{item}/{what}");
+                let done = app.put(&path, &who.auth, body).await;
+                assert!(done.status.is_success(), "{what}: {}", done.body);
+            }
+        }
+        hidden.push(item.to_string());
+    }
+    app.sync().await;
+
+    let showing = lists_showing(&app, &world, BUDGETS, &hidden).await;
+    assert_eq!(showing, BTreeSet::new());
+
+    // The same items without the gate, which these lists do show: they were
+    // kept out by it and not by something else about them.
+    sqlx::query("UPDATE content SET gate = NULL, audience = 'public' WHERE gate = 'open'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.sync().await;
+    let every_kind = BTreeSet::from([
+        "forYouFeed",
+        "homeFeed",
+        "listFavorites",
+        "listTagged",
+        "profileTimeline",
+        "publicFeed",
+        "searchContent",
+    ]);
+    let budgets = BUDGETS.iter().filter(|b| every_kind.contains(b.operation));
+    let showing = lists_showing(&app, &world, budgets, &hidden).await;
+    assert_eq!(showing, every_kind);
+}
+
+/// The list routes that name one of `items` to someone.
+async fn lists_showing<'a>(
+    app: &TestApp,
+    world: &World,
+    budgets: impl IntoIterator<Item = &'a Budget>,
+    items: &[String],
+) -> BTreeSet<&'static str> {
+    let mut showing = BTreeSet::new();
+    for budget in budgets {
+        for viewer in [As::Guest, As::Ana, As::Bob, As::Boss] {
+            let reply = app.get(&(budget.path)(world), &world.auth(viewer)).await;
+            let shown = reply.body.to_string();
+            if items.iter().any(|id| shown.contains(id)) {
+                showing.insert(budget.operation);
+            }
+        }
+    }
+    showing
+}
+
 /// A test app's node id is fixed in code. One that claimed it would run a
 /// keeper that writes to the database every two seconds, and a statement
 /// of its could land inside a count below.
@@ -1963,7 +2202,7 @@ async fn test_apps_write_no_node_claim(pool: PgPool) {
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn list_routes_cost_a_fixed_number_of_queries_with_caches(pool: PgPool) {
-    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let app = TestApp::with_modules(&pool, modules::all(), keep_caches_warm).await;
     check_budgets(&app, &pool, true).await;
 }
 
@@ -1979,7 +2218,7 @@ async fn list_routes_cost_a_fixed_number_of_queries_without_caches(pool: PgPool)
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn a_closed_profile_costs_its_viewer_one_query_more_with_caches(pool: PgPool) {
-    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let app = TestApp::with_modules(&pool, modules::all(), keep_caches_warm).await;
     check_closed_budgets(&app, &pool, true).await;
 }
 
@@ -2084,7 +2323,7 @@ async fn item_budgets_hold(app: &TestApp, world: &World, budgets: &[ItemBudget],
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn item_routes_cost_their_budget_with_caches(pool: PgPool) {
-    let app = TestApp::with_modules(&pool, modules::all(), |_| {}).await;
+    let app = TestApp::with_modules(&pool, modules::all(), keep_caches_warm).await;
     check_item_budgets(&app, &pool, true).await;
 }
 
@@ -2136,6 +2375,83 @@ async fn what_refers_to_a_person_says_how_it_is_erased(pool: PgPool) {
         });
         assert!(checked.await.is_err(), "{column}");
     }
+}
+
+/// A restored site behaves as the one it came from: pg_dump writes
+/// `IS DISTINCT FROM` without naming the operator, so on a citext column a
+/// restore compares text, case and all. Such a condition folds the case in
+/// text itself: `lower(NEW.handle::text)`.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn trigger_conditions_survive_a_restore(pool: PgPool) {
+    let changed_by_a_restore = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT t.tgname::text FROM pg_trigger t
+             JOIN pg_attribute a ON a.attrelid = t.tgrelid AND a.atttypid = 'citext'::regtype
+             WHERE NOT t.tgisinternal
+               AND pg_get_triggerdef(t.oid)
+                   ~* ('(old|new)\\.' || a.attname || ' IS (NOT )?DISTINCT FROM|DISTINCT FROM (old|new)\\.' || a.attname || '\\M')
+             ORDER BY 1",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(changed_by_a_restore().await, Vec::<String>::new());
+    sqlx::raw_sql(
+        "CREATE TRIGGER planted AFTER UPDATE ON profiles FOR EACH ROW
+             WHEN (NEW.handle IS DISTINCT FROM OLD.handle)
+             EXECUTE FUNCTION identity_refuse_retired_handle()",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(changed_by_a_restore().await, ["planted"]);
+}
+
+/// A member's export is a copy of what the site holds about them: every
+/// column that refers to a person, and every content kind's table, says
+/// which part of it has the rows, or why none does
+/// (`guardrails::PLATFORM_EXPORT`, which a site's run of the same check has
+/// too).
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn what_the_site_holds_of_a_person_is_in_their_export(pool: PgPool) {
+    use guardrails::Exported;
+
+    let app = std::sync::Arc::new(TestApp::with_modules(&pool, modules::all(), |_| {}).await);
+    guardrails::export_is_declared(&app, &[]).await;
+
+    // A table nobody spoke for fails, and so does a new kind's, which
+    // names no one: its author is on `content`.
+    let refused = |column: &'static str, declared: Vec<(&'static str, Exported)>| {
+        let (app, pool) = (app.clone(), pool.clone());
+        async move {
+            let sql = format!("DROP TABLE IF EXISTS planted; CREATE TABLE planted ({column})");
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+                .execute(&pool)
+                .await
+                .unwrap();
+            tokio::spawn(async move { guardrails::export_is_declared(&app, &declared).await })
+                .await
+                .is_err()
+        }
+    };
+    let person = "profile_id bigint REFERENCES profiles (id) ON DELETE CASCADE";
+    let kind = "id bigint PRIMARY KEY REFERENCES content (id) ON DELETE CASCADE, body text";
+    assert!(refused(person, vec![]).await);
+    assert!(refused(kind, vec![]).await);
+    assert!(!refused(person, vec![("planted.profile_id", Exported::In("posts"))]).await);
+    assert!(!refused(kind, vec![("planted.id", Exported::Out("a test's"))]).await);
+    // A part that no module makes holds nothing.
+    assert!(refused(kind, vec![("planted.id", Exported::In("planted"))]).await);
+}
+
+/// A site that leaves a module out isn't asked for the module's part.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_left_out_modules_part_of_the_export_is_not_missed(pool: PgPool) {
+    let mut fewer = modules::all();
+    fewer.retain(|m| m.manifest().name != "agents");
+    let app = TestApp::with_modules(&pool, fewer, |_| {}).await;
+    guardrails::export_is_declared(&app, &[]).await;
 }
 
 /// Discovery states the limits the socket enforces, from the same constants,
@@ -2406,8 +2722,8 @@ fn deprecated_operations_have_dates_and_six_months_notice() {
 const NAMES_ROLES: &[(&str, usize, &str)] = &[
     (
         "crates/una-acl/src/lib.rs",
-        22,
-        "makes admin a default holder of every member permission, grants and revokes roles of accounts and profiles (one, or an account and all its profiles), locks the admins (by their accounts' and active profiles' grants) with the owners and keeps the last admin",
+        25,
+        "makes admin a default holder of every member permission, grants and revokes roles of accounts and profiles (one, or an account and all its profiles), locks the admins (by their accounts' and active profiles' grants) with the owners and keeps the last admin, and finds the first admin, whom the site is reached through",
     ),
     (
         "crates/una-admin/src/accounts.rs",
@@ -2534,6 +2850,11 @@ const NAMES_ROLES: &[(&str, usize, &str)] = &[
         "tells a buyer which of the roles on sale they hold and until when, their own and nobody \
          else's; nothing is allowed by it",
     ),
+    (
+        "modules/contact/src/lib.rs",
+        2,
+        "declares who may write to the site by default, written out since `roles::EVERYONE` leaves suspended people out; not a check",
+    ),
 ];
 
 /// Every power is a declared permission (docs/access-model.md): a check
@@ -2623,6 +2944,28 @@ fn calls_out_have_spans() {
     );
 }
 
+/// Deep pages cost what first ones do under a generic plan too.
+#[test]
+fn cursors_stay_index_conditions() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    guardrails::cursors_stay_index_conditions(
+        &root,
+        &["crates", "modules", "bin"],
+        &[
+            (
+                "crates/una-admin/src/audit_log.rs",
+                2,
+                "`until` is a filter; the page's bound is on the id",
+            ),
+            (
+                "crates/una-search/src/lib.rs",
+                1,
+                "people found are ordered by how well they match, which no index holds",
+            ),
+        ],
+    );
+}
+
 /// Hot-path queries across feeds, search, sync, jobs, auth, social graph and
 /// agents must have supporting indexes and never fall back to an unexpected
 /// `Seq Scan` on seeded data after `ANALYZE`.
@@ -2634,6 +2977,8 @@ async fn hot_queries_use_indexes(pool: PgPool) {
     let g: i64 = world.group.parse().unwrap();
     let post: i64 = world.post.parse().unwrap();
     let agent: i64 = world.agent.parse().unwrap();
+    let channel: i64 = world.channel.parse().unwrap();
+    let thread: i64 = world.thread.parse().unwrap();
 
     // Negative self-check: prove the EXPLAIN gate catches an unindexed predicate.
     let unindexed = guardrails::explain_seq_scans(
@@ -2678,6 +3023,21 @@ async fn hot_queries_use_indexes(pool: PgPool) {
             allowed_seq_scans: &[],
         },
         guardrails::ExplainCheck {
+            name: "threads_newest",
+            sql: format!("SELECT id FROM thread_messages WHERE channel_id = {channel} AND parent_id IS NULL ORDER BY id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "threads_active",
+            sql: format!("SELECT id FROM thread_messages WHERE channel_id = {channel} AND parent_id IS NULL ORDER BY active_at DESC, id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "thread_replies",
+            sql: format!("SELECT id FROM thread_messages WHERE parent_id = {thread} ORDER BY id LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
             name: "profile_by_handle",
             sql: "SELECT id FROM profiles WHERE handle = 'ana'".into(),
             allowed_seq_scans: &[],
@@ -2699,7 +3059,12 @@ async fn hot_queries_use_indexes(pool: PgPool) {
         },
         guardrails::ExplainCheck {
             name: "jobs_claim_ready",
-            sql: "SELECT id FROM jobs WHERE status = 'queued' AND run_at <= now() AND NOT EXISTS (SELECT 1 FROM paused_job_kinds p WHERE p.kind = jobs.kind) ORDER BY run_at, id LIMIT 10".into(),
+            sql: "SELECT id FROM jobs WHERE status = 'queued' AND run_at <= now() AND NOT COALESCE(kind = ANY (ARRAY(SELECT p.kind FROM paused_job_kinds p UNION ALL SELECT unnest('{media.video}'::text[]))), false) ORDER BY run_at, id LIMIT 10".into(),
+            allowed_seq_scans: &["paused_job_kinds"],
+        },
+        guardrails::ExplainCheck {
+            name: "jobs_claim_heavy",
+            sql: "SELECT due.id FROM unnest('{media.video}'::text[]) AS heavy (kind) CROSS JOIN LATERAL (SELECT j.id, j.run_at FROM jobs j WHERE j.status = 'queued' AND (j.kind, j.run_at) >= (heavy.kind, '-infinity'::timestamptz) AND (j.kind, j.run_at) <= (heavy.kind, now()) ORDER BY j.kind, j.run_at, j.id LIMIT 2) due WHERE NOT EXISTS (SELECT 1 FROM paused_job_kinds p WHERE p.kind = heavy.kind) ORDER BY due.run_at, due.id LIMIT 2".into(),
             allowed_seq_scans: &["paused_job_kinds"],
         },
         guardrails::ExplainCheck {

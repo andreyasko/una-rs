@@ -8,14 +8,18 @@ use std::collections::BTreeMap;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
+use futures::future::BoxFuture;
 use http_body_util::BodyExt;
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use una_core::Id;
-use una_kernel::{Manifest, Module, Registrar};
-use una_mail::{EmailClass, EmailItem, Mailer, SendEmail, SentEmail};
-use una_testkit::{Auth, Member, TestApp};
+use una_kernel::{AppState, Manifest, Module, Registrar};
+use una_mail::{
+    ComposeWith, Composed, Composer, Composers, EmailClass, EmailItem, Mailer, ReplyTo, SendEmail,
+    SentEmail,
+};
+use una_testkit::{Auth, Member, TestApp, mailboxes};
 
 const UNSUBSCRIBE: &str = "/api/v1/email/unsubscribe";
 
@@ -43,6 +47,40 @@ impl Module for Letters {
                 "letters.line": "{actor} started following you"
             }"#,
         );
+        r.install(|state: AppState| async move {
+            let composer = std::sync::Arc::new(Answered);
+            state.ext::<Composers>().install(composer);
+            Ok(())
+        });
+    }
+}
+
+/// Words an email that `data` says whom to answer.
+struct Answered;
+
+impl Composer for Answered {
+    fn name(&self) -> &'static str {
+        "letters"
+    }
+
+    fn compose<'a>(
+        &'a self,
+        _state: &'a AppState,
+        data: &'a Value,
+        _locale: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Option<Composed>>> {
+        Box::pin(async move {
+            let text = |key: &str| data[key].as_str().unwrap().to_owned();
+            Ok(Some(Composed {
+                template: "letters.list".into(),
+                args: BTreeMap::from([("count".into(), "2".into())]),
+                reply_to: Some(ReplyTo {
+                    name: text("name"),
+                    email: text("email"),
+                }),
+                ..Composed::default()
+            }))
+        })
     }
 }
 
@@ -433,5 +471,88 @@ async fn a_mail_for_an_account_that_cant_be_mailed_isnt_sent(pool: PgPool) {
     ] {
         let [ours, _] = sent_after(&app, &ana, change).await;
         assert_eq!(ours, Vec::<String>::new(), "{change}");
+    }
+}
+
+/// Sends an email whose answers go to `name` at `email`.
+async fn answered_to(app: &TestApp, name: &str, email: &str) -> SentEmail {
+    let queued = SendEmail {
+        to: "site@example.com".into(),
+        locale: "en".into(),
+        compose: Some(ComposeWith {
+            by: "letters".into(),
+            data: json!({ "name": name, "email": email }),
+        }),
+        ..SendEmail::default()
+    };
+    let before = app.emails().await.len();
+    queue(app, queued).await;
+    let sent = app.emails().await;
+    assert_eq!(sent.len(), before + 1, "{name} <{email}>: {sent:#?}");
+    sent.into_iter().next_back().unwrap()
+}
+
+/// Whatever a person calls themselves, an answer goes to their address and
+/// to no other, under the name they typed.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reply_goes_to_the_one_the_email_is_from(pool: PgPool) {
+    let app = app(&pool).await;
+    let long = "Ж".repeat(150);
+    for name in [
+        "Ana",
+        "Ana Ivanova",
+        r#"Ana "Annie" \ Ivanova"#,
+        "Ivanova, Ana",
+        "Анна Иванова",
+        r#"Иванова, "Аня""#,
+        "Eve <eve@evil.example>, mallory@evil.example",
+        "=?utf-8?b?QW5h?=",
+        long.as_str(),
+    ] {
+        let sent = answered_to(&app, name, "ana@example.com").await;
+        assert_eq!(
+            mailboxes(&sent.raw, "Reply-To"),
+            [(name.to_owned(), "ana@example.com".to_owned())],
+            "{}",
+            sent.raw
+        );
+        assert!(sent.header("Reply-To").unwrap().contains("ana@example.com"));
+        // It's from the site, whoever wrote.
+        assert_eq!(mailboxes(&sent.raw, "To").len(), 1);
+        assert_eq!(mailboxes(&sent.raw, "From")[0].1, "no-reply@localhost");
+    }
+}
+
+/// A name can't end the header and start another, and an address the header
+/// can't carry leaves the email without one instead of never sent.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_reply_address_never_breaks_the_email(pool: PgPool) {
+    let app = app(&pool).await;
+    let injected = "Ana\r\nBcc: mallory@evil.example\r\n";
+    let sent = answered_to(&app, injected, "ana@example.com").await;
+    assert_eq!(mailboxes(&sent.raw, "Bcc"), []);
+    assert_eq!(
+        mailboxes(&sent.raw, "Reply-To"),
+        [(
+            "Ana  Bcc: mallory@evil.example".to_owned(),
+            "ana@example.com".to_owned()
+        )]
+    );
+    // No name is no name, not an empty one.
+    let sent = answered_to(&app, " ", "ana@example.com").await;
+    assert_eq!(sent.header("Reply-To"), Some("ana@example.com"));
+
+    for email in [
+        "not an address",
+        "a..b@example.com",
+        "ana@example.com, mallory@evil.example",
+        "ana@example.com\r\nBcc: mallory@evil.example",
+        "анна@пример.example",
+        "",
+    ] {
+        let sent = answered_to(&app, "Ana", email).await;
+        assert_eq!(sent.header("Reply-To"), None, "{email}");
+        assert_eq!(mailboxes(&sent.raw, "Reply-To"), [], "{email}");
+        assert_eq!(mailboxes(&sent.raw, "Bcc"), [], "{email}");
     }
 }

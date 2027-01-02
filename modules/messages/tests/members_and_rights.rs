@@ -32,43 +32,12 @@ async fn app(pool: &PgPool) -> TestApp {
     .await
 }
 
-async fn conversation(app: &TestApp, who: &Member, with: &[&Member]) -> String {
-    let body = json!({ "member_ids": with.iter().map(|m| m.profile_id).collect::<Vec<_>>() });
-    let reply = app.post("/api/v1/conversations", &who.auth, body).await;
-    assert!(reply.status.is_success(), "{}", reply.body);
-    reply.body["id"].as_str().unwrap().to_owned()
-}
-
-async fn say(app: &TestApp, who: &Member, conversation: &str, text: &str) -> String {
-    let reply = app
-        .post(
-            &format!("/api/v1/conversations/{conversation}/messages"),
-            &who.auth,
-            json!({ "text": text }),
-        )
-        .await;
-    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
-    reply.body["id"].as_str().unwrap().to_owned()
-}
-
 async fn get(app: &TestApp, who: &Member, conversation: &str) -> Value {
     let reply = app
         .get(&format!("/api/v1/conversations/{conversation}"), &who.auth)
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     reply.body
-}
-
-async fn block(app: &TestApp, who: &Member, whom: &Member) {
-    let reply = app
-        .post(
-            &format!("/api/v1/profiles/{}/block", whom.profile_id),
-            &who.auth,
-            json!({}),
-        )
-        .await;
-    assert!(reply.status.is_success(), "{}", reply.body);
-    app.kernel.run_pending().await.unwrap();
 }
 
 async fn unblock(app: &TestApp, who: &Member, whom: &Member) {
@@ -122,7 +91,7 @@ async fn a_direct_conversation_is_found_without_making_it(pool: PgPool) {
     let listed = app.get("/api/v1/conversations", &ana.auth).await;
     assert_eq!(listed.body["items"], json!([]));
 
-    let id = conversation(&app, &ana, &[&bob]).await;
+    let id = app.conversation_by(&ana, &[&bob]).create().await.id;
     for (who, whom) in [(&ana, &bob), (&bob, &ana)] {
         let found = find(who, whom).await;
         assert_eq!(found.status, StatusCode::OK, "{}", found.body);
@@ -135,12 +104,12 @@ async fn a_direct_conversation_is_found_without_making_it(pool: PgPool) {
         .await;
     assert_eq!(hidden.status, StatusCode::NO_CONTENT);
     assert_eq!(find(&ana, &bob).await.body["id"], id.as_str());
-    say(&app, &ana, &id, "back").await;
+    app.message_by(&ana, &id).text("back").create().await;
     let listed = app.get("/api/v1/conversations", &ana.auth).await;
     assert_eq!(listed.body["items"][0]["id"], id.as_str());
 
     // A group of the same two isn't one, and nobody finds another's.
-    conversation(&app, &ana, &[&bob, &cyd]).await;
+    app.conversation_by(&ana, &[&bob, &cyd]).create().await;
     assert_eq!(find(&cyd, &bob).await.status, StatusCode::NOT_FOUND);
     assert_eq!(find(&ana, &ana).await.status, StatusCode::NOT_FOUND);
     let guest = app
@@ -161,7 +130,7 @@ async fn members_list_a_conversations_members_a_page_at_a_time(pool: PgPool) {
         app.member("cyd").await,
         app.member("dan").await,
     );
-    let id = conversation(&app, &ana, &[&bob, &cyd]).await;
+    let id = app.conversation_by(&ana, &[&bob, &cyd]).create().await.id;
     let page = |who: &Member, query: String| {
         let url = format!("/api/v1/conversations/{id}/members{query}");
         let auth = who.auth.clone();
@@ -225,8 +194,8 @@ async fn a_conversation_says_whether_the_viewer_may_write(pool: PgPool) {
         app.member("bob").await,
         app.member("cyd").await,
     );
-    let direct = conversation(&app, &ana, &[&bob]).await;
-    let group = conversation(&app, &ana, &[&bob, &cyd]).await;
+    let direct = app.conversation_by(&ana, &[&bob]).create().await.id;
+    let group = app.conversation_by(&ana, &[&bob, &cyd]).create().await.id;
     for who in [&ana, &bob] {
         let viewer = &get(&app, who, &direct).await["viewer"];
         assert_eq!(viewer["can_send"], true);
@@ -236,7 +205,8 @@ async fn a_conversation_says_whether_the_viewer_may_write(pool: PgPool) {
     // A block, either way, in a direct conversation: each is told what
     // sending would answer them. A group takes messages across it.
     let mut items = Items::new(&pool).await;
-    block(&app, &ana, &bob).await;
+    app.block(&ana, &bob).await;
+    app.kernel.run_pending().await.unwrap();
     assert!(
         items.take().await.contains(&direct),
         "held copies look again"
@@ -263,23 +233,12 @@ async fn a_conversation_says_whether_the_viewer_may_write(pool: PgPool) {
 
     // A talk whose group's posts are its admins': only they may write, and
     // a change of policy or role reaches those holding it.
-    let reply = app
-        .post(
-            "/api/v1/groups",
-            &ana.auth,
-            json!({ "display_name": "News", "post_policy": "members" }),
-        )
+    let news = app
+        .group_by(&ana)
+        .set("post_policy", "members")
+        .create()
         .await;
-    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
-    let news = reply.body["id"].as_str().unwrap().to_owned();
-    let joined = app
-        .post(
-            &format!("/api/v1/groups/{news}/membership"),
-            &bob.auth,
-            json!({}),
-        )
-        .await;
-    assert_eq!(joined.status, StatusCode::OK, "{}", joined.body);
+    assert_eq!(app.join(&bob, &news).await, "active");
     let talk = app
         .put(
             &format!("/api/v1/groups/{news}/conversation"),
@@ -326,9 +285,9 @@ async fn a_direct_conversation_says_how_far_the_other_read(pool: PgPool) {
         app.member("bob").await,
         app.member("cyd").await,
     );
-    let direct = conversation(&app, &ana, &[&bob]).await;
-    let first = say(&app, &ana, &direct, "one").await;
-    let second = say(&app, &ana, &direct, "two").await;
+    let direct = app.conversation_by(&ana, &[&bob]).create().await.id;
+    let first = app.message_by(&ana, &direct).text("one").create().await.id;
+    let second = app.message_by(&ana, &direct).text("two").create().await.id;
     assert_eq!(
         get(&app, &ana, &direct).await["other_read_message_id"],
         Value::Null
@@ -389,8 +348,8 @@ async fn a_direct_conversation_says_how_far_the_other_read(pool: PgPool) {
     assert_eq!(changes(&listed)[0]["id"], direct.as_str(), "{listed}");
 
     // Groups say nothing of anyone's marker.
-    let group = conversation(&app, &ana, &[&bob, &cyd]).await;
-    let said = say(&app, &ana, &group, "all").await;
+    let group = app.conversation_by(&ana, &[&bob, &cyd]).create().await.id;
+    let said = app.message_by(&ana, &group).text("all").create().await.id;
     app.post(
         &format!("/api/v1/conversations/{group}/read"),
         &bob.auth,

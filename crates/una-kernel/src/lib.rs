@@ -8,6 +8,7 @@
 //! - [`i18n`]: message catalogs.
 //! - [`http`]: problem-details errors and extractors for module handlers.
 //! - [`layout`]: block and form types for server-driven pages.
+//! - [`digest`]: what stored digests are made with.
 //! - [`profile_type`]: types of profile and where their pages are.
 //! - [`telemetry`] and [`trace`]: logs, metrics and OpenTelemetry spans.
 
@@ -15,6 +16,7 @@ mod builtin;
 pub mod cache;
 pub mod config;
 pub mod cron;
+pub mod digest;
 mod discovery;
 pub mod events;
 mod extension;

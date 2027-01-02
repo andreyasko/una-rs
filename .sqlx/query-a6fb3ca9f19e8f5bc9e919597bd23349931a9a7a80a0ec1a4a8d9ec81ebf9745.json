@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM invites WHERE id IN (\n                     SELECT id FROM invites\n                     WHERE expires_at < now() - interval '90 days' LIMIT $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a6fb3ca9f19e8f5bc9e919597bd23349931a9a7a80a0ec1a4a8d9ec81ebf9745"
+}

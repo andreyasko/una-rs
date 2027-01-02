@@ -30,8 +30,8 @@ use serde::{Deserialize, Serialize};
 use una_content::{Card, CardSource, Cards};
 use una_core::{FieldError, Id};
 use una_kernel::{
-    AppState, BlockSpec, FieldHint, FormMethod, FormSpec, ItemListParams, ItemParams, Manifest,
-    Module, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
+    AppState, BlockSpec, Enqueue, Envelope, FieldHint, FormMethod, FormSpec, ItemListParams,
+    ItemParams, Manifest, Module, PermissionSpec, Quota, Registrar, SettingsGroup, Widget, roles,
 };
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -52,6 +52,7 @@ pub(crate) const SPEC: una_social::kind::KindSpec = una_social::kind::KindSpec {
     kind: KIND,
     noun: "event",
     plural: "events",
+    create: permissions::CREATE,
     edit_any: permissions::EDIT_ANY,
     delete_any: permissions::DELETE_ANY,
     spam_kind: "blog-post",
@@ -79,6 +80,22 @@ impl Module for EventsModule {
         r.requires::<una_identity::export::ExportSources>();
         r.requires::<una_social::ModerationRegistry>();
         r.settings::<EventsSettings>();
+        r.job::<attendance::ForgetAttendee>();
+        r.on(
+            "forget_attendee",
+            |state: AppState, e: Envelope<una_identity::events::ProfileDeleted>| async move {
+                let mut tx = state.db().rw().begin().await?;
+                let job = attendance::ForgetAttendee {
+                    profile_id: e.event.profile_id,
+                };
+                Enqueue::new(&job)?
+                    .unique_key(format!("events.forget_attendee:{}", job.profile_id))
+                    .send(&mut tx, state.ids())
+                    .await?;
+                tx.commit().await?;
+                Ok(())
+            },
+        );
         install_kind(r);
         rows::install(r);
         declare_permissions(r);
@@ -206,15 +223,15 @@ fn forms(r: &mut Registrar<'_>) {
             None,
             const {
                 &[
-                    FieldHint::new("title", Widget::Text),
+                    FieldHint::new("title", Widget::Text).required(),
                     FieldHint::new("summary", Widget::Textarea),
                     FieldHint::new("body_html", Widget::RichText),
                     FieldHint::new("cover_media_id", Widget::Media),
                     FieldHint::new("media_ids", Widget::Media),
-                    FieldHint::new("starts_at", Widget::DateTime),
+                    FieldHint::new("starts_at", Widget::DateTime).required(),
                     FieldHint::new("ends_at", Widget::DateTime),
                     FieldHint::new("all_day", Widget::Toggle),
-                    FieldHint::new("timezone", Widget::Text),
+                    FieldHint::new("timezone", Widget::Text).required(),
                     FieldHint::new("location", Widget::Text),
                     FieldHint::new("online_url", Widget::Text),
                     FieldHint::new("capacity", Widget::Number),

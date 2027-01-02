@@ -32,6 +32,7 @@ use sha2::{Digest, Sha256};
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::Viewer;
 use una_kernel::AppState;
+use una_kernel::digest::hex;
 use una_kernel::http::{ApiResult, Json, Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 
@@ -241,7 +242,7 @@ impl SyncSources {
 /// A version for an entity: a digest of how the viewer sees it.
 pub fn version_of(value: &Value) -> String {
     let digest = Sha256::digest(value.to_string().as_bytes());
-    digest[..8].iter().map(|b| format!("{b:02x}")).collect()
+    hex(&digest[..8])
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]

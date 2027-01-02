@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT t.data ->> (f.spec ->> 'name') AS \"id!\"\n                   FROM type_items t\n                   JOIN content i ON i.id = t.id\n                   JOIN type_manifests m ON m.type_key = t.type_key AND m.version = t.manifest_version\n                   CROSS JOIN LATERAL jsonb_array_elements(m.fields) AS f (spec)\n                   WHERE i.author_id = ANY($1) AND f.spec ->> 'kind' = 'profile_ref'\n                     AND t.data ->> (f.spec ->> 'name') IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0e84f75d1a30b8963c881855f497bcafc07d77d322e5c30b7903a998dfbe6a4f"
+}

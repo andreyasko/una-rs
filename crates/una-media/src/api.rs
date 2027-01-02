@@ -16,7 +16,7 @@ use una_content::ViewerCtx;
 use una_core::{Error, Id, Result};
 use una_identity::{MaybeViewer, Viewer};
 use una_kernel::AppState;
-use una_kernel::http::{ApiError, ApiResult, Ext, Json, Path, Problem, Query};
+use una_kernel::http::{ApiError, ApiResult, Ext, Json, Path, Problem, Query, percent_encode};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -203,7 +203,8 @@ async fn upload(
     // The roles' storage limits: refuse before reading a byte when the
     // account is already full, and cap this file at what's left.
     let quota = acl.storage_limits(&viewer.roles);
-    let used = storage_used(&state, viewer.account_id).await?;
+    let settings = state.settings().get::<MediaSettings>();
+    let used = storage_used(&state, viewer.account_id, &quota, &settings).await?;
     if quota.files.is_some_and(|max| used.files >= max)
         || quota.bytes.is_some_and(|max| used.bytes >= max)
     {
@@ -233,7 +234,6 @@ async fn upload(
     let head = read_head(&mut field).await?;
     let unsupported = || ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_type");
     let (kind, mime) = sniff(&head).ok_or_else(unsupported)?;
-    let settings = state.settings().get::<MediaSettings>();
     let limit = SizeLimit::new(&settings, kind, &quota, used.bytes);
 
     let id = state.new_id()?;
@@ -278,19 +278,77 @@ struct StorageUsed {
     files: i32,
 }
 
-async fn storage_used(state: &AppState, account: Id) -> Result<StorageUsed> {
+/// What counts against the account's limit. `account_storage` has what is
+/// stored; what of it is on its way out ([`leaving`]) is counted only when
+/// that decides whether the largest file still fits.
+async fn storage_used(
+    state: &AppState,
+    account: Id,
+    quota: &una_acl::StorageLimits,
+    settings: &MediaSettings,
+) -> Result<StorageUsed> {
     let row = sqlx::query!(
         "SELECT bytes, files FROM account_storage WHERE account_id = $1",
         account.get(),
     )
     .fetch_optional(state.db().rw())
     .await?;
-    Ok(
-        row.map_or(StorageUsed { bytes: 0, files: 0 }, |r| StorageUsed {
-            bytes: r.bytes,
-            files: r.files,
-        }),
+    let stored = row.map_or(StorageUsed { bytes: 0, files: 0 }, |r| StorageUsed {
+        bytes: r.bytes,
+        files: r.files,
+    });
+    let largest = [
+        settings.max_image_mb,
+        settings.max_video_mb,
+        settings.max_audio_mb,
+        settings.max_file_mb,
+    ]
+    .into_iter()
+    .max()
+    .map_or(0, |mb| i64::from(mb) * 1024 * 1024);
+    if stored.leave_room(quota, largest) {
+        return Ok(stored);
+    }
+    let mut conn = state.db().rw().acquire().await?;
+    Ok(stored.without(&leaving(&mut conn, account).await?))
+}
+
+impl StorageUsed {
+    /// Whether another file of `size` bytes stays within the limits.
+    fn leave_room(&self, quota: &una_acl::StorageLimits, size: i64) -> bool {
+        quota
+            .bytes
+            .is_none_or(|max| self.bytes.saturating_add(size) <= max)
+            && quota.files.is_none_or(|max| self.files < max)
+    }
+
+    fn without(&self, leaving: &Self) -> Self {
+        Self {
+            bytes: (self.bytes - leaving.bytes).max(0),
+            files: (self.files - leaving.files).max(0),
+        }
+    }
+}
+
+/// What the account has stored that goes by itself, and so no longer counts
+/// against its limit: the files of its deleted items, kept until the items
+/// are erased, and uploads that have expired. Not one that something else
+/// still shows.
+async fn leaving(conn: &mut sqlx::PgConnection, account: Id) -> Result<StorageUsed> {
+    let row = sqlx::query!(
+        r#"SELECT COALESCE(sum(m.size), 0)::bigint AS "bytes!", count(*)::int AS "files!"
+           FROM media m LEFT JOIN content c ON c.id = m.content_id
+           WHERE m.account_id = $1
+             AND ((c.state = 'deleted' AND NOT media_held(m.id))
+                  OR (m.content_id IS NULL AND m.expires_at <= now()))"#,
+        account.get(),
     )
+    .fetch_one(conn)
+    .await?;
+    Ok(StorageUsed {
+        bytes: row.bytes,
+        files: row.files,
+    })
 }
 
 /// The first bytes of the file, enough to tell its type.
@@ -417,12 +475,17 @@ async fn fits(
          RETURNING bytes, files",
         account.get(),
     )
-    .fetch_one(conn)
+    .fetch_one(&mut *conn)
     .await?;
-    Ok(
-        !(quota.bytes.is_some_and(|max| now.bytes + size as i64 > max)
-            || quota.files.is_some_and(|max| now.files + 1 > max)),
-    )
+    let stored = StorageUsed {
+        bytes: now.bytes,
+        files: now.files,
+    };
+    let size = size as i64;
+    Ok(stored.leave_room(quota, size)
+        || stored
+            .without(&leaving(conn, account).await?)
+            .leave_room(quota, size))
 }
 
 async fn readable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<MediaRow> {
@@ -457,26 +520,40 @@ async fn get_media(
     Ok(Json(to_media(&storage, row)))
 }
 
-/// Deletes one of your uploads that isn't attached to anything yet.
+/// Deletes one of your uploads that nothing uses.
+///
+/// One attached to an item, or in use as an avatar, a cover, one of the
+/// site's images or a message's file, is `404`.
 #[utoipa::path(delete, path = "/media/{id}", tag = "media", operation_id = "deleteMedia", params(("id" = Id, Path)), responses((status = 204), (status = 404, body = Problem, content_type = "application/problem+json")))]
 async fn delete_media(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    // Claimed before its files go, as `PruneUploads` does, which finishes
-    // what storage refuses here. One that doesn't expire is in use without
-    // being attached: a profile's picture, a message's file.
-    let claimed = sqlx::query!(
-        "UPDATE media SET state = 'failed', expires_at = now()
-         WHERE id = $1 AND account_id = $2 AND content_id IS NULL AND expires_at IS NOT NULL
-         RETURNING storage_key, variants",
+    let mut tx = state.db().rw().begin().await?;
+    // Locked first, in a statement of its own, so the check below sees what
+    // was taking the upload up at the same moment.
+    sqlx::query!(
+        "SELECT id FROM media WHERE id = $1 AND account_id = $2 FOR UPDATE",
         id.get(),
         viewer.account_id.get(),
     )
-    .fetch_optional(state.db().rw())
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or(Error::not_found("media"))?;
+    // Claimed before its files go, as `PruneUploads` does, which finishes
+    // what storage refuses here. One that doesn't expire is in use, perhaps
+    // by a module `media_held` doesn't know.
+    let claimed = sqlx::query!(
+        "UPDATE media SET state = 'failed', expires_at = now()
+         WHERE id = $1 AND content_id IS NULL AND expires_at IS NOT NULL AND NOT media_held(id)
+         RETURNING storage_key, variants",
+        id.get(),
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::not_found("media"))?;
+    tx.commit().await?;
     crate::process::delete_claimed(&state, id, &claimed.storage_key, &claimed.variants).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -541,7 +618,7 @@ async fn file(
             .collect();
         format!(
             "attachment; filename=\"{ascii}\"; filename*=UTF-8''{}",
-            crate::percent_encode(file)
+            percent_encode(file)
         )
     };
     Ok((

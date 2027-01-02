@@ -13,7 +13,6 @@ rusqlite = { workspace = true }
 
 [dev-dependencies]
 una-sync-core = { workspace = true, features = ["conformance"] }
-serde_json = { workspace = true }
 
 [lints]
 workspace = true

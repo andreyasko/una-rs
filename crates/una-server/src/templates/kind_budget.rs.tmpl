@@ -1,0 +1,17 @@
+       // in budgets()
+       Budget {
+           operation: "list__MODULE_PASCAL__",
+           path: "/api/v1/__MODULE__".into(),
+           auth: Auth::None,
+           warm: 2,
+           cold: 3,
+       },
+       // in seed()
+       let ana = app.member("ana___KIND__").await;
+       for title in ["One", "Two", "Three"] {
+           let body = json!({ "title": title, "text_html": "<p>Words</p>" });
+           let reply = app.post("/api/v1/__MODULE__", &ana.auth, body).await;
+           assert_eq!(reply.status, 201, "{}", reply.body);
+       }
+       // in exported()
+       ("__MODULE___items.id", Exported::In("__MODULE__")),

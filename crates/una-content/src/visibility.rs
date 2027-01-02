@@ -7,7 +7,7 @@ use una_core::{Error, Id, Result};
 use una_identity::MaybeViewer;
 use una_kernel::AppState;
 
-use crate::{Audience, ContentMeta, ContentState, Contexts, Moderation, permissions};
+use crate::{Audience, ContentMeta, ContentState, Contexts, Gates, Moderation, permissions};
 
 /// What a visibility decision needs to know about the requester.
 #[derive(Debug, Clone, Default)]
@@ -42,7 +42,8 @@ pub struct ViewerCtx {
     pub picks: Option<una_acl::Elevation>,
     /// Contexts the acting profile is an active member of.
     pub contexts: Vec<Id>,
-    /// Those of `contexts` whose content it moderates.
+    /// Those of `contexts` whose content it moderates: none while its
+    /// standing limits it, as [`Contexts::moderates`] says.
     pub moderates: Vec<Id>,
     /// The requester's roles, for content limited to some roles.
     pub roles: Vec<String>,
@@ -117,7 +118,11 @@ impl ViewerCtx {
             private,
             picks,
             contexts: standing.contexts,
-            moderates: standing.moderates,
+            moderates: if viewer.roles.limited().is_none() {
+                standing.moderates
+            } else {
+                Vec::new()
+            },
             roles: viewer.roles.iter().map(str::to_owned).collect(),
         })
     }
@@ -149,7 +154,7 @@ impl Standing {
             }
         };
         let (owned, memberships) = futures::try_join!(
-            una_identity::owned_profile_ids(state.db(), account),
+            una_identity::owned_profile_ids(state.db().rw(), account),
             memberships,
         )?;
         Ok(Self {
@@ -178,13 +183,17 @@ pub struct Ties {
     /// The item's author picked the acting profile (`content_picks`);
     /// asked only of items with audience `selected`.
     pub picked: bool,
+    /// The item's gate opens to the viewer ([`Gates::opens`]); asked only of
+    /// items behind one.
+    pub gate: bool,
 }
 
 /// The visibility policy for one item, as lists apply it: its author's,
-/// or published, approved and shown to the viewer by its audience. Nobody
-/// sees past it in a list; opened by id, [`crate::visible`] also lets
-/// holders of `content.view_unpublished`, report moderators and open
-/// elevations through.
+/// or published, approved and shown to the viewer by its audience, or by
+/// its gate for one behind a gate, which only its module lists
+/// ([`push_visible`]). Nobody sees past it in a list; opened by id,
+/// [`crate::visible`] also lets holders of `content.view_unpublished`,
+/// report moderators and open elevations through.
 pub fn can_view(viewer: &ViewerCtx, item: &ContentMeta, ties: &Ties) -> bool {
     if item.state == ContentState::Deleted {
         return false;
@@ -211,6 +220,9 @@ fn audience_lets(viewer: &ViewerCtx, item: &ContentMeta, ties: &Ties) -> bool {
     {
         return false;
     }
+    if item.gate.is_some() {
+        return ties.gate;
+    }
     match item.audience {
         Audience::Public => true,
         Audience::Members => viewer.signed_in,
@@ -232,7 +244,10 @@ fn audience_lets(viewer: &ViewerCtx, item: &ContentMeta, ties: &Ties) -> bool {
 }
 
 /// Appends [`can_view`] as a SQL boolean expression over the `content` row
-/// aliased `alias`. Every value is bound, never interpolated.
+/// aliased `alias`, for a list. Every value is bound, never interpolated.
+/// An item behind a gate is left out, its author's own too: the module that
+/// keeps it lists it ([`crate::Gate`]). For ids already known, ask
+/// [`push_visible_by_id`].
 ///
 /// # Panics
 /// If `alias` isn't a plain lowercase identifier.
@@ -289,7 +304,8 @@ impl ViewerValues<'_> {
         }
     }
 
-    fn push_signed_in(self, query: &mut QueryBuilder<Postgres>) {
+    /// Whether the viewer is signed in, as a `boolean`.
+    pub fn push_signed_in(self, query: &mut QueryBuilder<Postgres>) {
         match self {
             Self::Bound(v) => {
                 query.push_bind(v.signed_in);
@@ -298,6 +314,12 @@ impl ViewerValues<'_> {
                 query.push(format!("{}.signed_in", safe_alias(v)));
             }
         }
+    }
+
+    /// The contexts the acting profile is an active member of, as a
+    /// `bigint[]`.
+    pub fn push_contexts(self, query: &mut QueryBuilder<Postgres>) {
+        self.push_ids(query, "contexts", |v| &v.contexts);
     }
 
     fn push_ids(
@@ -318,7 +340,8 @@ impl ViewerValues<'_> {
         }
     }
 
-    fn push_roles(self, query: &mut QueryBuilder<Postgres>) {
+    /// The viewer's roles, as a `text[]`.
+    pub fn push_roles(self, query: &mut QueryBuilder<Postgres>) {
         match self {
             Self::Bound(v) => {
                 query.push_bind(v.roles.clone()).push("::text[]");
@@ -336,7 +359,22 @@ impl ViewerValues<'_> {
 /// # Panics
 /// If an alias isn't a plain lowercase identifier.
 pub fn push_visible_as(query: &mut QueryBuilder<Postgres>, alias: &str, viewer: ViewerValues<'_>) {
-    push_rule(query, alias, viewer, Shown::Published);
+    push_rule(query, alias, viewer, Shown::Published, None);
+}
+
+/// [`push_visible_as`] for items asked for by id, whichever kind they are:
+/// one behind a gate is seen when its gate opens. Not for a list, which
+/// would show a module's items where the module doesn't.
+///
+/// # Panics
+/// If an alias isn't a plain lowercase identifier.
+pub fn push_visible_by_id(
+    query: &mut QueryBuilder<Postgres>,
+    alias: &str,
+    viewer: ViewerValues<'_>,
+    gates: &Gates,
+) {
+    push_rule(query, alias, viewer, Shown::Published, Some(gates));
 }
 
 /// Which items [`push_rule`] lets an audience see.
@@ -351,16 +389,22 @@ pub(crate) enum Shown {
 
 /// The visibility rule as SQL. The predicate has no clause for staff:
 /// staff see what they see because they hold a permission, by id
-/// ([`crate::visible`]), never by an `OR TRUE` here.
+/// ([`crate::visible`]), never by an `OR TRUE` here. Without `gates` items
+/// behind one are left out; with them, a gate answers in the audience's place.
 pub(crate) fn push_rule(
     query: &mut QueryBuilder<Postgres>,
     alias: &str,
     viewer: ViewerValues<'_>,
     shown: Shown,
+    gates: Option<&Gates>,
 ) {
     let c = safe_alias(alias);
 
-    query.push(format!("({c}.state <> 'deleted' AND ("));
+    query.push(format!("({c}.state <> 'deleted' AND "));
+    if gates.is_none() {
+        query.push(format!("{c}.gate IS NULL AND "));
+    }
+    query.push("(");
     query.push(format!("{c}.author_id = ANY("));
     viewer.push_ids(query, "owned", |v| &v.owned);
     query.push(")");
@@ -416,6 +460,9 @@ pub(crate) fn push_rule(
     query.push(") AND ");
     push_friendship(query, c, viewer);
     query.push(")))");
+    if let Some(gates) = gates {
+        gates.push_opens(query, c, viewer);
+    }
     query.push("))))");
 }
 

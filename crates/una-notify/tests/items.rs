@@ -39,30 +39,6 @@ async fn app(pool: &PgPool) -> TestApp {
     app
 }
 
-async fn post(app: &TestApp, author: &Member, title: &str) -> String {
-    let post = app
-        .post(
-            "/api/v1/posts",
-            &author.auth,
-            json!({ "title": title, "body_html": "<p>In the garden</p>" }),
-        )
-        .await;
-    assert_eq!(post.status, StatusCode::CREATED, "{}", post.body);
-    post.body["id"].as_str().unwrap().to_owned()
-}
-
-async fn comment(app: &TestApp, author: &Member, on: &str, parent: Option<&str>) -> String {
-    let reply = app
-        .post(
-            &format!("/api/v1/content/{on}/comments"),
-            &author.auth,
-            json!({ "body": "Lovely", "parent_id": parent }),
-        )
-        .await;
-    assert!(reply.status.is_success(), "{}", reply.body);
-    reply.body["id"].as_str().unwrap().to_owned()
-}
-
 /// The reader's notifications, as the list answers them, and its text.
 async fn listed(app: &TestApp, member: &Member) -> (Vec<Value>, String) {
     app.kernel.run_pending().await.unwrap();
@@ -86,9 +62,14 @@ async fn notifications_say_what_item_and_comment_they_are_about(pool: PgPool) {
         app.member("bob").await,
         app.member("cyd").await,
     );
-    let post = post(&app, &ana, "Garden notes").await;
-    let first = comment(&app, &bob, &post, None).await;
-    let reply = comment(&app, &ana, &post, Some(&first)).await;
+    let post = app.post_by(&ana).title("Garden notes").create().await.id;
+    let first = app.comment_by(&bob, &post).create().await.id;
+    let reply = app
+        .comment_by(&ana, &post)
+        .in_reply_to(&first)
+        .create()
+        .await
+        .id;
     let reacted = app
         .put(
             &format!("/api/v1/content/{first}/reaction"),
@@ -143,8 +124,8 @@ async fn an_item_the_reader_may_no_longer_see_is_about_nothing(pool: PgPool) {
         app.member("bob").await,
         app.member("cyd").await,
     );
-    let post = post(&app, &ana, "Secret garden").await;
-    let first = comment(&app, &bob, &post, None).await;
+    let post = app.post_by(&ana).title("Secret garden").create().await.id;
+    let first = app.comment_by(&bob, &post).create().await.id;
     app.put(
         &format!("/api/v1/content/{first}/reaction"),
         &cyd.auth,
@@ -200,9 +181,12 @@ async fn a_blocked_author_s_item_is_about_nothing(pool: PgPool) {
         app.member("cyd").await,
     );
     // Cyd's post, where bob comments and ana replies to him.
-    let post = post(&app, &cyd, "Cyd's garden").await;
-    let first = comment(&app, &bob, &post, None).await;
-    comment(&app, &ana, &post, Some(&first)).await;
+    let post = app.post_by(&cyd).title("Cyd's garden").create().await.id;
+    let first = app.comment_by(&bob, &post).create().await.id;
+    app.comment_by(&ana, &post)
+        .in_reply_to(&first)
+        .create()
+        .await;
     let (bob_list, _) = listed(&app, &bob).await;
     assert_eq!(
         of(&bob_list, "social.reply")["item"]["title"],
@@ -210,14 +194,7 @@ async fn a_blocked_author_s_item_is_about_nothing(pool: PgPool) {
     );
 
     // Cyd blocks bob: her post is no longer bob's to see.
-    let blocked = app
-        .post(
-            &format!("/api/v1/profiles/{}/block", bob.profile_id),
-            &cyd.auth,
-            json!({}),
-        )
-        .await;
-    assert!(blocked.status.is_success(), "{}", blocked.body);
+    app.block(&cyd, &bob).await;
     app.sync().await;
     let (bob_list, text) = listed(&app, &bob).await;
     assert_eq!(of(&bob_list, "social.reply")["item"], Value::Null);

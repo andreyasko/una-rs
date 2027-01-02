@@ -273,6 +273,10 @@ pub(crate) async fn get_job(
 }
 
 /// Requeues a single dead or waiting job immediately, resetting attempts and error.
+///
+/// A workflow that failed when this job died goes on from the step it had come
+/// to; that is `409` `job_unique_key_taken` while another workflow is active
+/// under its key. A job that wakes a waiting workflow keeps its time.
 #[utoipa::path(
     post, path = "/admin/jobs/{id}/retry", tag = "admin", operation_id = "retryJob",
     extensions(("x-una-permission" = json!(["studio.configuration"]))),
@@ -313,6 +317,9 @@ pub(crate) async fn retry_job(
 }
 
 /// Requeues all dead jobs (optionally limited to one kind), skipping unique-key conflicts.
+///
+/// The workflows that failed when these jobs died go on, as with `retryJob`.
+/// Of several that failed under one key, only the newest does.
 #[utoipa::path(
     post, path = "/admin/jobs/retry-dead", tag = "admin", operation_id = "retryDeadJobs",
     extensions(("x-una-permission" = json!(["studio.configuration"]))),
@@ -356,6 +363,9 @@ pub(crate) async fn retry_dead_jobs(
 }
 
 /// Deletes a single dead or queued job; refuses a running job.
+///
+/// The workflow a queued job would have gone on with is cancelled. One whose
+/// job is dead has failed already, and can't be resumed without that job.
 #[utoipa::path(
     delete, path = "/admin/jobs/{id}", tag = "admin", operation_id = "forgetJob",
     extensions(("x-una-permission" = json!(["studio.configuration"]))),
@@ -375,7 +385,11 @@ pub(crate) async fn forget_job(
     let account = require_admin_change(&state, &viewer, permissions::CONFIGURATION).await?;
     let mut tx = state.db().rw().begin().await?;
     match jobs::forget_one_in(&mut tx, id).await? {
-        ForgetOne::Deleted => {
+        ForgetOne::Deleted { cancelled_workflow } => {
+            let mut details = json!({ "scope": "one" });
+            if let Some(workflow) = cancelled_workflow {
+                details["workflow_cancelled"] = json!(workflow);
+            }
             audit_in(
                 &mut tx,
                 &state,
@@ -383,7 +397,7 @@ pub(crate) async fn forget_job(
                 ip,
                 "jobs.forget",
                 &id.to_string(),
-                json!({ "scope": "one" }),
+                details,
             )
             .await?;
             tx.commit().await?;

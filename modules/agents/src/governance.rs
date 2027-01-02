@@ -4,14 +4,12 @@
 //! - Digest-bound tool approval queue with dry-run rehearsal
 //! - Global Emergency Stop halting active/queued runs and pending approvals
 
-use std::collections::BTreeMap;
-
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use una_core::{Error, FieldError, Id, Result};
 use una_kernel::AppState;
+use una_kernel::digest::{canonical_value, hex};
 use utoipa::ToSchema;
 
 use crate::AgentsSettings;
@@ -248,7 +246,7 @@ pub(crate) fn ensure_not_stopped(state: &AppState) -> Result<()> {
 pub(crate) async fn reserve_tokens(state: &AppState, estimate: i64) -> Result<i64> {
     let budget = i64::from(state.settings().get::<AgentsSettings>().daily_token_budget);
     let estimate = estimate.max(1);
-    let day = Utc::now().date_naive();
+    let day = state.clock().database_now().date_naive();
     let row = sqlx::query_scalar!(
         "INSERT INTO agent_budget_usage (day, reserved_tokens, used_tokens, high_severity_actions)
          VALUES ($1, $2, 0, 0)
@@ -284,7 +282,7 @@ pub(crate) async fn reserve_tokens(state: &AppState, estimate: i64) -> Result<i6
 
 /// Settles actual tokens against a prior reservation, freeing unused headroom.
 pub(crate) async fn settle_tokens(state: &AppState, reserved: i64, actual: i64) -> Result<()> {
-    let day = Utc::now().date_naive();
+    let day = state.clock().database_now().date_naive();
     let actual = actual.max(0);
     let delta = actual - reserved;
     sqlx::query!(
@@ -314,7 +312,7 @@ pub(crate) async fn reserve_high_severity(
             .daily_high_severity_limit,
     )
     .unwrap_or(i32::MAX);
-    let day = Utc::now().date_naive();
+    let day = state.clock().database_now().date_naive();
     let count = sqlx::query_scalar!(
         "INSERT INTO agent_budget_usage (day, reserved_tokens, used_tokens, high_severity_actions)
          VALUES ($1, 0, 0, 1)
@@ -361,29 +359,7 @@ pub(crate) fn approval_digest(
         "input": canonical_value(input),
     });
     let canonical = serde_json::to_string(&payload).unwrap_or_else(|_| payload.to_string());
-    let bytes = Sha256::digest(canonical.as_bytes());
-    let mut out = String::with_capacity(64);
-    for b in bytes {
-        use std::fmt::Write;
-        let _ = write!(&mut out, "{b:02x}");
-    }
-    out
-}
-
-fn canonical_value(value: &Value) -> Value {
-    match value {
-        Value::Object(map) => {
-            let sorted: BTreeMap<&String, Value> =
-                map.iter().map(|(k, v)| (k, canonical_value(v))).collect();
-            let mut out = Map::new();
-            for (k, v) in sorted {
-                out.insert(k.clone(), v);
-            }
-            Value::Object(out)
-        }
-        Value::Array(items) => Value::Array(items.iter().map(canonical_value).collect()),
-        other => other.clone(),
-    }
+    hex(&Sha256::digest(canonical.as_bytes()))
 }
 
 pub(crate) struct PendingApproval<'a> {
@@ -431,6 +407,32 @@ pub(crate) async fn queue_approval(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Digests are stored with their approvals and compared with new ones:
+    /// what one is made from can't change. The input's keys are sorted at
+    /// every depth, so the same call has the same digest however the model
+    /// wrote it; the payload's own keys stay as they are listed.
+    #[test]
+    fn an_approvals_digest_is_what_it_was() {
+        let digest = |input: Value| {
+            approval_digest(
+                Id::from_raw(41),
+                Id::from_raw(7),
+                "post_to_feed",
+                ToolSeverity::High,
+                &input,
+            )
+        };
+        let pinned = "6098b55c62aa7519d85aec2cb58517d4840fc0ec9af812780326dc269c224a85";
+        assert_eq!(
+            digest(json!({ "text": "Привет", "meta": { "z": [{ "d": 1, "c": null }], "a": 2.5 } })),
+            pinned
+        );
+        assert_eq!(
+            digest(json!({ "meta": { "a": 2.5, "z": [{ "c": null, "d": 1 }] }, "text": "Привет" })),
+            pinned
+        );
+    }
 
     #[test]
     fn enforced_rules_must_compile() {

@@ -28,6 +28,7 @@ registerHooks({
     },
 });
 
+const { unfinished, unreadable } = await import('../src/forms/unfinished.ts').catch(() => ({}));
 const p = { ...(await import('../src/profiles/logic.ts')), ...(await import('../src/profiles/address.ts')) };
 
 let passed = 0;
@@ -206,7 +207,7 @@ function formOf(changes = {}) {
         'fields.age.min': '20',
         'fields.age.max': '30',
         'fields.single': 'on',
-        'fields.bio': p.richToText(values['fields.bio']),
+        'fields.bio': values['fields.bio'],
         'fields.likes.audience': 'public',
         ...changes,
     };
@@ -238,10 +239,32 @@ test('the site’s fields are entries of their list, tagged with their type; one
     assert.deepEqual(p.editBody(hints, { ...values, 'fields.height': null }, formOf({ 'fields.height': '1.5e2' })).fields, [{ field: 'height', value: { type: 'number', value: 150 } }]);
     assert.deepEqual(p.editBody(hints, values, formOf({ 'fields.height': 'tall' })).fields, [{ field: 'height', value: null }], 'not a number: nothing kept, so cleared');
 });
-test('rich text goes out as escaped paragraphs and comes back as the same words', () => {
-    assert.equal(p.richToText('<p>One &amp; two</p><p>Three<br>four</p>'), 'One & two\n\nThree\nfour');
-    assert.equal(p.textToRich('a <b> & c\n\nd'), '<p>a &lt;b&gt; &amp; c</p><p>d</p>');
-    assert.deepEqual(p.editBody(hints, values, formOf({ 'fields.bio': 'One & two\n\nThree, more' })).fields, [{ field: 'bio', value: { type: 'rich_text', value_html: '<p>One &amp; two</p><p>Three, more</p>' } }]);
+test('rich text goes out as the editor wrote it: links, marks and lists stay', () => {
+    const written = '<p>One <strong>two</strong> <a href="https://example.com/">three</a></p><ul><li>four</li></ul>';
+    assert.deepEqual(p.editBody(hints, { ...values, 'fields.bio': '<p>One</p>' }, formOf({ 'fields.bio': written })).fields, [{ field: 'bio', value: { type: 'rich_text', value_html: written } }]);
+    assert.deepEqual(p.editBody(hints, { ...values, 'fields.bio': written }, formOf({ 'fields.bio': written })), {}, 'left as it was, nothing is sent');
+    assert.deepEqual(p.editBody(hints, values, formOf({ 'fields.bio': '' })).fields, [{ field: 'bio', value: null }], 'emptied, it is taken off');
+});
+
+// ---------- What can't be read ----------
+/** A form of controls as the DOM lists them: what `unfinished` reads of each. */
+const control = (name, validity = {}, more = {}) => ({ name, validity, willValidate: true, closest: () => null, ...more });
+const picker = (name, validity) => control('', validity, { closest: (of) => (of === '.ui-date-picker' ? { querySelector: () => ({ name }) } : null) });
+const rootOf = (...elements) => ({ elements });
+test('a control whose input can’t be read is named: a number, a date and time, a date control by the name it is sent under', () => {
+    assert.deepEqual(unfinished(rootOf(control('fields.height', { badInput: true }), control('fields.city'), control('fields.at', { badInput: true }))), ['fields.height', 'fields.at']);
+    assert.deepEqual(unfinished(rootOf(picker('fields.birthday', { customError: true }), picker('fields.other', {}))), ['fields.birthday']);
+});
+test('an empty required one is not among them, nor one that is off or has no name', () => {
+    assert.deepEqual(unfinished(rootOf(control('display_name', { valueMissing: true }), picker('fields.birthday', { valueMissing: true }), control('fields.height', { badInput: true }, { willValidate: false }), control('', { badInput: true }))), []);
+});
+test('what holds a form back: a field that can’t be read, and a range with one end', () => {
+    const held = (root, changes) => unreadable(root, formOf(changes), hints).map((u) => [u.hint.field, u.code]);
+    assert.deepEqual(held(rootOf(), {}), []);
+    assert.deepEqual(held(rootOf(control('fields.height', { badInput: true })), { 'fields.height': '' }), [['fields.height', 'invalid']]);
+    assert.deepEqual(held(rootOf(), { 'fields.age.max': ' ' }), [['fields.age', 'half_range']]);
+    assert.deepEqual(held(rootOf(), { 'fields.age.min': '', 'fields.age.max': '' }), [], 'both emptied, it is taken off');
+    assert.deepEqual(held(rootOf(control('fields.age.min', { badInput: true })), { 'fields.age.min': '', 'fields.age.max': '' }), [['fields.age', 'invalid']], 'an end that can’t be read isn’t an emptied one');
 });
 test('an audience chosen for a value is sent with its field, alone when the value stays', () => {
     assert.deepEqual(p.editBody(hints, values, formOf({ 'fields.likes.audience': 'friends' })).fields, [{ field: 'likes', audience: 'friends' }]);

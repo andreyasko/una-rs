@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT event_id AS \"event_id: Id\" FROM event_attendees\n               WHERE profile_id = $1 ORDER BY event_id LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "event_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "event_attendees",
+            "name": "event_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bf3224b31f8e1f247a9f0c22686ad7b1f6403ecfa582ac0bb0a7310164605b84"
+}

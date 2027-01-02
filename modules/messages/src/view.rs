@@ -3,11 +3,12 @@
 
 use std::collections::HashMap;
 
-use crate::MessagesSettings;
+use crate::{MessagesSettings, permissions};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use una_acl::Acl;
 use una_core::{Error, Id, Result};
-use una_identity::Profile;
+use una_identity::{Profile, Viewer};
 use una_kernel::AppState;
 use una_media::Media;
 use utoipa::ToSchema;
@@ -504,9 +505,14 @@ pub(crate) struct MessageRow {
 /// kept in memory.
 pub(crate) async fn render_messages(
     state: &AppState,
-    viewer: Id,
+    viewer: &Viewer,
     rows: Vec<MessageRow>,
 ) -> Result<Vec<Message>> {
+    let me = viewer.require_profile()?;
+    let acl = state.ext::<Acl>();
+    // As `editMessage` and `deleteMessage` ask of someone suspended.
+    let edits = acl.may_change_own(&viewer.roles, permissions::SEND);
+    let runs = acl.may_change_own(&viewer.roles, permissions::START);
     let media_ids: Vec<Id> = rows
         .iter()
         .flat_map(|r| r.media_ids.iter().copied().map(Id::from_raw))
@@ -530,7 +536,7 @@ pub(crate) async fn render_messages(
     Ok(rows
         .into_iter()
         .map(|r| {
-            let mine = r.author_id == Some(viewer);
+            let mine = r.author_id == Some(me);
             let reply_to = match (r.deleted, r.reply_id) {
                 (false, Some(id)) => Some(MessageReply {
                     id,
@@ -570,8 +576,8 @@ pub(crate) async fn render_messages(
                 edited_at: r.edited_at,
                 deleted: r.deleted,
                 viewer: MessageViewer {
-                    can_edit: mine && !r.deleted,
-                    can_delete: (mine || r.owner) && !r.deleted,
+                    can_edit: mine && edits && !r.deleted,
+                    can_delete: (mine || r.owner && runs) && !r.deleted,
                     saved: r.saved,
                 },
             }
@@ -642,8 +648,8 @@ pub(crate) async fn rows_by_ids(
 }
 
 /// One message, for whoever may read its conversation.
-pub(crate) async fn load_message(state: &AppState, viewer: Id, id: Id) -> Result<Message> {
-    let rows = rows_by_ids(state, viewer, &[id]).await?;
+pub(crate) async fn load_message(state: &AppState, viewer: &Viewer, id: Id) -> Result<Message> {
+    let rows = rows_by_ids(state, viewer.require_profile()?, &[id]).await?;
     render_messages(state, viewer, rows)
         .await?
         .pop()

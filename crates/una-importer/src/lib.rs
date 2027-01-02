@@ -141,7 +141,9 @@ pub struct Counts {
     pub notes: BTreeMap<&'static str, u64>,
     /// Rows the source no longer has, removed on a full run.
     pub removed: u64,
-    /// Rows the source has now.
+    /// Rows the source has now: counted there, or, for what isn't a row of
+    /// UNA's by itself (a role in a mask, a field's value, a label), as read
+    /// by a step that reads all of it every time. 0 when neither is known.
     pub source_total: i64,
     /// Rows una-rs holds from the source now.
     pub imported_total: i64,
@@ -243,6 +245,16 @@ impl Report {
 
     pub(crate) fn note(&mut self, entity: &'static str, change: &'static str) {
         *self.counts(entity).notes.entry(change).or_default() += 1;
+    }
+
+    /// Sets what UNA has of a kind and what of it is here. A kind with
+    /// neither, of a module the site lacks, isn't added to the report.
+    pub(crate) fn hold(&mut self, entity: &'static str, source: i64, here: i64) {
+        if source > 0 || here > 0 || self.entities.contains_key(entity) {
+            let counts = self.counts(entity);
+            counts.source_total = source;
+            counts.imported_total = here;
+        }
     }
 }
 
@@ -438,6 +450,8 @@ pub(crate) struct Import<'a> {
     pub(crate) report: Report,
     /// Imported groups by legacy profile id: their visibility.
     pub(crate) groups: HashMap<i64, &'static str>,
+    /// Of those, the groups deleted here, whose row may be gone already.
+    pub(crate) deleted_groups: HashSet<i64>,
     /// UNA's events as profiles (`sys_profiles` of type `bx_events`): the
     /// event's `bx_events_data` id by its profile id. An event is an item
     /// here, so what names it as a profile is told apart (see `events`).
@@ -480,6 +494,12 @@ pub(crate) struct Import<'a> {
 impl Import<'_> {
     pub(crate) fn id(&self, entity: Entity, legacy: i64) -> Option<Id> {
         self.ids.get(&(entity, legacy)).copied()
+    }
+
+    /// Leaves a row out of the rest of the run: nothing finds where it
+    /// went. What is remembered of it stays, for the next run.
+    pub(crate) fn leave_out(&mut self, entity: Entity, legacy: i64) {
+        self.ids.remove(&(entity, legacy));
     }
 
     /// Records where a legacy row went; written with the next `flush`.
@@ -687,6 +707,7 @@ async fn open<'a>(
             ..Report::default()
         },
         groups: HashMap::new(),
+        deleted_groups: HashSet::new(),
         event_profiles: HashMap::new(),
         profile_accounts: HashMap::new(),
         new_activities: Vec::new(),
@@ -889,90 +910,100 @@ fn redact(url: &str) -> String {
     }
 }
 
-/// UNA's count of each entity's rows.
+/// UNA's count of each entity's rows, one for each table they are in: a
+/// site may lack any of them, which must not hide the others' rows.
 const SOURCE_COUNTS: &[(Entity, &str)] = &[
-        (Entity::Account, "SELECT COUNT(*) FROM sys_accounts"),
-        (
-            Entity::Profile,
-            "SELECT COUNT(*) FROM sys_profiles WHERE type IN ('bx_persons', 'bx_organizations', 'bx_groups')",
-        ),
-        (
-            Entity::PostCategory,
-            "SELECT COUNT(*) FROM sys_form_pre_values WHERE `Key` = 'bx_posts_cats' AND Value <> ''",
-        ),
-        (
-            Entity::ForumCategory,
-            "SELECT COUNT(*) FROM sys_form_pre_values WHERE `Key` = 'bx_forum_cats' AND Value <> ''",
-        ),
-        (Entity::Post, "SELECT COUNT(*) FROM bx_posts_posts"),
-        (
-            Entity::Discussion,
-            "SELECT COUNT(*) FROM bx_forum_discussions",
-        ),
-        (Entity::PostComment, "SELECT COUNT(*) FROM bx_posts_cmts"),
-        (Entity::ForumComment, "SELECT COUNT(*) FROM bx_forum_cmts"),
-        (
-            Entity::FeedPost,
-            "SELECT COUNT(*) FROM bx_timeline_events WHERE type = 'timeline_common_post'",
-        ),
-        (
-            Entity::Repost,
-            "SELECT COUNT(*) FROM bx_timeline_events WHERE type = 'timeline_common_repost'",
-        ),
-        (
-            Entity::Poll,
-            "SELECT (SELECT COUNT(*) FROM bx_posts_polls) + (SELECT COUNT(*) FROM bx_timeline_polls)
-                    + (SELECT COUNT(*) FROM bx_forum_polls)",
-        ),
-        (
-            Entity::PollOption,
-            "SELECT (SELECT COUNT(*) FROM bx_posts_polls_answers) + (SELECT COUNT(*) FROM bx_timeline_polls_answers)
-                    + (SELECT COUNT(*) FROM bx_forum_polls_answers)",
-        ),
-        (
-            Entity::Photo,
-            "SELECT COUNT(*) FROM bx_photos_entries",
-        ),
-        (Entity::Video, "SELECT COUNT(*) FROM bx_videos_entries"),
-        // Folders are counted and skipped.
-        (Entity::File, "SELECT COUNT(*) FROM bx_files_main"),
-        (Entity::Album, "SELECT COUNT(*) FROM bx_albums_albums"),
-        (
-            Entity::AlbumMedia,
-            "SELECT COUNT(*) FROM bx_albums_files2albums",
-        ),
-        (Entity::PhotoComment, "SELECT COUNT(*) FROM bx_photos_cmts"),
-        (Entity::VideoComment, "SELECT COUNT(*) FROM bx_videos_cmts"),
-        (Entity::FileComment, "SELECT COUNT(*) FROM bx_files_cmts"),
-        (Entity::AlbumComment, "SELECT COUNT(*) FROM bx_albums_cmts"),
-        (
-            Entity::AlbumMediaComment,
-            "SELECT COUNT(*) FROM bx_albums_cmts_media",
-        ),
-        (
-            Entity::FeedComment,
-            "SELECT COUNT(*) FROM bx_timeline_comments",
-        ),
-        (Entity::Invite, "SELECT COUNT(*) FROM bx_inv_invites"),
-        (Entity::InviteRequest, "SELECT COUNT(*) FROM bx_inv_requests"),
-        (Entity::Event, "SELECT COUNT(*) FROM bx_events_data"),
-        (Entity::EventComment, "SELECT COUNT(*) FROM bx_events_cmts"),
-        (Entity::Talk, "SELECT COUNT(*) FROM bx_messenger_lots"),
-        (Entity::Jot, "SELECT COUNT(*) FROM bx_messenger_jots"),
-        (Entity::Convo, "SELECT COUNT(*) FROM bx_convos_conversations"),
-        // A conversation's opening text and its replies.
-        (
-            Entity::ConvoMessage,
-            "SELECT (SELECT COUNT(*) FROM bx_convos_conversations) + (SELECT COUNT(*) FROM bx_convos_cmts)",
-        ),
-        (
-            Entity::Page,
-            "SELECT COUNT(*) FROM sys_objects_page WHERE module = 'custom'",
-        ),
-        (
-            Entity::MenuItem,
-            "SELECT COUNT(*) FROM sys_menu_items WHERE module = 'custom'",
-        ),
+    (Entity::Account, "SELECT COUNT(*) FROM sys_accounts"),
+    (
+        Entity::Profile,
+        "SELECT COUNT(*) FROM sys_profiles WHERE type IN ('bx_persons', 'bx_organizations', 'bx_groups')",
+    ),
+    (
+        Entity::PostCategory,
+        "SELECT COUNT(*) FROM sys_form_pre_values WHERE `Key` = 'bx_posts_cats' AND Value <> ''",
+    ),
+    (
+        Entity::ForumCategory,
+        "SELECT COUNT(*) FROM sys_form_pre_values WHERE `Key` = 'bx_forum_cats' AND Value <> ''",
+    ),
+    (Entity::Post, "SELECT COUNT(*) FROM bx_posts_posts"),
+    (
+        Entity::Discussion,
+        "SELECT COUNT(*) FROM bx_forum_discussions",
+    ),
+    (Entity::PostComment, "SELECT COUNT(*) FROM bx_posts_cmts"),
+    (Entity::ForumComment, "SELECT COUNT(*) FROM bx_forum_cmts"),
+    (
+        Entity::FeedPost,
+        "SELECT COUNT(*) FROM bx_timeline_events WHERE type = 'timeline_common_post'",
+    ),
+    (
+        Entity::Repost,
+        "SELECT COUNT(*) FROM bx_timeline_events WHERE type = 'timeline_common_repost'",
+    ),
+    (Entity::Poll, "SELECT COUNT(*) FROM bx_posts_polls"),
+    (Entity::Poll, "SELECT COUNT(*) FROM bx_timeline_polls"),
+    (Entity::Poll, "SELECT COUNT(*) FROM bx_forum_polls"),
+    (
+        Entity::PollOption,
+        "SELECT COUNT(*) FROM bx_posts_polls_answers",
+    ),
+    (
+        Entity::PollOption,
+        "SELECT COUNT(*) FROM bx_timeline_polls_answers",
+    ),
+    (
+        Entity::PollOption,
+        "SELECT COUNT(*) FROM bx_forum_polls_answers",
+    ),
+    (Entity::Photo, "SELECT COUNT(*) FROM bx_photos_entries"),
+    (Entity::Video, "SELECT COUNT(*) FROM bx_videos_entries"),
+    // Folders are counted and skipped.
+    (Entity::File, "SELECT COUNT(*) FROM bx_files_main"),
+    (Entity::Album, "SELECT COUNT(*) FROM bx_albums_albums"),
+    (
+        Entity::AlbumMedia,
+        "SELECT COUNT(*) FROM bx_albums_files2albums",
+    ),
+    (Entity::PhotoComment, "SELECT COUNT(*) FROM bx_photos_cmts"),
+    (Entity::VideoComment, "SELECT COUNT(*) FROM bx_videos_cmts"),
+    (Entity::FileComment, "SELECT COUNT(*) FROM bx_files_cmts"),
+    (Entity::AlbumComment, "SELECT COUNT(*) FROM bx_albums_cmts"),
+    (
+        Entity::AlbumMediaComment,
+        "SELECT COUNT(*) FROM bx_albums_cmts_media",
+    ),
+    (
+        Entity::FeedComment,
+        "SELECT COUNT(*) FROM bx_timeline_comments",
+    ),
+    (Entity::Invite, "SELECT COUNT(*) FROM bx_inv_invites"),
+    (
+        Entity::InviteRequest,
+        "SELECT COUNT(*) FROM bx_inv_requests",
+    ),
+    (Entity::Event, "SELECT COUNT(*) FROM bx_events_data"),
+    (Entity::EventComment, "SELECT COUNT(*) FROM bx_events_cmts"),
+    (Entity::Talk, "SELECT COUNT(*) FROM bx_messenger_lots"),
+    (Entity::Jot, "SELECT COUNT(*) FROM bx_messenger_jots"),
+    (
+        Entity::Convo,
+        "SELECT COUNT(*) FROM bx_convos_conversations",
+    ),
+    // A conversation's opening text and its replies.
+    (
+        Entity::ConvoMessage,
+        "SELECT COUNT(*) FROM bx_convos_conversations",
+    ),
+    (Entity::ConvoMessage, "SELECT COUNT(*) FROM bx_convos_cmts"),
+    (
+        Entity::Page,
+        "SELECT COUNT(*) FROM sys_objects_page WHERE module = 'custom'",
+    ),
+    (
+        Entity::MenuItem,
+        "SELECT COUNT(*) FROM sys_menu_items WHERE module = 'custom'",
+    ),
 ];
 
 /// Of a module a site may lack: absent from the report when there is
@@ -994,17 +1025,10 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
     // The files of profiles and items are one entity's rows, and each of
     // their kinds has its totals.
     for entity in Entity::ALL.into_iter().filter(|e| *e != Entity::Upload) {
-        let sql = SOURCE_COUNTS
-            .iter()
-            .find(|(e, _)| *e == entity)
-            .map(|(_, sql)| *sql);
-        let source: i64 = match sql {
-            Some(sql) => sqlx::query_scalar(sql)
-                .fetch_one(&import.source)
-                .await
-                .unwrap_or(0),
-            None => 0,
-        };
+        let mut source = 0;
+        for (_, sql) in SOURCE_COUNTS.iter().filter(|(e, _)| *e == entity) {
+            source += source::count_if_installed(&import.source, sql).await?;
+        }
         let imported = sqlx::query_scalar!(
             r#"SELECT count(*) AS "n!" FROM import_ids WHERE entity = $1"#,
             entity.name()
@@ -1023,6 +1047,7 @@ async fn totals(import: &mut Import<'_>) -> anyhow::Result<()> {
         counts.imported_total = imported;
     }
     marks::totals(import).await?;
+    extras::totals(import).await?;
     attachments::totals(import).await
 }
 

@@ -40,7 +40,7 @@ A crate uses only crates above it in this table; modules may also use each other
 
 `una-sync-core`, `una-sync-sqlite`, `una-sync-wasm`, `una-sync-ffi` and `una-sync-host` are the clients' offline store ([web-offline.md](web-offline.md)). The server doesn't use them.
 
-The modules are posts, groups, discussions, timeline, events, albums, invites, messages, agents, payments, and files, whose crate has three: photos, videos and files.
+The modules are posts, groups, discussions, timeline, events, albums, invites, contact, messages, threads, agents, payments, and files, whose crate has three: photos, videos and files.
 
 ## Modules
 
@@ -79,7 +79,7 @@ The OpenAPI 3.1 document is generated from the handlers and committed as [openap
 
 **Relations.** `follows`, `friend_requests`, `friendships`, `blocks` and `mutes`, between profiles.
 
-**Content.** Every item is a row in `content`, whatever its kind: author, context (the group it is in), audience, state, moderation, dates. Its kind's table shares the id: `posts`, `discussions`, `events`, `file_items`, `albums`, `feed_posts`, `comments`, `type_items`. So comments, reactions, votes, favorites and tags reference one table with real foreign keys, whatever the kind, and a comment takes reactions like any item. A report names its subject by type and id instead, since people, groups and messages can be reported too.
+**Content.** Every item is a row in `content`, whatever its kind: author, context (the group it is in), audience, state, moderation, dates. Its kind's table shares the id: `posts`, `discussions`, `events`, `file_items`, `albums`, `feed_posts`, `comments`, `type_items`, `thread_messages`. So comments, reactions, votes, favorites and tags reference one table with real foreign keys, whatever the kind, and a comment takes reactions like any item. A report names its subject by type and id instead, since people, groups and messages can be reported too.
 
 - `state` (draft, scheduled, processing, published, hidden, deleted) and `moderation` (approved, pending, rejected) are separate.
 - Counters are in `content_stats`, so counting doesn't rewrite the item. Search text is in `content_search`.
@@ -91,7 +91,7 @@ The OpenAPI 3.1 document is generated from the handlers and committed as [openap
 
 ## Who sees what
 
-One rule decides whether a viewer may see an item. It is written twice in `crates/una-content/src/visibility.rs`: `push_visible` as SQL, for lists and for an item opened by id, and `can_view` in Rust, for an item already loaded. A test builds random graphs and checks that the two agree on every item for every viewer.
+One rule decides whether a viewer may see an item. It is written twice in `crates/una-content/src/visibility.rs`: `push_visible` as SQL, for lists (`push_visible_by_id` for an item opened by id), and `can_view` in Rust, for an item already loaded. A test builds random graphs and checks that the two agree on every item for every viewer.
 
 1. A deleted item is seen by nobody.
 2. An author sees their own, whichever of their profiles acts.
@@ -99,6 +99,8 @@ One rule decides whether a viewer may see an item. It is written twice in `crate
 4. A block in either direction hides an author's items, except anonymous ones, which would otherwise tell who wrote them.
 5. An item limited to some roles needs one of them.
 6. Then the audience: `public`; `members`; `followers` (friends too); `friends`; `context`, the group's members; `private`; or `selected`, the friends and roles the author picked.
+
+An item can be behind a gate instead: `content.gate` names it, and the module that installed the gate (`una_content::Gate`) says who may read, for all the items of one place at once. The gate answers in the audience's place, after rules 1 to 5, wherever an item is asked for by its id (`push_visible_by_id`): opening it, reacting to it, saving or reporting it, being notified of it. It also names the group whose moderators moderate the item. Lists over every kind (feeds, search, tags, favorites) never show one, even to its author; its module lists its own. The database holds such an item to the audience `private`, in no group and without comments, so code that doesn't know of gates shows it to nobody else.
 
 Lists have no exception for staff. Opened by id, `una_content::visible` lets some staff further: holders of `content.view_unpublished` see items that are scheduled, waiting for review or rejected, when their audience includes them; moderators see reported ones; and `content.view_private` opens the rest through an elevation, with a reason and an end. The last two are recorded in the audit log.
 
@@ -121,9 +123,9 @@ A page costs a fixed number of queries however long it is. `bin/una/tests/guardr
 ## What happens after a write
 
 - **Events.** A change others react to calls `una_kernel::publish` in its own transaction, which writes a row to `outbox`. The worker turns it into one job per subscriber. Subscribers react; they can't veto or alter the change. Delivery is at least once, so each is idempotent.
-- **Jobs** are rows in `jobs`, taken with `FOR UPDATE SKIP LOCKED` under a lease, retried with backoff and kept as dead after the last attempt. `una jobs` and Studio show and retry them.
+- **Jobs** are rows in `jobs`, taken with `FOR UPDATE SKIP LOCKED` under a lease, retried with backoff and kept as dead after the last attempt. A lease belongs to one run: one that loses it, because another worker has the job or the database can't be reached to renew it, is stopped, and the job runs again. `una jobs` and Studio show and retry them.
 - **Cron** runs on one worker, the one holding a Postgres advisory lock, and only adds jobs.
-- **Workflows** are jobs of several steps that are recorded as they finish, and can wait for a time, an event or an approval.
+- **Workflows** are jobs of several steps that are recorded as they finish, and can wait for a time, an event or an approval. A workflow whose job dies has failed, and goes on from the step it had come to when that job is retried.
 - **Notifications** are written when their event happens and gathered while unread. Each kind goes out on the channels it offers (in the app, email, push), as the site and the recipient chose.
 
 ## Caches

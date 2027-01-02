@@ -29,6 +29,7 @@ use sqlx::PgConnection;
 use una_content::Moderation;
 use una_core::{Error, FieldError, Id, Result};
 use una_identity::{SignupAttempt, SignupCheck, Viewer};
+use una_kernel::http::percent_encode;
 use una_kernel::jobs::in_batches;
 use una_kernel::{AppState, Enqueue, Job, SettingsGroup, outbound};
 use utoipa::ToSchema;
@@ -212,6 +213,11 @@ impl Rule {
     }
 }
 
+/// Refusals of one account that are logged in [`REFUSALS_PERIOD`]. Each is a
+/// row, and nothing else limits how many are tried.
+const REFUSALS: u32 = 30;
+const REFUSALS_PERIOD: Duration = Duration::from_hours(1);
+
 /// A text being checked: a new item about to be written as `content_id`,
 /// or an edit of it.
 pub struct Checked<'a> {
@@ -229,6 +235,13 @@ pub struct Checked<'a> {
 /// passes, `Pending` when held. Refused items fail with `403 spam`.
 /// Records the text's fingerprint for the repeat rule once the caller's
 /// transaction commits.
+///
+/// `conn` is the caller's transaction, not a savepoint in it. A refusal
+/// ends it, so that the log of the refusal, which outlives it, needs no
+/// second connection: nothing the caller wrote stays, a use of a quota
+/// counted in it neither ([`una_acl::Acl::consume_in`]), and the error goes
+/// up as it is. An account has [`REFUSALS`] of them logged in
+/// [`REFUSALS_PERIOD`]; those past it are refused alike.
 pub async fn check_content(
     conn: &mut PgConnection,
     state: &AppState,
@@ -262,10 +275,9 @@ pub async fn check_content(
         Action::Refuse => "refused",
     };
     let detail: String = checked.text.chars().take(120).collect();
-    // A refusal rolls the caller's transaction back, so it's logged apart.
     let log = sqlx::query!(
         "INSERT INTO spam_log (id, verdict, rule, account_id, content_id, detail)
-         VALUES ($1, $2::text::spam_verdict, $3, $4, $5, $6)",
+         VALUES ($1, $2::text::spam_verdict, $3, $4, (SELECT id FROM content WHERE id = $5), $6)",
         state.new_id()?.get(),
         verdict,
         rule.name(),
@@ -280,7 +292,20 @@ pub async fn check_content(
             Ok(Moderation::Pending)
         }
         Action::Refuse => {
-            log.execute(state.db().rw()).await?;
+            // `AND CHAIN` leaves an empty transaction open, which is what
+            // the caller's handle rolls back when it is dropped.
+            sqlx::query!("ROLLBACK AND CHAIN")
+                .execute(&mut *conn)
+                .await?;
+            let key = format!("social.spam_refused:{}", checked.viewer.account_id);
+            match una_kernel::rate::hit_in(&mut *conn, &key, REFUSALS, REFUSALS_PERIOD).await {
+                Ok(()) => {}
+                // Not `429`: a client would send the same text again later.
+                Err(Error::RateLimited { .. }) => return Err(Error::forbidden("spam")),
+                Err(e) => return Err(e),
+            }
+            log.execute(&mut *conn).await?;
+            sqlx::query!("COMMIT AND CHAIN").execute(&mut *conn).await?;
             Err(Error::forbidden("spam"))
         }
     }
@@ -310,7 +335,7 @@ async fn flagged(
         )
         .fetch_one(&mut *conn)
         .await?;
-        let age = state.clock().now() - created;
+        let age = state.clock().database_now() - created;
         if age < chrono::Duration::days(settings.new_account_days.into()) {
             return Ok(Some(Rule::NewAccountLinks));
         }
@@ -428,6 +453,8 @@ impl Job for RecheckSpam {
             return Ok(());
         };
         let mut tx = state.db().rw().begin().await?;
+        // A photo's album comes before the photo, as when a moderator decides.
+        crate::reportables::hold(&state, &mut tx, self.content_id).await?;
         let held = sqlx::query!(
             "UPDATE content SET moderation = 'pending', updated_at = now() WHERE id = $1 AND moderation = 'approved'",
             self.content_id.get()
@@ -529,7 +556,7 @@ async fn akismet_says_spam(state: &AppState, key: &str, job: &RecheckSpam) -> bo
     ];
     let body = form
         .iter()
-        .map(|(k, v)| format!("{k}={}", urlencode(v)))
+        .map(|(k, v)| format!("{k}={}", percent_encode(v)))
         .collect::<Vec<_>>()
         .join("&");
     let answer = async {
@@ -553,18 +580,6 @@ async fn akismet_says_spam(state: &AppState, key: &str, job: &RecheckSpam) -> bo
             false
         }
     }
-}
-
-fn urlencode(value: &str) -> String {
-    value
-        .bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
 }
 
 /// Replaces the throwaway domain list with the public one UNA uses.
@@ -916,11 +931,6 @@ mod tests {
         assert!(!is_listing(&ip("127.255.255.254")));
         assert!(!is_listing(&ip("93.184.216.34")));
         assert!(!is_listing(&[]));
-    }
-
-    #[test]
-    fn akismet_forms_are_encoded() {
-        assert_eq!(urlencode("a b&c=é"), "a%20b%26c%3D%C3%A9");
     }
 
     #[test]

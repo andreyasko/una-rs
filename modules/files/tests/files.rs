@@ -6,7 +6,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use una_testkit::{Auth, Member, TestApp};
+use una_testkit::{Auth, Member, TestApp, meanwhile};
 
 async fn app(pool: &PgPool) -> TestApp {
     TestApp::with_config(
@@ -165,6 +165,32 @@ async fn photos_one_per_upload_with_their_permissions(pool: PgPool) {
         .await;
     assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
     assert_eq!(edited.body["title"], "The beach");
+    // An emptied title is refused, not passed over; an emptied text goes.
+    let untitled = app
+        .patch(
+            &format!("/api/v1/photos/{first}"),
+            &ana.auth,
+            json!({ "title": " " }),
+        )
+        .await;
+    assert_eq!(
+        (untitled.status, &untitled.body["errors"][0]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!({ "field": "title", "code": "invalid_length", "message": "Use 1 to 200 characters." })
+        )
+    );
+    let cleared = app
+        .patch(
+            &format!("/api/v1/photos/{first}"),
+            &ana.auth,
+            json!({ "text_html": "" }),
+        )
+        .await;
+    assert_eq!(
+        (&cleared.body["title"], &cleared.body["text_html"]),
+        (&json!("The beach"), &json!(""))
+    );
     for who in [&Auth::None, &bob.auth] {
         let hidden = app.get(&format!("/api/v1/photos/{first}"), who).await;
         assert_eq!(
@@ -222,6 +248,45 @@ async fn uploads_per_request_are_limited(pool: PgPool) {
         .post("/api/v1/photos", &ana.auth, json!({ "media_ids": [] }))
         .await;
     assert_eq!(empty.body["errors"][0]["code"], "empty");
+}
+
+/// The quota counts items: a batch with more than are left adds none of
+/// them and costs nothing, so a smaller one still goes through.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn a_batch_past_the_quota_costs_no_use_of_it(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    app.state()
+        .ext::<una_acl::Acl>()
+        .set_grant(
+            app.state().db(),
+            "member",
+            "photos.create",
+            Some(una_acl::Grant {
+                allowed: true,
+                quota: Some(una_kernel::Quota {
+                    count: 3,
+                    period_secs: 0,
+                }),
+            }),
+        )
+        .await
+        .unwrap();
+    let mut ids = Vec::new();
+    for i in 0..5 {
+        ids.push(upload(&app, &ana, &format!("{i}.jpg"), &jpeg()).await);
+    }
+    let create = async |ids: &[String]| {
+        app.post("/api/v1/photos", &ana.auth, json!({ "media_ids": ids }))
+            .await
+    };
+    create(&ids)
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "quota_used_up");
+    create(&ids[..3]).await.assert_status(StatusCode::CREATED);
+    create(&ids[3..4])
+        .await
+        .assert_problem(StatusCode::FORBIDDEN, "quota_used_up");
 }
 
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
@@ -425,4 +490,31 @@ async fn lists_are_searched_by_words(pool: PgPool) {
     assert_eq!(found(&bob.auth, "files?q=beach").await.len(), 1);
     assert!(found(&bob.auth, "files?q=hills").await.is_empty());
     assert!(found(&bob.auth, "videos?q=beach").await.is_empty());
+}
+
+/// An edit that read a photo before it was deleted writes nothing.
+#[sqlx::test(migrator = "una_db::MIGRATOR")]
+async fn an_edit_writes_nothing_in_a_photo_deleted_meanwhile(pool: PgPool) {
+    let app = app(&pool).await;
+    let ana = app.member("ana").await;
+    let media = upload(&app, &ana, "plan.jpg", &jpeg()).await;
+    let posted = app
+        .post("/api/v1/photos", &ana.auth, json!({ "media_ids": [media] }))
+        .await;
+    posted.assert_status(StatusCode::CREATED);
+    let id = posted.body[0]["id"].as_str().unwrap();
+    let title = || async {
+        sqlx::query_scalar::<_, String>("SELECT title FROM file_items WHERE id = $1")
+            .bind(id.parse::<i64>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let before = title().await;
+    let path = format!("/api/v1/photos/{id}");
+    let edit = app.patch(&path, &ana.auth, json!({ "title": "Again" }));
+    let deleted = "UPDATE content SET state = 'deleted' WHERE id = $1";
+    let edited = meanwhile(&pool, deleted, id, edit).await;
+    edited.assert_status(StatusCode::NOT_FOUND);
+    assert_eq!(title().await, before);
 }

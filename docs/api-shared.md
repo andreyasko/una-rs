@@ -467,13 +467,15 @@ and an id (`reports.subject_type`, `target_id`).
   registry (`una_social::reports::Reports`): a module installs a
   `Reportable` for what it keeps in `Registrar::install`, which says who
   may report one, what moderators are shown of it and what they may do to
-  it. `una-social` installs `content` and `profile`, `una-groups` `group`,
-  `una-messages` `message`. A module outside the repository adds its own
-  type the same way, named in lowercase letters, digits and `_`, and adds
-  the `reports_forget('<type>')` trigger to its table
-  (`migrations/20261123000414_social_reports_subjects.sql`): reports don't
-  reference their subjects' tables, and each table takes its rows' reports
-  with the rows it deletes.
+  it. A type with something they may do also says what to lock before it
+  (`Reportable::hold`): the subject comes before its reports, as deleting
+  it for good takes them. `una-social` installs `content` and `profile`,
+  `una-groups` `group`, `una-messages` `message`. A module outside the
+  repository adds its own type the same way, named in lowercase letters,
+  digits and `_`, and adds the `reports_forget('<type>')` trigger to its
+  table (`migrations/20261123000414_social_reports_subjects.sql`):
+  reports don't reference their subjects' tables, and each table takes
+  its rows' reports with the rows it deletes.
 - **Who reports.** Someone signed in, acting as a profile, whom the
   subject's audience shows it, as themselves: an item or a comment as
   taking part in it is checked (what only report access or an elevation
@@ -570,6 +572,7 @@ release's predecessor.
 | Comments under any item, replies | hidden | the same | comments are content: `una_social::comments::page` |
 | Who reacted | left out | the same | `una_social::interactions::reacted_people` |
 | Group members | listed | left out, but for the group's moderators and staff | `una_groups::members::list_members` |
+| Messages in a group's channels | the other's are places without words, and what is under them stays | the same | `una_threads::view` |
 | Event attendees | listed | left out, but for staff | `una_events::attendance::list_attendees` |
 | Mentions | written; no notification | the same; no list of mentions exists | `una_notify::write` |
 | Follow, befriend | `403 blocked` to both | blocker: `403 blocked`; blocked: `404` | `una_graph::refusal`, `block_between`, in the write's transaction |
@@ -672,6 +675,8 @@ sends `other` for actions with no kind here.
 | `social.comment` | Someone commented on the recipient's item | the item; `data.comment_id` | personal |
 | `social.reply` | Someone replied to the recipient's comment | the item; `data.comment_id` | personal |
 | `discussions.reply` | A reply in a discussion the recipient follows | the discussion; `data.comment_id` | following |
+| `threads.reply` | A reply in a thread the recipient follows, at any depth (in the app only) | the message they follow, or the reply where that was deleted; `data.channel_id`, `data.thread_id`, `data.message_id` (the reply) | following |
+| `threads.started` | A thread started in a channel the recipient follows (in the app only) | the message; `data.channel_id`, `data.channel`, `data.message_id` | context |
 | `groups.join_requested` | Someone asked to join a group the recipient manages | none; `data.group_id` | personal |
 | `groups.approved` | The recipient's request to join was approved | none; `data.group_id` | personal |
 | `groups.invited` | The recipient was invited to a group | none; `data.group_id` | personal |
@@ -679,8 +684,10 @@ sends `other` for actions with no kind here.
 | `timeline.reposted` | Someone reposted the recipient's item | the item | personal |
 | `messages.message` | New private messages in a conversation of the recipient's (email and push only) | none; `data.conversation_id` | personal |
 
-Every kind but `messages.message` offers all three channels, in the app,
-email and push, on by default as in UNA; `messages.message` goes out by
+Every kind but `messages.message` and those of threads offers all three
+channels, in the app, email and push, on by default as in UNA. Threads'
+are in the app alone, since a message has no page yet for the others to
+lead to; `messages.message` goes out by
 email and push only (see "Message notifications"), so it's in the
 settings and never in `Notification.kind`. The group is UNA's settings type (`personal`,
 `follow_member` and `follow_context` as `following` and `context`,
@@ -688,8 +695,10 @@ settings and never in `Notification.kind`. The group is UNA's settings type (`pe
 
 The kinds are declared with `Registrar::notification` and delivered with
 `una_notify::deliver`, or `una_notify::deliver_all` for many recipients
-of one event, which reads their channels in one query per kind
-(`crates/una-notify/src/lib.rs`,
+of one event, which reads their channels in one query per kind, then
+checks what they may see and writes to them fifty at a time, in a fixed
+number of statements each time but for the emails it holds
+(`crates/una-notify/src/{lib,recipients,write}.rs`,
 `modules/{discussions,groups,invites,messages,timeline}/src/lib.rs`); add
 new ones here.
 

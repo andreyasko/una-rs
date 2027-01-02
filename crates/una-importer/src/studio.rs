@@ -12,7 +12,7 @@ use una_core::Id;
 use crate::Import;
 use crate::map::Entity;
 use crate::people::GrantedRoles;
-use crate::source::{int, text};
+use crate::source::{count_if_installed, int, text};
 
 /// UNA's Master is role 1, whatever it is named (`BX_DOL_STUDIO_ROLE_MASTER`).
 const MASTER: i64 = 1;
@@ -118,7 +118,8 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
     // takes them; what the step decides about owners reads these.
     let owners = una_acl::lock_guarded(&mut tx).await?.owners;
     let (keys, remember) = write_roles(import, &mut tx, &una, &titles, &written).await?;
-    let given = operator_roles(import, &una, &keys).await?;
+    let mut given = operator_roles(import, &una, &keys).await?;
+    leave_out_deleted(import, &mut tx, &mut given).await?;
     let granted = read_granted(&mut tx).await?;
     let mut owners = Owners {
         holders: owners,
@@ -147,8 +148,80 @@ pub(crate) async fn studio_roles(import: &mut Import<'_>) -> anyhow::Result<()> 
     }
     remember_grants(&mut tx, &now).await?;
     remember_roles(import, &mut tx, &una, &remember, &written).await?;
+    count_held(import, &mut tx, &una, &keys, &given).await?;
     tx.commit().await?;
     acl.reload(import.state.db()).await?;
+    Ok(())
+}
+
+/// Takes the accounts deleted here out of `given`: their roles went with
+/// them, and UNA gives them none here (`deleted_in_una_rs`).
+async fn leave_out_deleted(
+    import: &mut Import<'_>,
+    tx: &mut Tx<'_>,
+    given: &mut BTreeMap<i64, BTreeSet<String>>,
+) -> anyhow::Result<()> {
+    let holders: HashMap<i64, i64> = given
+        .keys()
+        .filter_map(|legacy| Some((import.id(Entity::Account, *legacy)?.get(), *legacy)))
+        .collect();
+    let ids: Vec<i64> = holders.keys().copied().collect();
+    let deleted = sqlx::query_scalar!(
+        "SELECT id FROM accounts WHERE id = ANY($1) AND status = 'deleted'",
+        &ids,
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    for account in deleted {
+        for _ in given.remove(&holders[&account]).unwrap_or_default() {
+            import.report.counts(GRANTS).read += 1;
+            import.report.skip(GRANTS, "deleted_in_una_rs");
+        }
+    }
+    Ok(())
+}
+
+/// Counts UNA's roles and grants that are here, read back from the tables.
+async fn count_held(
+    import: &mut Import<'_>,
+    tx: &mut Tx<'_>,
+    una: &Una,
+    keys: &HashMap<i64, String>,
+    given: &BTreeMap<i64, BTreeSet<String>>,
+) -> anyhow::Result<()> {
+    if una.has_roles {
+        let source = count_if_installed(
+            &import.source,
+            // Master is `owner`, which is built in.
+            "SELECT COUNT(*) FROM sys_std_roles WHERE id <> 1",
+        )
+        .await?;
+        let here: HashSet<String> = sqlx::query_scalar!("SELECT key FROM studio_roles")
+            .fetch_all(&mut **tx)
+            .await?
+            .into_iter()
+            .collect();
+        let brought = keys
+            .iter()
+            .filter(|(id, key)| **id != MASTER && here.contains(*key))
+            .count();
+        import.report.hold(ROLES, source, brought as i64);
+    }
+    let (accounts, roles): (Vec<i64>, Vec<String>) = given
+        .iter()
+        .filter_map(|(legacy, roles)| Some((import.id(Entity::Account, *legacy)?.get(), roles)))
+        .flat_map(|(account, roles)| roles.iter().map(move |role| (account, role.clone())))
+        .unzip();
+    let here = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM UNNEST($1::bigint[], $2::text[]) AS u (account, role)
+           JOIN account_studio_roles r ON r.account_id = u.account AND r.role = u.role"#,
+        &accounts,
+        &roles,
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let read = import.report.counts(GRANTS).read;
+    import.report.hold(GRANTS, read as i64, here);
     Ok(())
 }
 
@@ -361,7 +434,7 @@ async fn write_role(
     // site's: UNA's holders get it only while it holds no more
     // than UNA's role, as far as the importer can tell.
     if before.is_none() && !ours && !(una.has_actions && current.is_subset(held)) {
-        import.report.note(name, "studio_role_not_ours_not_granted");
+        import.report.skip(name, "studio_role_not_ours_not_granted");
         return Ok(None);
     }
     if !una.has_actions {
@@ -406,10 +479,14 @@ async fn operator_roles(
         let bits = una.members.get(operator).copied().unwrap_or(0);
         let mut roles = BTreeSet::new();
         for (id, _) in una.roles.iter().filter(|(id, _)| (1..=62).contains(*id)) {
-            if bits & (1_i64 << (id - 1)) != 0
-                && let Some(key) = keys.get(id)
-            {
+            if bits & (1_i64 << (id - 1)) == 0 {
+                continue;
+            }
+            if let Some(key) = keys.get(id) {
                 roles.insert(key.clone());
+            } else {
+                import.report.counts(grants).read += 1;
+                import.report.skip(grants, "role_not_brought");
             }
         }
         if roles.is_empty() {
@@ -537,11 +614,11 @@ async fn give(
             // Given again here since: no longer the importer's.
             (_, Some(_)) => {}
             (Some(_), None) => {
-                import.report.note(GRANTS, "role_removed_in_una_rs");
+                import.report.skip(GRANTS, "role_removed_in_una_rs");
                 mine.removed.insert(role.clone());
             }
             (None, None) if grants.before.removed.contains(role) => {
-                import.report.note(GRANTS, "role_removed_in_una_rs");
+                import.report.skip(GRANTS, "role_removed_in_una_rs");
                 mine.removed.insert(role.clone());
             }
             (None, None) => {

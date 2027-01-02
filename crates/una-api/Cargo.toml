@@ -31,7 +31,6 @@ una-db = { workspace = true }
 anyhow = { workspace = true }
 futures = { workspace = true }
 http-body-util = { workspace = true }
-insta = { workspace = true }
 sqlx = { workspace = true }
 
 [lints]

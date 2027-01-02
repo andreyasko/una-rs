@@ -22,16 +22,18 @@ mod unsubscribe;
 pub use brand::{Brand, BrandSource, Branding, DEFAULT_ACCENT};
 
 use std::collections::{BTreeMap, HashMap};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::Context;
 use futures::future::BoxFuture;
 use lettre::message::header::{HeaderName, HeaderValue};
 use lettre::message::{Mailbox, MultiPart};
-use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use una_core::{Id, IdGenerator};
+use una_kernel::outbound::Url;
 use una_kernel::{AppState, Enqueue, Environment, Job, Manifest, Module, Registrar};
 
 use crate::render::{Links, Rendered};
@@ -85,8 +87,10 @@ pub enum TransportKind {
 #[serde(default)]
 pub struct MailConfig {
     pub transport: TransportKind,
-    /// `smtp://user:pass@host:587` (STARTTLS), `smtps://...` (TLS) or
-    /// `smtp://host:1025` for a local catcher.
+    /// `smtps://user:pass@host:465` (TLS from the start) or
+    /// `smtp://user:pass@host:587?tls=required` (STARTTLS). `smtp://` alone
+    /// isn't encrypted: it's for a local catcher (`smtp://host:1025`), and
+    /// refused with a user name or password for another machine.
     pub smtp_url: Option<String>,
     pub from: String,
 }
@@ -150,7 +154,8 @@ pub struct SentEmail {
     pub body: String,
     /// The HTML part.
     pub html: String,
-    /// The headers added to the standard ones (`List-Unsubscribe` ...).
+    /// The headers added to the standard ones (`List-Unsubscribe`,
+    /// `Reply-To` ...), as they read before they're encoded.
     pub headers: Vec<(String, String)>,
     /// The whole message as it would go over SMTP.
     pub raw: String,
@@ -166,9 +171,46 @@ impl SentEmail {
     }
 }
 
+/// `address` as the mailer reads it; `None` for one it can't send to or name
+/// in a header. Anything but ASCII needs SMTPUTF8, which many mail servers
+/// don't speak.
+fn mailable(address: &str) -> Option<Address> {
+    address.parse().ok().filter(|_| address.is_ascii())
+}
+
+/// Whether email can be sent to `to`: an address kept to be mailed is
+/// refused when it's saved, not each time an email to it fails.
+pub fn can_mail(to: &str) -> bool {
+    mailable(to).is_some()
+}
+
+/// Whom an answer to an email goes to, when that isn't the site.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplyTo {
+    /// As its owner typed it.
+    pub name: String,
+    pub email: String,
+}
+
+impl ReplyTo {
+    /// What the `Reply-To` header is made of; `None` for an address it can't
+    /// carry, so that the email goes out without one instead of never.
+    fn mailbox(&self) -> Option<Mailbox> {
+        let address = mailable(&self.email)?;
+        let name: String = self
+            .name
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let name = Some(name.trim().to_owned()).filter(|n| !n.is_empty());
+        Some(Mailbox::new(name, address))
+    }
+}
+
 /// A rendered email with where it goes.
 pub struct Outgoing {
     pub to: String,
+    pub reply_to: Option<ReplyTo>,
     pub rendered: Rendered,
     pub headers: Vec<(&'static str, String)>,
     /// The catalog template it was rendered from, and its class: what a
@@ -182,6 +224,33 @@ enum Transport {
     Log { show_body: bool },
     Smtp(AsyncSmtpTransport<Tokio1Executor>),
     Capture(Mutex<Vec<SentEmail>>),
+}
+
+/// Refuses an address that would send its user name and password to another
+/// machine unencrypted, and every email after them. lettre encrypts `smtp://`
+/// only when the address asks for it, and `tls=opportunistic` goes on without
+/// when the server, or someone in between, offers no STARTTLS. The error says
+/// nothing of the address: it holds the password.
+fn refuse_open_credentials(url: &str) -> anyhow::Result<()> {
+    let url = Url::parse(url).context("mail.smtp_url isn't a URL")?;
+    let credentials = !url.username().is_empty() || url.password().is_some();
+    let encrypted = url.scheme() == "smtps"
+        || url
+            .query_pairs()
+            .any(|(key, value)| key == "tls" && value == "required");
+    // `Url::host` reads an IPv4 address as a name in any scheme but the web's.
+    let host = url.host_str().unwrap_or_default();
+    let here = host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    anyhow::ensure!(
+        !credentials || encrypted || here,
+        "mail.smtp_url would send its user name and password unencrypted: use \
+         smtps://user:pass@host:465 (TLS) or smtp://user:pass@host:587?tls=required (STARTTLS)"
+    );
+    Ok(())
 }
 
 pub struct Mailer {
@@ -218,7 +287,10 @@ impl Mailer {
                     .smtp_url
                     .as_deref()
                     .context("mail.smtp_url is required for smtp")?;
-                Transport::Smtp(AsyncSmtpTransport::<Tokio1Executor>::from_url(url)?.build())
+                let smtp = AsyncSmtpTransport::<Tokio1Executor>::from_url(url)
+                    .context("mail.smtp_url can't be used")?;
+                refuse_open_credentials(url)?;
+                Transport::Smtp(smtp.build())
             }
             TransportKind::Capture => Transport::Capture(Mutex::new(Vec::new())),
         };
@@ -249,6 +321,9 @@ impl Mailer {
                 .parse()
                 .with_context(|| "invalid recipient address")?)
             .subject(email.rendered.subject.clone());
+        if let Some(reply_to) = email.reply_to.as_ref().and_then(ReplyTo::mailbox) {
+            builder = builder.reply_to(reply_to);
+        }
         for (name, value) in &email.headers {
             let name = match *name {
                 "List-Unsubscribe" => LIST_UNSUBSCRIBE,
@@ -291,6 +366,7 @@ impl Mailer {
             }
             Transport::Capture(sent) => {
                 let raw = String::from_utf8_lossy(&self.message(email)?.formatted()).into_owned();
+                let reply_to = email.reply_to.as_ref().and_then(ReplyTo::mailbox);
                 sent.lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .push(SentEmail {
@@ -302,6 +378,7 @@ impl Mailer {
                             .headers
                             .iter()
                             .map(|(n, v)| ((*n).to_owned(), v.clone()))
+                            .chain(reply_to.map(|m| ("Reply-To".to_owned(), m.to_string())))
                             .collect(),
                         raw,
                     })
@@ -357,6 +434,7 @@ impl Mailer {
         }
         Ok(Outgoing {
             to: email.to.clone(),
+            reply_to: None,
             rendered,
             headers,
             template: email.template.clone(),
@@ -397,7 +475,10 @@ pub struct SendEmail {
     /// one that isn't active or has none. Its unsubscribe link switches that
     /// account's off, so every class but `system` needs it. Left out by an
     /// email about an address (a link confirming it, a warning to the one
-    /// given up) and by one that must reach an unconfirmed one.
+    /// given up) and by one about how the account signs in, which is for
+    /// whoever held it when that changed. An email that every account gets
+    /// names it only when it's active with a confirmed address, and goes to
+    /// `to` otherwise.
     #[serde(default)]
     pub account: Option<Id>,
     /// A list drawn before the button.
@@ -405,7 +486,8 @@ pub struct SendEmail {
     pub items: Vec<EmailItem>,
     #[serde(default)]
     pub action: Option<String>,
-    /// Has the email's `template`, `args`, `items` and `action` made when
+    /// Has the email's `template`, `args`, `items` and `action` (and whom an
+    /// answer goes to, [`Composed::reply_to`]) made when
     /// it's sent instead of when it's queued, by the [`Composer`] named:
     /// for an email whose wording is private or may change while it waits.
     /// The job then holds only `data`, never the wording.
@@ -429,6 +511,9 @@ pub struct Composed {
     pub args: BTreeMap<String, String>,
     pub items: Vec<EmailItem>,
     pub action: Option<String>,
+    /// Whom an answer goes to, if not the site: only a composed email can
+    /// say, so that nobody's address waits in a job.
+    pub reply_to: Option<ReplyTo>,
 }
 
 /// Words emails when they're sent ([`SendEmail::compose`]). Each try of the
@@ -545,6 +630,7 @@ impl Job for Delivery {
         // stored for them may be a region of one (`en-US`), or a language
         // the site has switched off or removed since.
         email.locale = state.wording_locale(&email.locale);
+        let mut reply_to = None;
         // Worded now, on every try: what it's of may have changed, or gone.
         if let Some(with) = email.compose.take() {
             let composer = state
@@ -558,10 +644,12 @@ impl Job for Delivery {
             email.args = composed.args;
             email.items = composed.items;
             email.action = composed.action;
+            reply_to = composed.reply_to;
         }
         let mailer = state.ext::<Mailer>();
         let class = email.class.as_str();
-        let outgoing = mailer.render(&state, &email).await?;
+        let mut outgoing = mailer.render(&state, &email).await?;
+        outgoing.reply_to = reply_to;
         if let Err(e) = mailer.send(&outgoing).await {
             metrics::counter!("una_mail_sent_total", "class" => class, "outcome" => "failed")
                 .increment(1);
@@ -608,5 +696,99 @@ impl Job for PruneDeliveries {
         })
         .await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Why a server with this `mail.smtp_url` doesn't start, if it doesn't.
+    fn refusal(transport: TransportKind, url: &str) -> Option<anyhow::Error> {
+        let config = MailConfig {
+            transport,
+            smtp_url: Some(url.to_owned()),
+            ..MailConfig::default()
+        };
+        Mailer::new(&config, Environment::Production, "secret").err()
+    }
+
+    #[test]
+    fn encrypted_and_local_mail_servers_are_accepted() {
+        for url in [
+            "smtps://user:pass@mail.example.com:465",
+            "smtps://user:pass@mail.example.com",
+            "smtp://user:pass@mail.example.com:587?tls=required",
+            "smtp://user:pass@mail.example.com?tls=required",
+            // A catcher, or a relay that asks for nothing.
+            "smtp://localhost:51025",
+            "smtp://mailpit:1025",
+            "smtp://mailpit:1025?tls=opportunistic",
+            // Never leaves this machine.
+            "smtp://user:pass@localhost:1025",
+            "smtp://user:pass@LOCALHOST:1025",
+            "smtp://user:pass@127.0.0.1:1025",
+            "smtp://user:pass@[::1]:1025",
+            "smtp://user:pass@localhost:1025?tls=opportunistic",
+        ] {
+            let refused = refusal(TransportKind::Smtp, url);
+            assert!(refused.is_none(), "{url}: {refused:?}");
+        }
+    }
+
+    #[test]
+    fn credentials_are_not_sent_unencrypted() {
+        for url in [
+            "smtp://user:pass@mail.example.com:587",
+            "smtp://user:pass@mail.example.com",
+            "SMTP://user:pass@mail.example.com:587",
+            "smtp://user:pass@mail.example.com:587?tls=opportunistic",
+            "smtp://user@mail.example.com:587",
+            "smtp://:pass@mail.example.com:587",
+            "smtp://user:pass@mailpit:1025",
+            "smtp://user:pass@10.0.0.5:587",
+            "smtp://user:pass@[2001:db8::1]:587",
+            "smtp://user:pass@localhost.example.com:587",
+            "smtp://user:pass@127.0.0.1.example.com:587",
+        ] {
+            let refused = refusal(TransportKind::Smtp, url).map(|e| format!("{e:#}"));
+            let refused = refused.unwrap_or_else(|| panic!("{url} was accepted"));
+            assert!(
+                refused.contains("smtps://user:pass@host:465")
+                    && refused.contains("smtp://user:pass@host:587?tls=required"),
+                "{url}: {refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_refused_address_is_not_repeated() {
+        for url in [
+            "smtp://SENTINEL-user:SENTINEL%2Dpass@SENTINEL-host.example.com:587",
+            "smtp://SENTINEL-user:SENTINEL-pass@SENTINEL-host:587?tls=opportunistic",
+            "smtp://SENTINEL-user:SENTINEL-pass@SENTINEL-host:587?tls=on",
+            "smtp://SENTINEL-user:SENTINEL-pass@SENTINEL-host:587?SENTINEL=1",
+            "smtp://SENTINEL-user:SENTINEL-pass@SENTINEL-host:port",
+            "smtp://SENTINEL-user:SENTINEL#pass@SENTINEL-host:587",
+            "smtp://SENTINEL-user:SENTINEL/pass@SENTINEL-host:587",
+            "https://SENTINEL-user:SENTINEL-pass@SENTINEL-host",
+            "SENTINEL-user:SENTINEL-pass@SENTINEL-host:587",
+            "SENTINEL-host",
+        ] {
+            let e =
+                refusal(TransportKind::Smtp, url).unwrap_or_else(|| panic!("{url} was accepted"));
+            for said in [format!("{e}"), format!("{e:#}"), format!("{e:?}")] {
+                assert!(!said.to_uppercase().contains("SENTINEL"), "{url}: {said}");
+                assert!(said.contains("mail.smtp_url"), "{url}: {said}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_address_is_read_only_to_send_through_it() {
+        let url = "smtp://user:pass@mail.example.com:587";
+        for transport in [TransportKind::Log, TransportKind::Capture] {
+            assert!(refusal(transport, url).is_none(), "{transport:?}");
+        }
     }
 }

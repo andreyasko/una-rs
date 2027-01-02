@@ -42,6 +42,8 @@
   "form.social.max_comment_depth.help": "Replies below it attach to the deepest level.",
   "form.social.max_selected": "Chosen audience, at most",
   "form.social.max_selected.help": "Friends and roles one item shown to chosen people may name, together.",
+  "form.social.deleted_items_days": "Keep deleted items for, days",
+  "form.social.deleted_items_days.help": "1 to 365. What someone deletes is out of sight at once. After this it goes for good, with its files. An open report keeps it until the report is closed.",
   "settings.spam": "Spam check",
   "settings.spam.about": "What flags new content and sign-ups as spam.",
   "form.spam.enabled": "Check for spam",

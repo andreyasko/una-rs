@@ -39,10 +39,10 @@
 ::view-transition-group(vt-inbox), ::view-transition-new(vt-inbox) { animation: none; }
 ::view-transition-old(vt-inbox) { display: none; }
 
-/* Phones: in a conversation the composer takes the phone bar's place. */
+/* Phones: in a conversation, a new one too, the composer takes the phone bar's place. */
 @media (max-width: 640px) {
-    body:has([data-ui='thread']) .tabbar { display: none; }
-    body:has([data-ui='thread']) .shell[data-phone-bar] { padding-block-end: 0; }
+    body:has(:is([data-ui='thread'], [data-ui='new-conversation'])) .tabbar { display: none; }
+    body:has(:is([data-ui='thread'], [data-ui='new-conversation'])) .shell[data-phone-bar] { padding-block-end: 0; }
 }
 
 /* Pictures. */

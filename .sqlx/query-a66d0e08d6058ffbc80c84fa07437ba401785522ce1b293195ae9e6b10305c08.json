@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM contact_messages WHERE id IN (\n                 SELECT id FROM contact_messages WHERE account_id = $1 LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a66d0e08d6058ffbc80c84fa07437ba401785522ce1b293195ae9e6b10305c08"
+}

@@ -3,11 +3,12 @@
 // read by path), and its first-load part (src/app/message-simple.ts), which
 // must answer every case it takes as the whole renderer does, and leave
 // every plural to it. Node runs the TypeScript files as they are (type
-// stripping).
+// stripping). And every catalog key the sources name is in a catalog: a
+// missing one is shown, and read out, as the key itself.
 //
 //   node scripts/test-message.mjs
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const { formatMessage } = await import('../src/app/message.ts');
@@ -48,4 +49,30 @@ for (const message of ['{count, plural, one {# item} other {# items}}', 'You hav
     }
 }
 console.log(`${cases.render.length - failed} of ${cases.render.length} render cases pass; the first-load part answers ${simple} of them and of its own cases as the renderer does`);
+
+// The keys the sources name: what `t()` is given as written, and every other `web.` name, which may also be the start
+// of the keys put together from it (`words('web.lists.period', …)`).
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const words = new Set();
+for (const dir of ['crates', 'modules']) {
+    for (const crate of readdirSync(`${root}${dir}`)) {
+        const catalogs = `${root}${dir}/${crate}/i18n`;
+        // One crate may hold several modules' catalogs (`photos.en.json`).
+        const english = existsSync(catalogs) ? readdirSync(catalogs).filter((name) => /(^|\.)en\.json$/.test(name)) : [];
+        for (const name of english) for (const key of Object.keys(JSON.parse(readFileSync(`${catalogs}/${name}`, 'utf8')))) words.add(key);
+    }
+}
+const starts = new Set([...words].flatMap((key) => [...key.matchAll(/\./g)].map((dot) => key.slice(0, dot.index))));
+let named = 0;
+for (const file of readdirSync(`${root}web/src`, { recursive: true }).filter((f) => /\.tsx?$/.test(f))) {
+    const source = readFileSync(`${root}web/src/${file}`, 'utf8');
+    const given = [...source.matchAll(/(?<![\w.$])t\(\s*'([^']+)'/g)].map((m) => m[1]).filter((key) => !words.has(key));
+    const written = [...source.matchAll(/'(web\.[a-z0-9_.]*[a-z0-9_])'/g)].map((m) => m[1]);
+    named += written.length;
+    for (const key of new Set([...given, ...written.filter((k) => !words.has(k) && !starts.has(k))])) {
+        failed += 1;
+        console.error(`FAIL web/src/${file} names ${key}, which no catalog has`);
+    }
+}
+console.log(`${named} catalog keys named in the sources`);
 if (failed > 0) process.exit(1);

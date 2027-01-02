@@ -213,6 +213,9 @@ Ask what the choice changes (UI SDK's
   edge says it's on and can be turned off, which a chosen tab never is.
   `sm` is for tabs inside a card or a panel. A tab may have an icon before its
   label and a count after it (`.u-tab-count`).
+- **One panel at a time.** The panel being left goes as the new one comes, with
+  no way out of its own: UI SDK would keep it until every transition in it has
+  ended, with the new one under it, which then jumps up (`ui.css`).
 - **Pages use links, not UI SDK.** Tabs that are pages are on pages guests
   open first, so they stay plain links that the router follows, and the
   current one is `aria-current="page"`. UI SDK's route tabs would load its

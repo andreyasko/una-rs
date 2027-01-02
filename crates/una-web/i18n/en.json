@@ -281,6 +281,8 @@
     "web.notifications.kind.social.mentioned": "{actor} mentioned you",
     "web.notifications.kind.social.reacted": "{actor} reacted to your content: {reaction}",
     "web.notifications.kind.social.reply": "{actor} replied to your comment",
+    "web.notifications.kind.threads.reply": "{actor} replied in a thread you follow",
+    "web.notifications.kind.threads.started": "{actor} started a thread in {title}",
     "web.notifications.kind.timeline.reposted": "{actor} reposted your content",
     "web.notifications.older": "Show older",
     "web.notifications.read_all": "Mark all as read",

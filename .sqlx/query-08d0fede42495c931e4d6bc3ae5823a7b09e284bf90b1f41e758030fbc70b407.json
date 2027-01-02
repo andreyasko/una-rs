@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH threads AS (\n                   DELETE FROM thread_follows WHERE profile_id = $1 AND message_id IN (\n                       SELECT message_id FROM thread_follows WHERE profile_id = $1 LIMIT $2)\n                   RETURNING 1\n               ), channels AS (\n                   DELETE FROM thread_channel_follows WHERE profile_id = $1 AND channel_id IN (\n                       SELECT channel_id FROM thread_channel_follows WHERE profile_id = $1 LIMIT $2)\n                   RETURNING 1\n               )\n               SELECT (SELECT count(*) FROM threads) + (SELECT count(*) FROM channels) AS \"n!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "08d0fede42495c931e4d6bc3ae5823a7b09e284bf90b1f41e758030fbc70b407"
+}

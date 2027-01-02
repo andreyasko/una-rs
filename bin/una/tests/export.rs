@@ -224,6 +224,7 @@ async fn an_export_holds_the_members_own_and_nothing_private_of_others(pool: PgP
         "people.json",
         "posts.json",
         "studio.json",
+        "threads.json",
         "type_items.json",
         "views.json",
     ] {
@@ -476,8 +477,66 @@ async fn what_a_card_leaves_out_is_in_the_kinds_own_part(pool: PgPool) {
         assert!(read.status.is_success(), "{}", read.body);
     }
 
+    // A thread of Ana's in Bob's group, edited once and answered.
+    let group = id(&created(
+        &app,
+        "/api/v1/groups",
+        &bob,
+        json!({ "display_name": "Harbour crew" }),
+    )
+    .await);
+    app.post(
+        &format!("/api/v1/groups/{group}/membership"),
+        &ana.auth,
+        json!({}),
+    )
+    .await
+    .assert_ok();
+    let channel = json!({ "context_id": group, "slug": "plans", "name": "Plans" });
+    let channel = id(&created(&app, "/api/v1/threads/channels", &bob, channel).await);
+    let thread = id(&created(
+        &app,
+        &format!("/api/v1/threads/channels/{channel}/messages"),
+        &ana,
+        json!({ "body_html": "<p>Ana's plan</p>" }),
+    )
+    .await);
+    app.patch(
+        &format!("/api/v1/threads/messages/{thread}"),
+        &ana.auth,
+        json!({ "expected_revision": 1, "body_html": "<p>Ana's better plan</p>" }),
+    )
+    .await
+    .assert_ok();
+    created(
+        &app,
+        &format!("/api/v1/threads/messages/{thread}/replies"),
+        &bob,
+        json!({ "body_html": "<p>Bob's answer</p>" }),
+    )
+    .await;
+
     let files = archive_of(&app, &ana).await;
     let part = |name: &str| -> Value { serde_json::from_str(&files[name]).unwrap() };
+
+    let messages = part("threads.json")["messages"].clone();
+    assert_eq!(messages.as_array().unwrap().len(), 1, "{messages}");
+    assert_eq!(messages[0]["id"], json!(thread));
+    assert_eq!(messages[0]["in"], json!(group));
+    assert_eq!(messages[0]["channel"], "Plans");
+    let said: Vec<&Value> = messages[0]["revisions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["body_html"])
+        .collect();
+    assert_eq!(said, ["<p>Ana's plan</p>", "<p>Ana's better plan</p>"]);
+
+    let follows = part("threads.json")["follows"].clone();
+    assert_eq!(follows["channels"], json!([]));
+    assert_eq!(follows["threads"][0]["message"], json!(thread));
+    assert_eq!(follows["threads"][0]["following"], true);
+    assert_eq!(follows["threads"].as_array().unwrap().len(), 1, "{follows}");
 
     let items = part("type_items.json")["items"].clone();
     assert_eq!(items.as_array().unwrap().len(), 1, "{items}");
@@ -520,7 +579,12 @@ async fn what_a_card_leaves_out_is_in_the_kinds_own_part(pool: PgPool) {
     // Hers is nobody else's: not Bob's boat, his words, or his drafts of
     // them.
     let everything: String = files.values().cloned().collect();
-    for theirs in ["Pier 4", "Bob's first words", "Bob's second thoughts"] {
+    for theirs in [
+        "Pier 4",
+        "Bob's first words",
+        "Bob's second thoughts",
+        "Bob's answer",
+    ] {
         assert!(!everything.contains(theirs), "the export holds {theirs:?}");
     }
 

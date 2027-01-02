@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT jsonb_build_object(\n                       'channels', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                        'profile', f.profile_id::text, 'channel', f.channel_id::text,\n                                        'at', f.created_at) ORDER BY f.profile_id, f.channel_id), '[]')\n                                    FROM thread_channel_follows f WHERE f.profile_id = ANY($1)),\n                       'threads', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                       'profile', f.profile_id::text, 'message', f.message_id::text,\n                                       'following', f.following, 'at', f.created_at)\n                                       ORDER BY f.profile_id, f.message_id), '[]')\n                                   FROM thread_follows f WHERE f.profile_id = ANY($1))) AS \"rows!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3c3bce2cfa3126cc4473ecbf85fd457dafec078d86588cc8f74a0d23f15c50d1"
+}

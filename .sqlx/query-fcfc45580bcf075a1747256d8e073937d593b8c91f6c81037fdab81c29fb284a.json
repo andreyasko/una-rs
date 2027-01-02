@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ch.id AS \"id: Id\" FROM thread_channels ch\n           JOIN thread_channel_follows f ON f.channel_id = ch.id AND f.profile_id = $1\n           WHERE ch.context_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "thread_channels",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fcfc45580bcf075a1747256d8e073937d593b8c91f6c81037fdab81c29fb284a"
+}

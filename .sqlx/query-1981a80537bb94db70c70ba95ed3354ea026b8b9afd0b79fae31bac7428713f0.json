@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.profile_id AS \"id: Id\" FROM (\n                   SELECT DISTINCT ON (f.profile_id) f.profile_id, f.following\n                   FROM thread_messages m JOIN thread_follows f ON f.message_id = ANY(m.ancestors)\n                   WHERE m.id = $1 ORDER BY f.profile_id, array_position(m.ancestors, f.message_id) DESC\n               ) f WHERE f.following AND f.profile_id <> $2 ORDER BY f.profile_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "thread_follows",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1981a80537bb94db70c70ba95ed3354ea026b8b9afd0b79fae31bac7428713f0"
+}

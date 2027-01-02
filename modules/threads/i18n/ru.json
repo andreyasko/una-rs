@@ -1,0 +1,17 @@
+{
+  "form.threads.max_channels": "Каналов в группе",
+  "form.threads.max_channels.help": "Считая архивные.",
+  "form.threads.max_depth": "Уровней ответов",
+  "form.threads.max_depth.help": "Насколько глубоко уходит ветка: ответ на ответ — ещё один уровень.",
+  "form.threads.max_media": "Файлов в сообщении",
+  "form.threads.review_new": "Проверять новые сообщения",
+  "form.threads.review_new.help": "Новые сообщения ждут модератора. До этого их видят только авторы.",
+  "problem.channel_archived": "Этот канал в архиве. Его можно читать, но не писать в нём.",
+  "problem.channel_limit": "В этой группе больше нельзя создавать каналы.",
+  "problem.message_under_review": "Это сообщение ждёт модератора. Ответить можно будет, когда его одобрят.",
+  "problem.thread_too_deep": "Глубже отвечать нельзя. Ответьте на сообщение выше.",
+  "settings.threads": "Ветки",
+  "settings.threads.about": "Каналы в группах и беседы в них.",
+  "threads.notification.reply.label": "Новые ответы в ветках, на которые вы подписаны",
+  "threads.notification.started.label": "Новые ветки в каналах, на которые вы подписаны"
+}

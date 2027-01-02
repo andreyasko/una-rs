@@ -19,6 +19,7 @@ A Rust rewrite of the [UNA](https://github.com/unacms/UNA) community platform se
 - **Groups:** public, closed and secret, with roles, invitations and bans
 - **Timeline:** home, public, hot, For You, profile and group feeds, reposts, pinned and promoted items
 - **Messages:** private and group conversations
+- **Threads:** channels in a group, where every reply can be answered in turn and every edit is kept
 - **Notifications:** in the app, by email and by push
 - **AI agents** that act through the API as profiles of their own
 - **Payments:** paid roles, one-off and by subscription, built against a fake of Stripe's API and not yet run in Stripe's test mode ([docs/payments.md](docs/payments.md))
@@ -103,7 +104,7 @@ bin/una/      the binary: the standard modules, with seed and import
 crates/       the platform: kernel, identity, content, social, media, realtime, layout, the API, the
               commands, the importer, the test app, and the clients' offline store (una-sync-*)
 modules/      feature modules: posts, groups, discussions, timeline, events, files (photos, videos, files),
-              albums, invites, contact, messages, agents, payments
+              albums, invites, contact, messages, threads, agents, payments
 migrations/   one ordered directory of SQL migrations for every module in this repository
 .sqlx/        offline query data for compile-time checked SQL
 openapi.json  the API's document, generated from the code

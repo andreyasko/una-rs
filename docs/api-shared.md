@@ -572,6 +572,7 @@ release's predecessor.
 | Comments under any item, replies | hidden | the same | comments are content: `una_social::comments::page` |
 | Who reacted | left out | the same | `una_social::interactions::reacted_people` |
 | Group members | listed | left out, but for the group's moderators and staff | `una_groups::members::list_members` |
+| Messages in a group's channels | the other's are places without words, and what is under them stays | the same | `una_threads::view` |
 | Event attendees | listed | left out, but for staff | `una_events::attendance::list_attendees` |
 | Mentions | written; no notification | the same; no list of mentions exists | `una_notify::write` |
 | Follow, befriend | `403 blocked` to both | blocker: `403 blocked`; blocked: `404` | `una_graph::refusal`, `block_between`, in the write's transaction |
@@ -674,6 +675,8 @@ sends `other` for actions with no kind here.
 | `social.comment` | Someone commented on the recipient's item | the item; `data.comment_id` | personal |
 | `social.reply` | Someone replied to the recipient's comment | the item; `data.comment_id` | personal |
 | `discussions.reply` | A reply in a discussion the recipient follows | the discussion; `data.comment_id` | following |
+| `threads.reply` | A reply in a thread the recipient follows, at any depth (in the app only) | the message they follow, or the reply where that was deleted; `data.channel_id`, `data.thread_id`, `data.message_id` (the reply) | following |
+| `threads.started` | A thread started in a channel the recipient follows (in the app only) | the message; `data.channel_id`, `data.channel`, `data.message_id` | context |
 | `groups.join_requested` | Someone asked to join a group the recipient manages | none; `data.group_id` | personal |
 | `groups.approved` | The recipient's request to join was approved | none; `data.group_id` | personal |
 | `groups.invited` | The recipient was invited to a group | none; `data.group_id` | personal |
@@ -681,8 +684,10 @@ sends `other` for actions with no kind here.
 | `timeline.reposted` | Someone reposted the recipient's item | the item | personal |
 | `messages.message` | New private messages in a conversation of the recipient's (email and push only) | none; `data.conversation_id` | personal |
 
-Every kind but `messages.message` offers all three channels, in the app,
-email and push, on by default as in UNA; `messages.message` goes out by
+Every kind but `messages.message` and those of threads offers all three
+channels, in the app, email and push, on by default as in UNA. Threads'
+are in the app alone, since a message has no page yet for the others to
+lead to; `messages.message` goes out by
 email and push only (see "Message notifications"), so it's in the
 settings and never in `Notification.kind`. The group is UNA's settings type (`personal`,
 `follow_member` and `follow_context` as `following` and `context`,

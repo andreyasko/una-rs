@@ -221,7 +221,7 @@ async fn set(
         crate::release_pictures(&mut tx, &[old]).await?;
     }
     tx.commit().await?;
-    let updated = load_profile(state.db(), id)
+    let updated = load_profile(state.db(), viewer.place(), id)
         .await?
         .ok_or(Error::not_found("profile"))?;
     Ok(Json(updated))

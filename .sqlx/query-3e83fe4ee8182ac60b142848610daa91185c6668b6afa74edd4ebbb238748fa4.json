@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH wanted AS (\n               SELECT p.id FROM profiles p\n               WHERE p.handle = ANY($2::text[]::citext[]) AND p.status = 'active' AND p.kind <> 'group'\n                 AND EXISTS (SELECT 1 FROM content c JOIN profiles a ON a.id = c.author_id\n                             WHERE c.id = $1 AND c.workspace_id = p.workspace_id\n                               AND (a.workspace_role <> 'guest' OR workspace_guest_sees(a.id, p.id)))\n           ),\n           gone AS (\n               DELETE FROM content_mentions WHERE content_id = $1 AND profile_id NOT IN (SELECT id FROM wanted)\n           )\n           INSERT INTO content_mentions (content_id, profile_id)\n           SELECT $1, id FROM wanted\n           ON CONFLICT DO NOTHING\n           RETURNING profile_id AS \"id: Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content_mentions",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3e83fe4ee8182ac60b142848610daa91185c6668b6afa74edd4ebbb238748fa4"
+}

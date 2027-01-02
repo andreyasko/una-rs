@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH taken AS (\n                       DELETE FROM workspace_usage_pending WHERE id IN (\n                           SELECT id FROM workspace_usage_pending ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)\n                       RETURNING workspace_id, (at AT TIME ZONE 'UTC')::date AS day, metric, amount\n                   ), added AS (\n                       INSERT INTO workspace_usage (workspace_id, day, metric, amount)\n                       SELECT workspace_id, day, metric, sum(amount) FROM taken\n                       GROUP BY workspace_id, day, metric ORDER BY workspace_id, day, metric\n                       ON CONFLICT (workspace_id, day, metric)\n                           DO UPDATE SET amount = workspace_usage.amount + EXCLUDED.amount\n                   )\n                   SELECT count(*) AS \"n!\" FROM taken",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7861ebcc6adfb382ca1854881ef828041a1fc7871bb9e6a232dbfa33a767f3fe"
+}

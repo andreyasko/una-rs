@@ -69,6 +69,19 @@ impl ProfileDeleted {
     }
 }
 
+/// A profile is out of its workspace: its person left it, or was taken out.
+/// Published in the same transaction. What it belonged to there goes; what
+/// it wrote stays. It may be asked back, as the same profile.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProfileLeft {
+    pub profile_id: Id,
+    pub account_id: Id,
+}
+
+impl DomainEvent for ProfileLeft {
+    const TYPE: &'static str = "identity.profile_left";
+}
+
 impl DomainEvent for ProfileDeleted {
     const TYPE: &'static str = "identity.profile_deleted";
 }

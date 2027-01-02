@@ -47,6 +47,27 @@ before, and by reading the commits between them.
   in a notification is that address, where it was `null`, and the email of a
   mention leads there rather than to whoever wrote it. The page is a
   member's: a guest signs in first.
+- New: workspaces, where a site lets people make them
+  (`features.workspaces_enabled` in `getClientConfiguration`; off by
+  default). `createWorkspace`, `listMyWorkspaces`, `getWorkspace` and
+  `updateWorkspace`; its people with `listWorkspaceMembers`,
+  `setWorkspaceRole` and `removeWorkspaceMember`, which is also how one
+  leaves; `inviteToWorkspace`, `listWorkspaceInvitations` and
+  `revokeWorkspaceInvitation` for who runs it, `checkWorkspaceInvitation`
+  and `acceptWorkspaceInvitation` for who was asked; and
+  `getWorkspaceUsage`. A request sees the workspace its acting profile is
+  in, and `setActiveProfile` goes to another. Somebody without an account
+  gives `register` the invitation's code as `invite`. How it works is in
+  [workspaces.md](workspaces.md).
+- New: a profile's `status` may be `left`: its person is out of the
+  workspace, and what they wrote stays.
+- New: the problem codes `guest_out_of_reach`, `guests_post_in_groups`,
+  `home_only`,
+  `invitation_ended`, `invitation_other_address`, `one_profile`,
+  `workspace_limit`, `workspace_required` and `workspaces_off`.
+- New: a workspace's guest sees the groups they are in, the people in them
+  and their own conversations; the rest of it answers as what doesn't
+  exist.
 - Fixed: two changes of one account at the same moment (two sign-ins, a
   second step beside a new password, new recovery codes beside two-factor
   going off or the account's deletion) could answer one of them `500

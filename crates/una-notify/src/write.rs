@@ -159,7 +159,7 @@ async fn insert(
                        $7::text[], $9::smallint[])
                     AS n (id, recipient, kind, actor, object, data, group_key, channels)
            JOIN profiles p ON p.id = n.recipient JOIN accounts a ON a.id = p.account_id
-           WHERE p.status <> 'deleted' AND a.status <> 'deleted'
+           WHERE p.status NOT IN ('deleted', 'left') AND a.status <> 'deleted'
            ORDER BY n.recipient
            ON CONFLICT (recipient_id, group_key, (channels & 1)) WHERE read_at IS NULL DO UPDATE SET
                actors = notifications.actors + 1,
@@ -239,7 +239,7 @@ pub(crate) async fn standing(
         r#"INSERT INTO notifications (id, recipient_id, kind, actor_id, object_id, data, group_key, last_event, channels)
            SELECT $1, p.id, $3, $4, $5, $6, $7, $8, $9
            FROM profiles p JOIN accounts a ON a.id = p.account_id
-           WHERE p.id = $2 AND p.status <> 'deleted' AND a.status <> 'deleted'
+           WHERE p.id = $2 AND p.status NOT IN ('deleted', 'left') AND a.status <> 'deleted'
            ON CONFLICT (recipient_id, group_key, (channels & 1)) WHERE read_at IS NULL DO UPDATE SET
                actors = notifications.actors
                    + CASE WHEN EXCLUDED.last_event <= notifications.last_event THEN 0 ELSE 1 END,

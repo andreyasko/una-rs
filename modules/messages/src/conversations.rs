@@ -12,7 +12,7 @@ use sqlx::PgConnection;
 use una_acl::Acl;
 use una_core::validate::Checks;
 use una_core::{Error, FieldError, Id, Page, PageRequest, Result, Validate};
-use una_identity::{Contact, FieldAudience, Looker, Viewer};
+use una_identity::{Contact, FieldAudience, Looker, Place, Viewer};
 use una_kernel::AppState;
 use una_kernel::http::{ApiResult, Json, Path, Problem, Query, Valid};
 use utoipa::{IntoParams, ToSchema};
@@ -295,16 +295,19 @@ pub(crate) async fn block_refusal(
 }
 
 /// 404 unless every one of `ids`, each named once, is an active person or
-/// organization. Answers who each takes messages from, for
+/// organization of `place`. Answers who each takes messages from, for
 /// [`una_identity::require_contact`].
-async fn require_active(conn: &mut PgConnection, ids: &[Id]) -> Result<Vec<Contact>> {
+async fn require_active(conn: &mut PgConnection, place: Place, ids: &[Id]) -> Result<Vec<Contact>> {
     let raw: Vec<i64> = ids.iter().map(|id| id.get()).collect();
     let found = sqlx::query!(
         r#"SELECT p.id AS "id: Id", p.account_id AS "account_id: Id",
                   p.contactable_by AS "contactable_by: FieldAudience"
            FROM profiles p JOIN accounts a ON a.id = p.account_id
-           WHERE p.id = ANY($1) AND p.status = 'active' AND p.kind <> 'group' AND a.status = 'active'"#,
+           WHERE p.id = ANY($1) AND p.status = 'active' AND p.kind <> 'group' AND a.status = 'active'
+             AND p.workspace_id = $2 AND ($3::bigint IS NULL OR workspace_guest_sees($3, p.id))"#,
         &raw,
+        place.workspace.get(),
+        place.guest.map(Id::get),
     )
     .fetch_all(conn)
     .await?;
@@ -725,7 +728,7 @@ pub(crate) async fn start(
     let start = Start::check(&settings, me, input)?;
 
     let mut conn = state.db().rw().acquire().await?;
-    let others = require_active(&mut conn, &start.others).await?;
+    let others = require_active(&mut conn, viewer.place(), &start.others).await?;
     if let Some(refused) = block_refusal(&mut conn, me, &start.others).await? {
         return Err(refused);
     }
@@ -1165,7 +1168,7 @@ async fn add_members(
         return Err(too_many(&settings, "profile_ids").into());
     }
     if !new.is_empty() {
-        let added = require_active(&mut tx, &new).await?;
+        let added = require_active(&mut tx, viewer.place(), &new).await?;
         if let Some(refused) = block_refusal(&mut tx, me, &new).await? {
             return Err(refused.into());
         }

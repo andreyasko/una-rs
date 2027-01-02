@@ -96,7 +96,7 @@ impl Module for MediaModule {
         r.permission(PermissionSpec {
             key: UPLOAD,
             description: "Upload files.",
-            granted_to: roles::MEMBERS,
+            granted_to: roles::PARTICIPANTS,
             quota: Some(Quota {
                 count: 300,
                 period_secs: 3_600,

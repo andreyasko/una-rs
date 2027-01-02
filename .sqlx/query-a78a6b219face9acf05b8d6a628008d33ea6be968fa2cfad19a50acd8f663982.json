@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO retired_handles (hash, workspace_id) VALUES (identity_handle_hash($1), $2)\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a78a6b219face9acf05b8d6a628008d33ea6be968fa2cfad19a50acd8f663982"
+}

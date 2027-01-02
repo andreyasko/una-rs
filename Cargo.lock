@@ -5503,6 +5503,7 @@ dependencies = [
  "una-timeline",
  "una-types",
  "una-web",
+ "una-workspaces",
 ]
 
 [[package]]
@@ -5756,6 +5757,43 @@ dependencies = [
  "una-server",
  "una-testkit",
  "utoipa",
+]
+
+[[package]]
+name = "una-workspaces"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "futures",
+ "getrandom 0.4.3",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "tokio",
+ "una-acl",
+ "una-admin",
+ "una-content",
+ "una-core",
+ "una-db",
+ "una-graph",
+ "una-groups",
+ "una-identity",
+ "una-invites",
+ "una-kernel",
+ "una-mail",
+ "una-media",
+ "una-messages",
+ "una-notify",
+ "una-posts",
+ "una-realtime",
+ "una-social",
+ "una-testkit",
+ "utoipa",
+ "utoipa-axum",
 ]
 
 [[package]]

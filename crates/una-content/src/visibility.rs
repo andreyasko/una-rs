@@ -12,11 +12,13 @@ use crate::{Audience, ContentMeta, ContentState, Contexts, Gates, Moderation, pe
 /// What a visibility decision needs to know about the requester.
 #[derive(Debug, Clone, Default)]
 pub struct ViewerCtx {
+    /// The workspace whose items they see; with none, no item.
+    pub workspace: Option<Id>,
     pub signed_in: bool,
     /// The profile the request acts as; graph relations are its relations.
     pub acting: Option<Id>,
-    /// Every profile of the requester's account: they see their own content
-    /// whichever profile they act as.
+    /// Every profile of the requester's account in the workspace: they see
+    /// their own content whichever of them they act as.
     pub owned: Vec<Id>,
     /// Holds `content.view_unpublished`: opened by id, an item waiting for
     /// review, rejected, scheduled or processing is seen as its audience
@@ -40,6 +42,9 @@ pub struct ViewerCtx {
     pub private: Option<una_acl::Elevation>,
     /// The open elevation of `content.view_picks`, whose reads are audited.
     pub picks: Option<una_acl::Elevation>,
+    /// The acting profile is a guest of its workspace: nothing outside
+    /// `contexts` is there for it but its own.
+    pub guest: bool,
     /// Contexts the acting profile is an active member of.
     pub contexts: Vec<Id>,
     /// Those of `contexts` whose content it moderates: none while its
@@ -52,9 +57,10 @@ pub struct ViewerCtx {
 impl ViewerCtx {
     /// A guest holding none of the view permissions, as a guest does by
     /// default; [`ViewerCtx::load`] asks the Acl, so that a site may grant
-    /// them to guests too.
+    /// them to guests too. A guest sees the site's own workspace.
     pub fn guest() -> Self {
         Self {
+            workspace: Some(una_identity::HOME_WORKSPACE),
             roles: vec![una_kernel::roles::GUEST.to_owned()],
             ..Self::default()
         }
@@ -78,13 +84,13 @@ impl ViewerCtx {
                 .ext::<ViewerContexts>()
                 .0
                 .get_or_load(&[profile], None, |_| async move {
-                    let standing = Standing::load(state, viewer.account_id, Some(profile)).await?;
+                    let standing = Standing::load(state, viewer, Some(profile)).await?;
                     Ok::<_, Error>(std::collections::HashMap::from([(profile, standing)]))
                 })
                 .await?
                 .remove(&profile)
                 .unwrap_or_default(),
-            None => Standing::load(state, viewer.account_id, None).await?,
+            None => Standing::load(state, viewer, None).await?,
         };
         let acl = state.ext::<Acl>();
         // Holding a sensitive permission isn't using it: only an elevation
@@ -103,6 +109,8 @@ impl ViewerCtx {
             (None, None)
         };
         Ok(Self {
+            workspace: Some(viewer.workspace_id),
+            guest: viewer.place().guest.is_some(),
             signed_in: true,
             acting: viewer.profile_id,
             owned: standing.owned,
@@ -130,6 +138,15 @@ impl ViewerCtx {
     pub fn owns(&self, author: Id) -> bool {
         self.owned.contains(&author)
     }
+
+    /// Whether an item is where the viewer is let in, whatever its audience:
+    /// everything in their workspace, or for a guest of it what is in their
+    /// contexts. A gate answers for what is behind it.
+    fn reaches(&self, item: &ContentMeta) -> bool {
+        !self.guest
+            || item.gate.is_some()
+            || item.context_id.is_some_and(|c| self.contexts.contains(&c))
+    }
 }
 
 /// The change topic whose detail is a profile whose memberships, or whose
@@ -146,7 +163,11 @@ pub(crate) struct Standing {
 
 impl Standing {
     /// Two queries at once, from the primary: the result is kept.
-    async fn load(state: &AppState, account: Id, profile: Option<Id>) -> Result<Self> {
+    async fn load(
+        state: &AppState,
+        viewer: &una_identity::Viewer,
+        profile: Option<Id>,
+    ) -> Result<Self> {
         let memberships = async {
             match profile {
                 Some(profile) => state.ext::<Contexts>().memberships(state, profile).await,
@@ -154,7 +175,11 @@ impl Standing {
             }
         };
         let (owned, memberships) = futures::try_join!(
-            una_identity::owned_profile_ids(state.db().rw(), account),
+            una_identity::owned_profile_ids(
+                state.db().rw(),
+                viewer.account_id,
+                viewer.workspace_id
+            ),
             memberships,
         )?;
         Ok(Self {
@@ -188,18 +213,22 @@ pub struct Ties {
     pub gate: bool,
 }
 
-/// The visibility policy for one item, as lists apply it: its author's,
+/// The visibility policy for one item, as lists apply it: one of the
+/// viewer's workspace, and there its author's,
 /// or published, approved and shown to the viewer by its audience, or by
 /// its gate for one behind a gate, which only its module lists
 /// ([`push_visible`]). Nobody sees past it in a list; opened by id,
 /// [`crate::visible`] also lets holders of `content.view_unpublished`,
 /// report moderators and open elevations through.
 pub fn can_view(viewer: &ViewerCtx, item: &ContentMeta, ties: &Ties) -> bool {
-    if item.state == ContentState::Deleted {
+    if viewer.workspace != Some(item.workspace_id) || item.state == ContentState::Deleted {
         return false;
     }
     if viewer.owns(item.author_id) {
         return true;
+    }
+    if !viewer.reaches(item) {
+        return false;
     }
     if item.state != ContentState::Published || item.moderation != Moderation::Approved {
         return false;
@@ -268,13 +297,14 @@ pub enum ViewerValues<'a> {
 
 /// The record columns [`ViewerValues::Columns`] reads, for
 /// `jsonb_to_recordset(...) AS v(<these>, ...)`.
-pub const VIEWER_COLUMNS: &str =
-    "signed_in boolean, acting bigint, owned bigint[], contexts bigint[], roles text[]";
+pub const VIEWER_COLUMNS: &str = "workspace bigint, guest boolean, signed_in boolean, acting bigint, owned bigint[], contexts bigint[], roles text[]";
 
 /// One viewer as a row for [`VIEWER_COLUMNS`]; add your own keys to it.
 pub fn viewer_row(viewer: &ViewerCtx) -> serde_json::Map<String, serde_json::Value> {
     let ids = |ids: &[Id]| ids.iter().map(|id| id.get()).collect::<Vec<_>>();
     let mut row = serde_json::Map::new();
+    row.insert("workspace".into(), viewer.workspace.map(Id::get).into());
+    row.insert("guest".into(), viewer.guest.into());
     row.insert("signed_in".into(), viewer.signed_in.into());
     row.insert("acting".into(), viewer.acting.map(Id::get).into());
     row.insert("owned".into(), ids(&viewer.owned).into());
@@ -292,6 +322,32 @@ fn safe_alias(alias: &str) -> &str {
 }
 
 impl ViewerValues<'_> {
+    /// The workspace whose items the viewer sees, as a `bigint`.
+    pub fn push_workspace(self, query: &mut QueryBuilder<Postgres>) {
+        match self {
+            Self::Bound(v) => {
+                query.push_bind(v.workspace.map(Id::get)).push("::bigint");
+            }
+            Self::Columns(v) => {
+                query.push(format!("{}.workspace", safe_alias(v)));
+            }
+        }
+    }
+
+    /// Whether the viewer is a guest of the workspace, who reaches nothing
+    /// outside their contexts, as a `boolean`. A gate asks it where it lets
+    /// in more than members.
+    pub fn push_guest(self, query: &mut QueryBuilder<Postgres>) {
+        match self {
+            Self::Bound(v) => {
+                query.push(if v.guest { "TRUE" } else { "FALSE" });
+            }
+            Self::Columns(v) => {
+                query.push(format!("{}.guest", safe_alias(v)));
+            }
+        }
+    }
+
     /// The acting profile, as a `bigint` (null for guests).
     pub fn push_acting(self, query: &mut QueryBuilder<Postgres>) {
         match self {
@@ -387,7 +443,8 @@ pub(crate) enum Shown {
     Unpublished,
 }
 
-/// The visibility rule as SQL. The predicate has no clause for staff:
+/// The visibility rule as SQL. Nothing of another workspace passes, a gate's
+/// items and the viewer's own there included. The predicate has no clause for staff:
 /// staff see what they see because they hold a permission, by id
 /// ([`crate::visible`]), never by an `OR TRUE` here. Without `gates` items
 /// behind one are left out; with them, a gate answers in the audience's place.
@@ -400,7 +457,9 @@ pub(crate) fn push_rule(
 ) {
     let c = safe_alias(alias);
 
-    query.push(format!("({c}.state <> 'deleted' AND "));
+    query.push(format!("({c}.workspace_id = "));
+    viewer.push_workspace(query);
+    query.push(format!(" AND {c}.state <> 'deleted' AND "));
     if gates.is_none() {
         query.push(format!("{c}.gate IS NULL AND "));
     }
@@ -414,6 +473,16 @@ pub(crate) fn push_rule(
             format!(" OR ({c}.state IN ('published', 'scheduled', 'processing')")
         }
     });
+    if !matches!(viewer, ViewerValues::Bound(v) if !v.guest) {
+        query.push(" AND (NOT ");
+        viewer.push_guest(query);
+        // No context is a no, and not null, which would be no answer.
+        query.push(format!(
+            " OR {c}.gate IS NOT NULL OR ({c}.context_id IS NOT NULL AND {c}.context_id = ANY("
+        ));
+        viewer.push_ids(query, "contexts", |v| &v.contexts);
+        query.push(")))");
+    }
     query.push(format!(
         " AND ({c}.anonymous OR NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = "
     ));

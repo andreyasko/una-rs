@@ -314,7 +314,7 @@ fn declare_permissions(r: &mut Registrar<'_>) {
     r.permission(PermissionSpec {
         key: permissions::SEND,
         description: "Send private messages.",
-        granted_to: roles::MEMBERS,
+        granted_to: roles::PARTICIPANTS,
         quota: Some(Quota {
             count: 600,
             period_secs: 3_600,
@@ -324,7 +324,7 @@ fn declare_permissions(r: &mut Registrar<'_>) {
     r.permission(PermissionSpec {
         key: permissions::REACT,
         description: "React to private messages.",
-        granted_to: roles::MEMBERS,
+        granted_to: roles::PARTICIPANTS,
         quota: Some(Quota {
             count: 600,
             period_secs: 3_600,

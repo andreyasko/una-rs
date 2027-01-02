@@ -165,6 +165,9 @@ pub struct ClientFeatures {
     /// Whether an account needs an invitation: the `invites` settings'
     /// `invite_only`.
     pub invite_only_signup: bool,
+    /// Whether people may make workspaces, and whoever signs up gets one:
+    /// the `workspaces` settings' `enabled`.
+    pub workspaces_enabled: bool,
 }
 
 impl Default for ClientFeatures {
@@ -176,6 +179,7 @@ impl Default for ClientFeatures {
             reports_enabled: true,
             member_agents_enabled: false,
             invite_only_signup: false,
+            workspaces_enabled: false,
         }
     }
 }

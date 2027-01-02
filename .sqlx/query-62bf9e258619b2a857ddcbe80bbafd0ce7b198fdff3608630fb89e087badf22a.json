@@ -1,0 +1,104 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id AS \"profile_id: Id\", p.display_name, p.handle::text AS handle,\n                  p.avatar_media_id AS \"avatar: ImagePath\", p.workspace_role AS \"role: WorkspaceRole\",\n                  a.email::text LIKE '%@una.invalid' AS \"agent!\", p.created_at AS joined_at\n           FROM profiles p JOIN accounts a ON a.id = p.account_id\n           WHERE p.workspace_id = $1 AND p.kind = 'person' AND p.status = 'active' AND p.id < $2\n           ORDER BY p.id DESC LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "profile_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "handle",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "avatar: ImagePath",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "avatar_media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "role: WorkspaceRole",
+        "type_info": {
+          "Custom": {
+            "name": "workspace_role",
+            "kind": {
+              "Enum": [
+                "owner",
+                "admin",
+                "member",
+                "guest"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "workspace_role"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "agent!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "joined_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      true,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "62bf9e258619b2a857ddcbe80bbafd0ce7b198fdff3608630fb89e087badf22a"
+}

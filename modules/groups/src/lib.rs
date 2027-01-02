@@ -20,6 +20,7 @@ mod members;
 mod model;
 pub mod reports;
 pub mod rows;
+pub mod workspace;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -40,7 +41,7 @@ use utoipa_axum::router::OpenApiRouter;
 pub use model::{JoinPolicy, PostPolicy, Role, Status, Visibility};
 
 use crate::events::{Invited, JoinApproved, JoinRequested};
-use crate::model::{PostPolicy as Policy, Visibility as Seen, load_group, membership};
+use crate::model::{PostPolicy as Policy, Visibility as Seen, load_groups, membership};
 
 pub mod permissions {
     pub const CREATE: &str = "groups.create";
@@ -690,14 +691,22 @@ impl ContextProvider for GroupContexts {
     ) -> BoxFuture<'a, Result<Audience>> {
         Box::pin(async move {
             let mut conn = state.db().rw().acquire().await?;
-            let group = load_group(&mut conn, context)
+            let group = load_groups(&mut conn, &[context])
                 .await?
+                .pop()
                 .ok_or(Error::not_found("group"))?;
             let current = membership(&mut conn, context, profile).await?;
             let Some(role) = current.and_then(|m| m.active_role()) else {
-                // Outsiders can't learn that a secret group exists.
+                // Outsiders can't learn that a secret group exists, nor one
+                // of another workspace, where nobody of this one is invited,
+                // nor a workspace's guest that any does.
                 let invited = current.is_some_and(|m| m.status == Status::Invited);
-                if group.visibility == Seen::Secret && !invited {
+                let place = una_identity::Place::of_profile(&mut *conn, profile).await?;
+                let Some(place) = place.filter(|_| group.visibility != Seen::Secret || invited)
+                else {
+                    return Err(Error::not_found("group"));
+                };
+                if !place.has(&mut *conn, context).await? {
                     return Err(Error::not_found("group"));
                 }
                 return Err(Error::forbidden("not_a_member"));

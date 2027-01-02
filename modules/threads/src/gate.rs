@@ -31,7 +31,15 @@ pub(crate) fn push_readable(
            AND {channel}.context_id = ANY("
     ));
     viewer.push_contexts(query);
-    query.push(format!(")) OR ({channel}.readers = 'everyone' AND "));
+    // Everyone is everyone in the group's workspace but its guests.
+    query.push(format!(
+        ")) OR ({channel}.readers = 'everyone' \
+           AND (SELECT cw.workspace_id FROM profiles cw WHERE cw.id = {channel}.context_id) = "
+    ));
+    viewer.push_workspace(query);
+    query.push(" AND NOT ");
+    viewer.push_guest(query);
+    query.push(" AND ");
     contexts.push_open(query, &format!("{channel}.context_id"));
     query.push("))");
 }

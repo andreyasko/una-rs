@@ -23,6 +23,7 @@
 mod builders;
 mod fakes;
 pub mod guardrails;
+pub mod isolation;
 mod letters;
 mod recorded;
 mod replica;
@@ -710,6 +711,52 @@ impl TestApp {
             account_id,
             profile_id,
         }
+    }
+
+    /// A member of another workspace than everyone else's, the second, whose
+    /// handle there is `name`.
+    pub async fn member_elsewhere(&self, name: &str) -> Member {
+        let mut member = self.member(&format!("{name}_here")).await;
+        let here = member.profile_id;
+        member.profile_id = self.act_elsewhere(&member, name).await;
+        sqlx::query("UPDATE profiles SET status = 'deleted', handle = NULL WHERE id = $1")
+            .bind(here.get())
+            .execute(self.state().db().rw())
+            .await
+            .unwrap();
+        self.sync().await;
+        member
+    }
+
+    /// Gives `member` a profile called `name` in the second workspace, which
+    /// their sessions act as from now on.
+    pub async fn act_elsewhere(&self, member: &Member, name: &str) -> Id {
+        let db = self.state().db().rw();
+        let profile = self.state().new_id().unwrap();
+        sqlx::query(
+            "INSERT INTO workspaces (id, name, slug) VALUES (2, 'Second', 'second') ON CONFLICT DO NOTHING",
+        )
+        .execute(db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO profiles (id, account_id, kind, handle, display_name, workspace_id)
+             VALUES ($1, $2, 'person', $3::text::citext, $3, 2)",
+        )
+        .bind(profile.get())
+        .bind(member.account_id.get())
+        .bind(name)
+        .execute(db)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE sessions SET active_profile_id = $1 WHERE account_id = $2")
+            .bind(profile.get())
+            .bind(member.account_id.get())
+            .execute(db)
+            .await
+            .unwrap();
+        self.sync().await;
+        profile
     }
 
     /// Confirms it's the member (their test password), so the session may

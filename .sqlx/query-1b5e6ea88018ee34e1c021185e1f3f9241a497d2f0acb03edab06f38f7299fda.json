@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workspace_invitations SET email = NULL\n         WHERE (inviter_id = $1 OR accepted_by = $1) AND email IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1b5e6ea88018ee34e1c021185e1f3f9241a497d2f0acb03edab06f38f7299fda"
+}

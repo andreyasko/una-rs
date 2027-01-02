@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM profiles\n           WHERE account_id = $1 AND workspace_id <> 1 AND kind <> 'group' AND status <> 'deleted'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7eb5c2a5f60cbf18cfdbae7f2ef8b9ee704661475fc2000cd9c3ad7ed2d10f4a"
+}

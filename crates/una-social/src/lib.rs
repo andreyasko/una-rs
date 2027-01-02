@@ -175,7 +175,7 @@ fn declare_permissions(r: &mut Registrar<'_>) {
     r.permission(permission(
         permissions::COMMENT,
         "Comment and reply.",
-        roles::MEMBERS,
+        roles::PARTICIPANTS,
         Some(Quota {
             count: 120,
             period_secs: 3_600,
@@ -184,13 +184,13 @@ fn declare_permissions(r: &mut Registrar<'_>) {
     r.permission(permission(
         permissions::REACT,
         "React, vote and favorite.",
-        roles::MEMBERS,
+        roles::PARTICIPANTS,
         None,
     ));
     r.permission(permission(
         permissions::REPORT,
         "Report content, people, groups and messages to moderators.",
-        roles::MEMBERS,
+        roles::PARTICIPANTS,
         Some(Quota {
             count: 30,
             period_secs: 86_400,
@@ -199,7 +199,7 @@ fn declare_permissions(r: &mut Registrar<'_>) {
     r.permission(permission(
         permissions::MODERATE,
         "Review reports and hide or delete what was reported.",
-        roles::STAFF,
+        roles::REPORT_HANDLERS,
         None,
     ));
     r.permission(permission(

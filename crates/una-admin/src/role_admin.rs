@@ -15,7 +15,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::{ASSIGN_ROLES, audit_in, permissions, require_admin_any, require_admin_change};
-use una_kernel::roles::DERIVED;
+use una_kernel::roles::{DERIVED, WORKSPACE_ADMIN, WORKSPACE_GUEST};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -44,7 +44,8 @@ pub struct RoleInfo {
 }
 
 /// The site's member roles in display order, with how many accounts hold
-/// each (given to the account or to one of its profiles).
+/// each (given to the account or to one of its profiles). The two that come
+/// with a part in a workspace are left out while the site has only its own.
 #[utoipa::path(
     get, path = "/admin/roles", tag = "admin", operation_id = "listRoles",
     extensions(("x-una-permission" = json!(["studio.configuration", "studio.users", "admin.assign_roles"]))),
@@ -61,6 +62,8 @@ async fn list_roles(
         &[permissions::CONFIGURATION, permissions::USERS, ASSIGN_ROLES],
     )
     .await?;
+    // Nobody can have these on a site with one workspace.
+    let only_in_workspaces = [WORKSPACE_GUEST, WORKSPACE_ADMIN];
     let rows = sqlx::query_as!(
         RoleRow,
         r#"SELECT r.key, r.title, r.description, r.icon, r.active, r.position, r.is_system,
@@ -71,7 +74,10 @@ async fn list_roles(
                                          SELECT account_id FROM profile_roles p
                                          WHERE p.role = r.key AND (p.expires_at IS NULL OR p.expires_at > now())) h)
                       AS "holders!"
-           FROM roles r ORDER BY r.position, r.created_at, r.key"#
+           FROM roles r
+           WHERE r.key <> ALL($1) OR EXISTS (SELECT 1 FROM workspaces WHERE id <> 1)
+           ORDER BY r.position, r.created_at, r.key"#,
+        &only_in_workspaces as &[&str],
     )
     .fetch_all(state.db().ro())
     .await?;

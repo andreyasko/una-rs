@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH counted AS (\n               SELECT day, metric, amount FROM workspace_usage WHERE workspace_id = $1 AND day < $3\n               UNION ALL\n               SELECT (at AT TIME ZONE 'UTC')::date, metric, amount FROM workspace_usage_pending\n               WHERE workspace_id = $1 AND (at AT TIME ZONE 'UTC')::date < $3\n           )\n           SELECT COALESCE(sum(amount) FILTER (WHERE metric = 'items' AND day >= $2), 0)::bigint AS \"items!\",\n                  COALESCE(sum(amount) FILTER (WHERE metric = 'comments' AND day >= $2), 0)::bigint AS \"comments!\",\n                  COALESCE(sum(amount) FILTER (WHERE metric = 'messages' AND day >= $2), 0)::bigint AS \"messages!\",\n                  COALESCE(sum(amount) FILTER (WHERE metric = 'agent_runs' AND day >= $2), 0)::bigint AS \"agent_runs!\",\n                  GREATEST(COALESCE(sum(amount) FILTER (WHERE metric = 'bytes'), 0), 0)::bigint AS \"bytes!\",\n                  (SELECT count(*) FROM workspace_active a\n                   WHERE a.workspace_id = $1 AND a.month = $2 AND a.role <> 'guest') AS \"members!\",\n                  (SELECT count(*) FROM workspace_active a\n                   WHERE a.workspace_id = $1 AND a.month = $2 AND a.role = 'guest') AS \"guests!\"\n           FROM counted",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "items!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "comments!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "messages!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "agent_runs!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "members!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "guests!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "30d1557b9f2c79166885f42a2f5be86c0739a7e166d749785131632592e50e64"
+}

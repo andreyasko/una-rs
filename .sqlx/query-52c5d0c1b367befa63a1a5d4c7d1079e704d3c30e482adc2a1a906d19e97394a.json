@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) FILTER (WHERE p.workspace_role = 'owner') AS \"owners!\", count(*) AS \"people!\"\n           FROM profiles p JOIN accounts a ON a.id = p.account_id\n           WHERE p.workspace_id = $1 AND p.id <> $2 AND p.kind = 'person' AND p.status = 'active'\n             AND a.status = 'active' AND a.email::text NOT LIKE '%@una.invalid'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "owners!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "people!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "52c5d0c1b367befa63a1a5d4c7d1079e704d3c30e482adc2a1a906d19e97394a"
+}

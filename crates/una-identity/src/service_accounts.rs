@@ -30,10 +30,11 @@ fn address(account: Id) -> String {
     format!("service-{account}@una.invalid")
 }
 
-/// Creates a profile named `display_name` for a service, under an account
-/// of its own, with a session to act as it.
+/// Creates a profile named `display_name` for a service in a workspace, under
+/// an account of its own, with a session to act as it.
 pub async fn create_service_profile(
     state: &AppState,
+    workspace: Id,
     display_name: &str,
 ) -> Result<ServiceIdentity> {
     let mut tx = state.db().rw().begin().await?;
@@ -47,10 +48,11 @@ pub async fn create_service_profile(
     .await?;
     let profile = state.new_id()?;
     sqlx::query!(
-        "INSERT INTO profiles (id, account_id, kind, display_name) VALUES ($1, $2, 'person', $3)",
+        "INSERT INTO profiles (id, account_id, kind, display_name, workspace_id) VALUES ($1, $2, 'person', $3, $4)",
         profile.get(),
         account.get(),
         display_name,
+        workspace.get(),
     )
     .execute(&mut *tx)
     .await?;

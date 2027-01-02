@@ -725,6 +725,18 @@ Threads have pages in the web app ([web-member-threads.md](web-member-threads.md
 
 **In a rolling upgrade** what a server or worker of the last release tells followers about doesn't mark the thread unread, and a thread followed there is missing under Following. Both are put right by the next message in the thread, or by following it again.
 
+## From 0.7: workspaces
+
+Everyone on a site, and what they write, is in the site's own workspace ([workspaces.md](workspaces.md)). Others are made only where a site lets people make them (the `workspaces` module's setting `enabled`, off by default), so members see nothing new, and no route answers anything else than before. Thirteen migrations, none of which needs anything done:
+
+- `20270101000172` and `20270101000173` add `workspace_id` to `profiles` and `content`. The default is a constant, so no table is rewritten; each holds up writes to its table for a moment. `20270101000174` puts triggers on the tables that tie people together.
+- `20270101000175` and `20270101000176` build two indexes on `profiles`, concurrently. A build that died is dropped and built again as "When a concurrent build fails" says.
+- `20270101000177` and `20270101000178` make a handle one profile's in its workspace, not on the whole server. The second builds the key of `retired_handles`, a row for each deleted profile that had a handle, inside its transaction: taking a handle waits for that moment. `20270101000179` reads `profiles` once, and stops no write.
+- `20270101000180` and `20270101000181` add the profile status `left` and a role in the workspace, again without rewriting a table. The second adds the system roles `workspace_guest` and `workspace_admin`, and stops if the site has a role of either key: rename it and run the migrations again. `20270101000182` builds an index on `profiles`, concurrently.
+- `20270101000183` and `20270101000184` add tables and the triggers that count what a workspace uses. On a site with one workspace those stop at a look at `workspaces`.
+
+**A module outside this repository** declares to `guardrails::workspaces_are_declared` which workspace its tables' rows are in, and its routes ask for the viewer's (docs/workspaces.md, "A new table or route"). `una_identity::load_profile` and `load_profile_facing` now take the viewer's place (`viewer.place()`), and `owned_profile_ids` and `create_service_profile` a workspace. A `Gate` that lets in more than the members of a context leaves guests out with `ViewerValues::push_guest`. A module that sends people somewhere on sign-up installs a `SignupPlace`.
+
 ## From 0.7: photos are turned upright
 
 Most phones store a portrait photo on its side and say in its EXIF how to turn it. The resized copies were made without reading that, so such a photo showed sideways. From this release the copies of a new upload, and the pictures of new link previews, are upright, and the upload's `width` and `height` are those of the upright picture. Originals are kept and served as they were uploaded, EXIF included.

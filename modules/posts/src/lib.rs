@@ -136,7 +136,7 @@ fn declare_permissions(r: &mut Registrar<'_>) {
     r.permission(permission(
         permissions::CREATE,
         "Write posts.",
-        roles::MEMBERS,
+        roles::PARTICIPANTS,
         Some(Quota {
             count: 30,
             period_secs: 3_600,

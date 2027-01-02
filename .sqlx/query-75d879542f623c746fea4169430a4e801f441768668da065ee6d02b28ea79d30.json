@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.other AS \"id!: Id\", f.created_at AS \"created_at!\" FROM (\n               (SELECT f.b_id AS other, f.created_at FROM friendships f JOIN profiles p ON p.id = f.b_id\n                WHERE f.a_id = $1 AND p.status = 'active'\n                  AND ($6::bigint IS NULL OR workspace_guest_sees($6, p.id))\n                  AND (f.created_at, f.b_id) < (COALESCE($2::timestamptz, 'infinity'), $3)\n                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.b_id)\n                                                         OR (b.blocker_id = f.b_id AND b.blocked_id = $5))\n                ORDER BY f.created_at DESC, f.b_id DESC LIMIT $4)\n               UNION ALL\n               (SELECT f.a_id AS other, f.created_at FROM friendships f JOIN profiles p ON p.id = f.a_id\n                WHERE f.b_id = $1 AND p.status = 'active'\n                  AND ($6::bigint IS NULL OR workspace_guest_sees($6, p.id))\n                  AND (f.created_at, f.a_id) < (COALESCE($2::timestamptz, 'infinity'), $3)\n                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.a_id)\n                                                         OR (b.blocker_id = f.a_id AND b.blocked_id = $5))\n                ORDER BY f.created_at DESC, f.a_id DESC LIMIT $4)\n           ) f ORDER BY f.created_at DESC, f.other DESC LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: Id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "75d879542f623c746fea4169430a4e801f441768668da065ee6d02b28ea79d30"
+}

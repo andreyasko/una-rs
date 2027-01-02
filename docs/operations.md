@@ -606,3 +606,5 @@ name, address and words of whoever asked. `invites.prune` deletes both once
 they are over, daily, a thousand at a time for at most a minute each a run: an
 invitation 90 days after its link ran out, used or not, and a request 90
 days after staff decided it. A request that waits for staff is kept.
+`workspaces.prune_invitations` deletes invitations into workspaces the same
+way, 90 days after they ran out.

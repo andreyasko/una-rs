@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM profiles\n             WHERE id = $1 AND (workspace_role <> 'guest' OR workspace_guest_sees(id, $2))) AS \"knows!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "knows!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "dba8f9a585faaaa6f0f0e43255e227add5bfa9d1605debaf3f3cf1a93189088b"
+}

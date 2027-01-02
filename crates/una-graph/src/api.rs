@@ -45,7 +45,7 @@ async fn parties(state: &AppState, viewer: &Viewer, target: Id) -> Result<(Id, P
         .ext::<Acl>()
         .consume(state.db(), viewer.account_id, &viewer.roles, CONNECT)
         .await?;
-    let (target, blocking) = connectable(state, target, Some(actor)).await?;
+    let (target, blocking) = connectable(state, viewer, target).await?;
     if target.id == actor {
         return Err(Error::invalid("id", "self", "That's your own profile."));
     }
@@ -55,10 +55,20 @@ async fn parties(state: &AppState, viewer: &Viewer, target: Id) -> Result<(Id, P
     Ok((actor, target))
 }
 
+/// [`parties`], for what the target is told of: a workspace's guest isn't
+/// followed or befriended by somebody they can't know of.
+async fn acquainted(state: &AppState, viewer: &Viewer, target: Id) -> Result<(Id, Profile)> {
+    let (actor, target) = parties(state, viewer, target).await?;
+    if !una_identity::knows_of(state.db().rw(), target.id, actor).await? {
+        return Err(Error::forbidden("guest_out_of_reach"));
+    }
+    Ok((actor, target))
+}
+
 /// An active person or organization, with how `acting` and it block each
 /// other, in one query.
-async fn connectable(state: &AppState, id: Id, acting: Option<Id>) -> Result<(Profile, Blocking)> {
-    una_identity::load_profile_facing(state.db(), id, acting)
+async fn connectable(state: &AppState, viewer: &Viewer, id: Id) -> Result<(Profile, Blocking)> {
+    una_identity::load_profile_facing(state.db(), viewer.place(), id, viewer.profile_id)
         .await?
         .filter(|(p, _)| p.kind != ProfileKind::Group && p.status == ProfileStatus::Active)
         .ok_or(Error::not_found("profile"))
@@ -68,12 +78,12 @@ async fn connectable(state: &AppState, id: Id, acting: Option<Id>) -> Result<(Pr
 /// approval or is suspended: its owner still reads whom it is tied to.
 async fn readable(state: &AppState, viewer: &MaybeViewer, id: Id) -> Result<(Profile, Blocking)> {
     let acting = viewer.0.as_ref().and_then(|v| v.profile_id);
-    una_identity::load_profile_facing(state.db(), id, acting)
+    una_identity::load_profile_facing(state.db(), viewer.place(), id, acting)
         .await?
         .filter(|(p, _)| {
             let own = viewer.account_id() == Some(p.account_id);
             p.kind != ProfileKind::Group
-                && (p.status == ProfileStatus::Active || own && p.status != ProfileStatus::Deleted)
+                && (p.status == ProfileStatus::Active || own && !p.status.over())
         })
         .ok_or(Error::not_found("profile"))
 }
@@ -223,7 +233,7 @@ async fn delete_requests(conn: &mut PgConnection, a: Id, b: Id) -> Result<()> {
     params(("id" = Id, Path)),
     responses(
         (status = 204),
-        (status = 403, description = "`blocked`: the viewer blocks the profile.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`blocked`: the viewer blocks the profile. `guest_out_of_reach`: it is a guest of the workspace, who shares no group or conversation with the viewer.", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "No such profile, or one that blocks the viewer.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -232,7 +242,7 @@ async fn follow(
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
-    let (actor, target) = parties(&state, &viewer, id).await?;
+    let (actor, target) = acquainted(&state, &viewer, id).await?;
     let mut tx = state.db().rw().begin().await?;
     if let Some(refused) = refusal(block_between(&mut tx, actor, target.id).await?) {
         return Err(refused.into());
@@ -278,7 +288,7 @@ pub struct FriendResult {
     params(("id" = Id, Path)),
     responses(
         (status = 200, body = FriendResult),
-        (status = 403, description = "`blocked`: the viewer blocks the profile.", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`blocked`: the viewer blocks the profile. `guest_out_of_reach`: it is a guest of the workspace, who shares no group or conversation with the viewer.", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "No such profile, or one that blocks the viewer.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -287,7 +297,7 @@ async fn befriend(
     viewer: Viewer,
     Path(id): Path<Id>,
 ) -> ApiResult<Json<FriendResult>> {
-    let (actor, target) = parties(&state, &viewer, id).await?;
+    let (actor, target) = acquainted(&state, &viewer, id).await?;
     let mut tx = state.db().rw().begin().await?;
     if let Some(refused) = refusal(block_between(&mut tx, actor, target.id).await?) {
         return Err(refused.into());
@@ -409,8 +419,11 @@ async fn block(
                         SELECT r.role FROM profile_roles r
                         WHERE r.profile_id = p.id
                           AND (r.expires_at IS NULL OR r.expires_at > now())) AS "roles!"
-           FROM profiles p WHERE p.id = $1"#,
+           FROM profiles p WHERE p.id = $1 AND p.workspace_id = $2
+             AND ($3::bigint IS NULL OR workspace_guest_sees($3, p.id))"#,
         id.get(),
+        viewer.workspace_id.get(),
+        viewer.place().guest.map(Id::get),
     )
     .fetch_optional(state.db().rw())
     .await?
@@ -841,6 +854,7 @@ async fn followers(
     let rows = sqlx::query!(
         r#"SELECT f.follower_id AS "id: Id", f.created_at FROM follows f JOIN profiles p ON p.id = f.follower_id
            WHERE f.followee_id = $1 AND p.status = 'active'
+             AND ($6::bigint IS NULL OR workspace_guest_sees($6, p.id))
              AND (f.created_at, f.follower_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.follower_id)
                                                     OR (b.blocker_id = f.follower_id AND b.blocked_id = $5))
@@ -850,6 +864,7 @@ async fn followers(
         last,
         request.fetch_limit(),
         acting.map(Id::get),
+        viewer.place().guest.map(Id::get),
     )
     .fetch_all(state.db().ro())
     .await?;
@@ -887,6 +902,7 @@ async fn following_list(
     let rows = sqlx::query!(
         r#"SELECT f.followee_id AS "id: Id", f.created_at FROM follows f JOIN profiles p ON p.id = f.followee_id
            WHERE f.follower_id = $1 AND p.status = 'active'
+             AND ($6::bigint IS NULL OR workspace_guest_sees($6, p.id))
              AND (f.created_at, f.followee_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.followee_id)
                                                     OR (b.blocker_id = f.followee_id AND b.blocked_id = $5))
@@ -896,6 +912,7 @@ async fn following_list(
         last,
         request.fetch_limit(),
         acting.map(Id::get),
+        viewer.place().guest.map(Id::get),
     )
     .fetch_all(state.db().ro())
     .await?;
@@ -937,6 +954,7 @@ async fn friends(
         r#"SELECT f.other AS "id!: Id", f.created_at AS "created_at!" FROM (
                (SELECT f.b_id AS other, f.created_at FROM friendships f JOIN profiles p ON p.id = f.b_id
                 WHERE f.a_id = $1 AND p.status = 'active'
+                  AND ($6::bigint IS NULL OR workspace_guest_sees($6, p.id))
                   AND (f.created_at, f.b_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
                   AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.b_id)
                                                          OR (b.blocker_id = f.b_id AND b.blocked_id = $5))
@@ -944,6 +962,7 @@ async fn friends(
                UNION ALL
                (SELECT f.a_id AS other, f.created_at FROM friendships f JOIN profiles p ON p.id = f.a_id
                 WHERE f.b_id = $1 AND p.status = 'active'
+                  AND ($6::bigint IS NULL OR workspace_guest_sees($6, p.id))
                   AND (f.created_at, f.a_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
                   AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = $5 AND b.blocked_id = f.a_id)
                                                          OR (b.blocker_id = f.a_id AND b.blocked_id = $5))
@@ -954,6 +973,7 @@ async fn friends(
         last,
         request.fetch_limit(),
         acting.map(Id::get),
+        viewer.place().guest.map(Id::get),
     )
     .fetch_all(state.db().ro())
     .await?;
@@ -981,11 +1001,13 @@ async fn friend_requests(
         r#"SELECT r.from_id AS "id: Id", r.created_at FROM friend_requests r JOIN profiles p ON p.id = r.from_id
            WHERE r.to_id = $1 AND p.status = 'active'
              AND (r.created_at, r.from_id) < (COALESCE($2::timestamptz, 'infinity'), $3)
+             AND ($5::bigint IS NULL OR workspace_guest_sees($5, r.from_id))
            ORDER BY r.created_at DESC, r.from_id DESC LIMIT $4"#,
         actor.get(),
         since,
         last,
         request.fetch_limit(),
+        viewer.place().guest.map(Id::get),
     )
     .fetch_all(state.db().ro())
     .await?;

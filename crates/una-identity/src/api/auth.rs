@@ -265,8 +265,9 @@ pub(crate) enum Credential<'a> {
 
 /// The account and its person profile, the verification email, and the
 /// events that announce them. An account made through a provider whose
-/// verified address it takes (and whose word on it is trusted) starts
-/// verified, with no email; any other is sent the link.
+/// verified address it takes (and whose word on it is trusted), or with an
+/// invitation that was sent to the address, starts verified, with no email;
+/// any other is sent the link.
 pub(crate) async fn create_account(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
@@ -276,20 +277,25 @@ pub(crate) async fn create_account(
     let settings = state.settings().get::<IdentitySettings>();
     let account_id = state.new_id()?;
     let profile_id = state.new_id()?;
-    let status = if settings.auto_approve_profiles {
+    let placed = state
+        .ext::<crate::SignupPlaces>()
+        .place(state, conn, &signup.attempt, &signup.display_name)
+        .await?;
+    let status = if settings.auto_approve_profiles || placed.approved() {
         ProfileStatus::Active
     } else {
         ProfileStatus::Pending
     };
     let (password_hash, verified) = match &credential {
-        Credential::Password(hash) => (Some(hash.as_str()), false),
+        Credential::Password(hash) => (Some(hash.as_str()), placed.email_proven),
         Credential::External(identity) => (
             None,
-            identity.trusted
-                && identity
-                    .email
-                    .as_deref()
-                    .is_some_and(|email| email.eq_ignore_ascii_case(&signup.email)),
+            placed.email_proven
+                || identity.trusted
+                    && identity
+                        .email
+                        .as_deref()
+                        .is_some_and(|email| email.eq_ignore_ascii_case(&signup.email)),
         ),
     };
     let inserted = sqlx::query!(
@@ -315,6 +321,8 @@ pub(crate) async fn create_account(
         NewProfile {
             id: profile_id,
             account_id,
+            workspace_id: placed.workspace_id,
+            workspace_role: placed.role,
             kind: ProfileKind::Person,
             handle: signup.handle.as_deref(),
             display_name: &signup.display_name,
@@ -340,6 +348,16 @@ pub(crate) async fn create_account(
         )
         .await?;
     }
+    announce_account(conn, state, account_id, profile_id).await?;
+    Ok((account_id, profile))
+}
+
+async fn announce_account(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+    account_id: Id,
+    profile_id: Id,
+) -> una_core::Result<()> {
     publish(
         &mut *conn,
         state.ids(),
@@ -359,13 +377,15 @@ pub(crate) async fn create_account(
         },
     )
     .await?;
-    Ok((account_id, profile))
+    Ok(())
 }
 
 /// A profile to add to an account.
 pub(crate) struct NewProfile<'a> {
     pub(crate) id: Id,
     pub(crate) account_id: Id,
+    pub(crate) workspace_id: Id,
+    pub(crate) workspace_role: crate::WorkspaceRole,
     pub(crate) kind: ProfileKind,
     pub(crate) handle: Option<&'a str>,
     pub(crate) display_name: &'a str,
@@ -380,9 +400,10 @@ pub(crate) async fn insert_profile(
 ) -> ApiResult<Profile> {
     let inserted = sqlx::query_as!(
         Profile,
-        r#"INSERT INTO profiles (id, account_id, kind, handle, display_name, status, visible_to, contactable_by)
-           VALUES ($1, $2, $3, $4::text, $5, $6, $7, $8)
-           RETURNING id AS "id: Id", account_id AS "account_id: Id", kind AS "kind: ProfileKind",
+        r#"INSERT INTO profiles (id, account_id, kind, handle, display_name, status, visible_to, contactable_by,
+                                 workspace_id, workspace_role)
+           VALUES ($1, $2, $3, $4::text, $5, $6, $7, $8, $9, $10)
+           RETURNING id AS "id: Id", account_id AS "account_id: Id", workspace_id AS "workspace_id: Id", kind AS "kind: ProfileKind",
                      handle::text AS handle, display_name, about, status AS "status: ProfileStatus",
                   avatar_media_id AS "avatar: ImagePath", cover_media_id AS "cover: ImagePath", created_at, featured_at IS NOT NULL AS "featured!",
                   visible_to AS "visible_to: FieldAudience", false AS "restricted!",
@@ -395,6 +416,8 @@ pub(crate) async fn insert_profile(
         new.status as ProfileStatus,
         new.visible_to as FieldAudience,
         new.contactable_by as FieldAudience,
+        new.workspace_id.get(),
+        new.workspace_role as crate::WorkspaceRole,
     )
     .fetch_one(&mut *conn)
     .await;

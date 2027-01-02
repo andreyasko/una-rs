@@ -30,6 +30,7 @@ MODULES_PKGS=(
     una-invites
     una-contact
     una-agents
+    una-threads
 )
 CORE_PKGS=(
     una-identity

@@ -465,7 +465,7 @@ start: the screenshot is for the layout, not the text.
 
 ## The frame's layout and navigation
 
-Screenshots in [`web/docs-shots/`](https://github.com/andreyasko/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/web/docs-shots) (1280 and 390 wide,
+Screenshots in [`web/docs-shots/`](https://github.com/unacms/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/web/docs-shots) (1280 and 390 wide,
 light and dark; one rtl), made by the same run with `--shots` and removed from
 the repository since: the link goes to the last commit that had them. Stage 2c adds
 the navigation's: `rail-1280-*`, `palette-1280-*`, `bar-390-*`,

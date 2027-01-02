@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(jsonb_agg(jsonb_build_object(\n                       'id', m.id::text, 'profile', c.author_id::text,\n                       'in', ch.context_id::text, 'channel', ch.name,\n                       'replies_to', m.parent_id::text, 'thread', m.root_id::text,\n                       'revisions', (SELECT coalesce(jsonb_agg(jsonb_build_object(\n                                         'revision', r.revision, 'body_html', r.body_html,\n                                         'media', (SELECT coalesce(jsonb_agg(u.id::text ORDER BY u.n), '[]')\n                                                   FROM unnest(r.media_ids) WITH ORDINALITY u (id, n)),\n                                         'at', r.created_at) ORDER BY r.revision), '[]')\n                                     FROM thread_revisions r WHERE r.message_id = m.id)\n                   ) ORDER BY m.id), '[]') AS \"rows!\"\n                   FROM content c\n                   JOIN thread_messages m ON m.content_id = c.id\n                   JOIN thread_channels ch ON ch.id = m.channel_id\n                   WHERE c.author_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "52fa9d0108ff48d8b941cd28a485e5b9df28d6a3d3368bad24f33b6fd67a7b13"
+}

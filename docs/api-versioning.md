@@ -15,7 +15,7 @@ Three things carry a version, and they aren't tied together:
 - **The path prefix**, `/api/v1`. Every route and the WebSocket are under
   it. `openapi.json` names it once, in `servers`.
 - **The server's version**, `0.n.m`: the workspace version, git tags
-  `v0.2.0` to `v0.6.0`, `info.version` in `openapi.json`, and `version` in
+  `v0.2.0` to `v0.7.0`, `info.version` in `openapi.json`, and `version` in
   `GET /system/info`.
 - **Each module's version**, in `GET /system/info`. They all follow the
   workspace today.

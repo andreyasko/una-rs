@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.profile_id AS \"recipient: Id\", f.message_id AS \"thread_id: Id\", t.shown AS \"shown!\"\n               FROM (\n                   SELECT DISTINCT ON (f.profile_id) f.profile_id, f.message_id, f.following\n                   FROM thread_messages m\n                   JOIN thread_follows f ON f.message_id = ANY(m.ancestors) AND f.profile_id = ANY($2)\n                   WHERE m.id = $1 ORDER BY f.profile_id, array_position(m.ancestors, f.message_id) DESC\n               ) f JOIN thread_messages t ON t.id = f.message_id\n               WHERE f.following ORDER BY f.profile_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "recipient: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "thread_follows",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "thread_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "thread_follows",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "shown!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "thread_messages",
+            "name": "shown"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d928958faf272b8dbbab3571ada8abe48106d41623d89450503d206c2c0259a7"
+}

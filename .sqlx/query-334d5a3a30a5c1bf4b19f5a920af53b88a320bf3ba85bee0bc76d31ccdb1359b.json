@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO thread_follows (message_id, profile_id, following) VALUES ($1, $2, $3)\n         ON CONFLICT (message_id, profile_id) DO UPDATE SET following = EXCLUDED.following",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "334d5a3a30a5c1bf4b19f5a920af53b88a320bf3ba85bee0bc76d31ccdb1359b"
+}

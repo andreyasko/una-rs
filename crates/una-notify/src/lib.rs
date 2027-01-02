@@ -66,6 +66,7 @@ impl Module for NotifyModule {
     fn register(&self, r: &mut Registrar<'_>) {
         r.requires::<una_content::Cards>();
         r.requires::<una_content::Contexts>();
+        r.requires::<una_content::Gates>();
         r.requires::<una_identity::export::ExportSources>();
         r.requires::<una_identity::SessionDevices>();
         r.requires::<una_mail::Branding>();

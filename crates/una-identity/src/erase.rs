@@ -136,7 +136,7 @@ async fn forget_account(state: &AppState, account: Id) -> anyhow::Result<()> {
 
 /// Erases what identity keeps of a deleted account and tells the modules
 /// ([`AccountDeleted`]), in one transaction; whether it was still to do.
-async fn erase_account_in(
+pub(crate) async fn erase_account_in(
     conn: &mut PgConnection,
     state: &AppState,
     account: Id,

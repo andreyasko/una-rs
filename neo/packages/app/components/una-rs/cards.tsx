@@ -351,6 +351,8 @@ const NOTICES: Record<Exclude<Schema<'Notification'>['kind'], keyof typeof SITE_
     'groups.approved': 'let you into the group',
     'timeline.reposted': 'reposted your post',
     'discussions.reply': 'replied in a discussion you follow',
+    'threads.reply': 'replied in a thread you follow',
+    'threads.started': 'started a thread in a channel you follow',
 };
 
 export function NotificationItem({ item: n }: { item: Schema<'Notification'> }) {

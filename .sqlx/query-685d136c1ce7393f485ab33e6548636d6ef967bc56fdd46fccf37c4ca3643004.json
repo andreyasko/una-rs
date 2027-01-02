@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM thread_messages WHERE id IN (\n                     SELECT m.id FROM thread_messages m JOIN thread_channels ch ON ch.id = m.channel_id\n                     WHERE ch.context_id = $1 AND m.content_id IS NULL ORDER BY m.id DESC LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "685d136c1ce7393f485ab33e6548636d6ef967bc56fdd46fccf37c4ca3643004"
+}

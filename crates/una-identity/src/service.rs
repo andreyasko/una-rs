@@ -692,8 +692,8 @@ pub fn validate_email(email: &str) -> std::result::Result<String, FieldError> {
         && !domain.ends_with('.')
         && !domain.contains('@')
         && !email.chars().any(|c| c.is_whitespace() || c.is_control())
-        // Reserved for addresses that can't receive mail, such as the
-        // service account's (see `service_accounts`).
+        // Reserved for addresses that can't receive mail, such as service
+        // accounts' (see `service_accounts`).
         && !domain.to_ascii_lowercase().ends_with(".invalid");
     if well_formed {
         Ok(email.to_owned())

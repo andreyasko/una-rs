@@ -89,7 +89,7 @@ The costs:
   - `tanstack/`: the same flow on TanStack DB 1.0.0-rc.1.5 and
     `@tanstack/offline-transactions` 1.2.1, with its own `package.json`.
     Removed on 28 December 2026, the Rust core having been chosen;
-    [the last commit that had it](https://github.com/andreyasko/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/web/spike/tanstack) keeps it.
+    [the last commit that had it](https://github.com/unacms/una-rs/tree/c69a8d426ccb3c439496405065438ceec27145b6/web/spike/tanstack) keeps it.
   - `fixture.mjs` (the data), `measure.mjs`, `tabs.mjs`, and the static
     server and Chrome driver they share.
 

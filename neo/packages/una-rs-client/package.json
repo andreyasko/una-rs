@@ -1,12 +1,12 @@
 {
   "name": "una-rs-client",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Typed client for the una-rs API, generated from its OpenAPI document",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/andreyasko/una-rs.git",
+    "url": "git+https://github.com/unacms/una-rs.git",
     "directory": "neo/packages/una-rs-client"
   },
   "sideEffects": false,

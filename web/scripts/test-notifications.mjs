@@ -55,6 +55,8 @@ const DATA = {
     'social.reply': { comment_id: '9' },
     'social.reacted': { kind: 'like' },
     'timeline.reposted': { activity_id: '3' },
+    'threads.reply': { channel_id: '6', thread_id: '40', message_id: '41' },
+    'threads.started': { channel_id: '6', channel: 'news', message_id: '40' },
     'payments.charge_failed': { subscription_id: '8', title: 'Patron', amount: 999, currency: 'EUR' },
     'payments.renewal_ahead': { subscription_id: '8', title: 'Patron', amount: 999, currency: 'EUR', charges_at: at(0), first: false },
 };
@@ -139,6 +141,8 @@ expect("a path that isn't one on this site is no link", hostile.every((path) => 
 expect('the thread reads back the comment a link names (social/state.ts)', same(S.commentAt(L.anchor('11', '9')), { id: '11', parent: '9' }) && same(S.commentAt(L.anchor('9', null)), { id: '9', parent: null }) && S.commentAt('#comments') === null, S.commentAt(L.anchor('11', '9')));
 expect('what the item is called is said under the sentence, but where the sentence names it', L.about(note(1, 'social.comment', { item: ITEM })) === 'Tea in the garden' && L.about(note(1, 'discussions.reply', { item: ITEM })) === null && L.about(note(1, 'social.comment')) === null, L.about(note(1, 'social.comment', { item: ITEM })));
 const retitled = sentence(note(1, 'discussions.reply', { item: { ...ITEM, title: 'Coffee' } }), 'en');
+const started = sentence(note(1, 'threads.started'), 'en');
+expect('a thread started in a channel names the channel', started.text === `${L.NAME} started a thread in news`, started.text);
 expect('a discussion reply names the discussion as the API names it now', retitled.text === `${L.NAME} replied in Coffee`, retitled.text);
 
 // ---------- The list ----------

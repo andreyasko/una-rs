@@ -1,0 +1,17 @@
+{
+  "form.threads.max_channels": "Channels per group",
+  "form.threads.max_channels.help": "Archived channels count too.",
+  "form.threads.max_depth": "Levels of replies",
+  "form.threads.max_depth.help": "How deep a thread goes: a reply to a reply is one level more.",
+  "form.threads.max_media": "Files per message",
+  "form.threads.review_new": "Review new messages",
+  "form.threads.review_new.help": "New messages wait for a moderator. Only their authors see them until then.",
+  "problem.channel_archived": "This channel is archived. It can be read, but not written in.",
+  "problem.channel_limit": "This group has as many channels as it can.",
+  "problem.message_under_review": "This message is waiting for a moderator. Reply once it is approved.",
+  "problem.thread_too_deep": "This thread can't go any deeper. Reply to a message higher up.",
+  "settings.threads": "Threads",
+  "settings.threads.about": "Channels in groups, and the conversations in them.",
+  "threads.notification.reply.label": "New replies in threads you follow",
+  "threads.notification.started.label": "New threads in channels you follow"
+}

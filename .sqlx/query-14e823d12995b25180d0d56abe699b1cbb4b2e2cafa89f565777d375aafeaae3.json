@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id AS \"id: Id\", m.parent_id AS \"parent_id: Id\", m.channel_id AS \"channel_id: Id\",\n                      ch.name AS channel, c.author_id AS \"author_id: Id\"\n               FROM thread_messages m\n               JOIN thread_channels ch ON ch.id = m.channel_id\n               JOIN content c ON c.id = m.content_id\n               WHERE m.id = $1 AND m.shown",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "thread_messages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "parent_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "thread_messages",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "channel_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "thread_messages",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "channel",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "thread_channels",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "author_id: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content",
+            "name": "author_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "14e823d12995b25180d0d56abe699b1cbb4b2e2cafa89f565777d375aafeaae3"
+}

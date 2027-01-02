@@ -321,13 +321,21 @@ async fn an_account_is_deleted_while_its_codes_are_renewed(pool: PgPool) {
         .assert_problem(StatusCode::UNAUTHORIZED, "invalid_token");
 }
 
-/// Confirming with a code takes the account before the code, so a reset,
-/// which may turn two-factor off with the account held, waits for it.
+/// Confirming spends a code and then marks its session. A reset that finds a
+/// provider's link to drop signs the sessions out and then turns two-factor
+/// off, codes and all.
 #[sqlx::test(migrator = "una_db::MIGRATOR")]
 async fn an_owner_confirms_while_the_password_is_reset(pool: PgPool) {
     let app = TestApp::new(&racing(&pool), Vec::new()).await;
     let ana = app.member("ana").await;
     let code = two_factor(&app, &ana).await;
+    sqlx::query(
+        "INSERT INTO external_identities (id, account_id, provider, subject) VALUES (1, $1, 'idp', 'x')",
+    )
+    .bind(ana.account_id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
     app.post(
         "/api/v1/auth/password/forgot",
         &Auth::None,
@@ -354,4 +362,9 @@ async fn an_owner_confirms_while_the_password_is_reset(pool: PgPool) {
     .await;
     confirmed.assert_ok();
     reset.assert_status(StatusCode::NO_CONTENT);
+    let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM recovery_codes")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(codes, 0, "the reset turned two-factor off");
 }

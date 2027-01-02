@@ -284,8 +284,10 @@ impl ProbeStream {
             .side_data_list
             .iter()
             .find_map(|side| side.rotation.as_ref()?.as_i64());
-        match rotation {
-            Some(degrees) if degrees.rem_euclid(180) == 90 => (height, width),
+        // ffprobe cuts the angle to a whole number, and ffmpeg takes one a
+        // little short of a quarter turn for it.
+        match rotation.map(|degrees| (degrees % 180).abs()) {
+            Some(89 | 90) => (height, width),
             _ => (width, height),
         }
     }
@@ -324,7 +326,9 @@ async fn transcode(
         .args(["-v", "error", "-protocol_whitelist", "file", "-f", format])
         .args([
             "-show_entries",
-            "format=duration:stream=codec_type,width,height:stream_side_data=rotation",
+            // The whole list: ffprobe before 5.1 has no name for one entry of
+            // it, and fails over a name it doesn't know.
+            "format=duration:stream=codec_type,width,height:stream_side_data_list",
         ])
         .args(["-of", "json"])
         .arg(input))
@@ -415,7 +419,7 @@ mod tests {
                 .unwrap()
                 .shown_size()
         };
-        for degrees in [90, -90, 270, -270] {
+        for degrees in [90, -90, 270, -270, 89, -89] {
             assert_eq!(shown(json!([{ "rotation": degrees }])), (180, 320));
         }
         for degrees in [0, 180, -180, 45] {

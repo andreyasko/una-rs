@@ -37,7 +37,7 @@ fn clip(format: &str) -> Vec<u8> {
 /// [`clip`] as a phone held another way stores it: the same frames, with a
 /// display matrix that turns them. `None` where ffmpeg is older than 6.0 and
 /// can't write one.
-fn turned_clip(degrees: i32) -> Option<Vec<u8>> {
+fn turned_clip(degrees: f64) -> Option<Vec<u8>> {
     let dir = tempfile::tempdir().unwrap();
     let flat = dir.path().join("flat.mp4");
     let out = dir.path().join("turned.mp4");
@@ -137,11 +137,13 @@ async fn a_turned_video_has_the_size_it_shows_at(pool: PgPool) {
     let lying = ((1280, 960), (640, 480));
     // ffmpeg turns only by quarters: 45 degrees keeps the frame's size.
     for (degrees, (source, copy)) in [
-        (90, upright),
-        (-90, upright),
-        (180, lying),
-        (45, lying),
-        (0, lying),
+        (90.0, upright),
+        (-90.0, upright),
+        (89.6, upright),
+        (-89.6, upright),
+        (180.0, lying),
+        (45.0, lying),
+        (0.0, lying),
     ] {
         let Some(bytes) = turned_clip(degrees) else {
             eprintln!("this ffmpeg can't turn a clip; skipping");

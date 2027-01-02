@@ -2,7 +2,7 @@
 
 ## The image
 
-The root `Dockerfile` builds the one server image: `una` on Debian slim with `ffmpeg` and `ffprobe` beside it, for `linux/amd64`. CI builds it on `main` (and on a pull request labelled `full-ci`), starts it against a database and pushes nothing. A release's tag publishes it as `ghcr.io/<owner>/una-rs:<version>`, with provenance ([api-versioning.md](api-versioning.md#making-a-release)); no release has been published that way yet, 0.6.0 and earlier included.
+The root `Dockerfile` builds the one server image: `una` on Debian slim with `ffmpeg` and `ffprobe` beside it, for `linux/amd64`. CI builds it on `main` (and on a pull request labelled `full-ci`), starts it against a database and pushes nothing. A release's tag publishes it as `ghcr.io/<owner>/una-rs:<version>`, with provenance ([api-versioning.md](api-versioning.md#making-a-release)); 0.7.0 is the first release published that way.
 
 ```bash
 docker build \

@@ -42,6 +42,7 @@ import {
     plan,
     putChanged,
     pendingOf,
+    readFrom,
     readNow,
     takeOut,
     TYPING_SHOWN_MS,
@@ -403,15 +404,28 @@ export function openThread(id: string, at: string | null): Thread {
 
     const newest = () => (list.length ? list[list.length - 1]!.id : null);
     let reading = false;
-    async function loadNewer() {
+    /** Messages that arrived and haven't been read yet: one told of while a page is read may not be in it. */
+    const missing = new Set<string>();
+    async function loadNewer(created: readonly string[] = []) {
+        for (const m of created) missing.add(m);
         if (reading) return;
         reading = true;
         try {
-            const from = newest();
-            const page = from ? await api.history(id, { from, order: 'newer', limit: 50 }) : await api.history(id, {});
-            if (closed) return;
-            take(page.items);
-            if (from) setAtEnd(!page.next_cursor);
+            let asked: string[];
+            let end: boolean;
+            do {
+                asked = [...missing];
+                const from = readFrom(list, asked);
+                const shownTo = newest();
+                const page = from ? await api.history(id, { from, order: 'newer', limit: 50 }) : await api.history(id, {});
+                if (closed) return;
+                take(page.items);
+                // Where a page with more after it stopped: what it didn't reach stays missing, for the next one.
+                const upTo = (from && page.next_cursor && page.items.at(-1)?.id) || null;
+                for (const m of asked) if (!upTo || cmpId(m, upTo) <= 0) missing.delete(m);
+                end = !upTo || (!!shownTo && cmpId(upTo, shownTo) <= 0 && !asked.some((m) => missing.has(m)));
+                if (from) setAtEnd(end);
+            } while (end && missing.size > 0);
         } catch {
             // The next hint, or Jump to latest, asks again.
         } finally {
@@ -512,7 +526,7 @@ export function openThread(id: string, at: string | null): Thread {
             setNews({ from: p.arrivedFrom[p.arrivedFrom.length - 1]!, n: (news()?.n ?? 0) + 1 });
         }
         if (p.newer) {
-            if (atEnd()) await loadNewer();
+            if (atEnd()) await loadNewer(p.created);
             else setArrived(arrived() + 1);
         }
         if (p.again.length) {
@@ -615,7 +629,7 @@ export function openThread(id: string, at: string | null): Thread {
         news,
         line,
         loadOlder,
-        loadNewer,
+        loadNewer: () => loadNewer(),
         latest,
         write,
         retry,

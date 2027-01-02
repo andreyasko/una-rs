@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM thread_marks k USING thread_messages m\n         WHERE k.profile_id = $2 AND NOT k.following AND m.id = k.thread_id AND m.channel_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cbe4abae94cb54de76dfef1b3372a78a552b0c966ea7f431034bf33b183ea00e"
+}

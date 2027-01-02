@@ -130,7 +130,7 @@ function Phone(): JSX.Element {
                     </div>
                     <div class="phone-tabs">
                         <Icon name="house" />
-                        <Icon name="message-circle" />
+                        <Icon name="message-square" />
                         <Icon name="users" />
                         <Icon name="bell" />
                         <Icon name="circle-user-round" />

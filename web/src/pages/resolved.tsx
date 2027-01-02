@@ -38,19 +38,8 @@ import { restore } from '../member/scroll';
 import { hostedList, withCategory, type ViewsBlock } from '../lists/views';
 import { useTitle, welcome } from '../frame/title';
 
-// Only when the page failed: lazy, so a page una-rs rendered doesn't wait for them before it is taken over.
-const NotFound = lazy(() => import('./not-found').then((m) => ({ default: m.NotFound })));
-const Failed = lazy(() =>
-    import('../app/problems').then((m) => ({
-        default: (props: { error: unknown }) => (
-            <div class="page narrow">
-                <p class="form-error" role="alert">
-                    {m.problemText(props.error)}
-                </p>
-            </div>
-        ),
-    })),
-);
+// Only when the page failed: lazy, so a page una-rs rendered doesn't wait for it before it is taken over.
+const Missing = lazy(() => import('./missing').then((m) => ({ default: m.Missing })));
 
 // The search page is the app's own, a guest's too (docs/web-member-search.md): never a layout page una-rs renders.
 const Search = lazy(() => import('../search/door').then((m) => ({ default: m.Search })));
@@ -144,7 +133,7 @@ function Layout(): JSX.Element {
                 if (unknown && fromServer()) return <div class="page narrow" aria-busy="true" />;
                 return (
                     <Loading>
-                        {unknown ? <NotFound /> : <Failed error={e} />}
+                        <Missing error={unknown ? null : e} />
                     </Loading>
                 );
             })()}
@@ -152,7 +141,7 @@ function Layout(): JSX.Element {
             <Show when={shown()} fallback={<div class="page narrow" aria-busy="true" />}>
                 {(p) => (
                     <Show when={refused(p())} fallback={<Page page={p()} />}>
-                        {(e) => <Loading>{e().status === 404 ? <NotFound /> : <Failed error={e()} />}</Loading>}
+                        {(e) => <Loading><Missing error={e().status === 404 ? null : e()} /></Loading>}
                     </Show>
                 )}
             </Show>

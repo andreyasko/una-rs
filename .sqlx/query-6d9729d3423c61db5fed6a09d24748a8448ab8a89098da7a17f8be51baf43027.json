@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE thread_marks k SET read_at = least($3, m.active_at)\n           FROM thread_messages m\n           WHERE m.id = (SELECT root_id FROM thread_messages WHERE id = $1)\n             AND k.thread_id = m.id AND k.profile_id = $2\n             AND (k.read_at IS NULL OR k.read_at < least($3, m.active_at))\n           RETURNING k.thread_id AS \"thread: Id\", k.unread AS \"unread!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "thread: Id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "thread_marks",
+            "name": "thread_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "unread!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "thread_marks",
+            "name": "unread"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "6d9729d3423c61db5fed6a09d24748a8448ab8a89098da7a17f8be51baf43027"
+}

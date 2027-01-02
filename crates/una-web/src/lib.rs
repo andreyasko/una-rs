@@ -110,8 +110,9 @@ pub struct WebConfig {
 /// notifications with their settings (4b), People and a person's or an
 /// organization's page with its sections (4d, at their types' paths since
 /// 4g: `/profiles/{id}` redirects to them before the gate), and groups:
-/// the list, a new one, a group's sections and its invite link's landing
-/// (4e), and the messenger: the inbox (and its search), a new
+/// the list, a new one, a group's sections, its invite link's landing
+/// (4e) and its threads, and the threads of all of one's groups, each at
+/// its own address (docs/web-member-threads.md), and the messenger: the inbox (and its search), a new
 /// conversation, saved messages, a conversation and its details (4h),
 /// and search, every kind under one address with `?kind=` (4j), and
 /// settings: the list and its checkup, Account, Sign-in and security, and
@@ -155,6 +156,12 @@ pub const MEMBER_ROUTES: &[&str] = &[
     "/groups/{id}/tabs/{tab}",
     "/groups/{id}/edit",
     "/groups/{id}/join",
+    "/groups/{id}/threads",
+    "/groups/{id}/threads/{channel}",
+    "/groups/{id}/threads/{channel}/{message}",
+    "/threads",
+    "/threads/new",
+    "/threads/{id}",
     "/feed-posts/{id}",
     "/posts",
     "/posts/new",

@@ -54,7 +54,9 @@ Where English has a bare number and Russian needs a form, the Russian message ha
 | feed, timeline | лента (never «хроника») |
 | post in the feed | запись |
 | post (Posts module) | публикация |
-| message | сообщение: a private message only |
+| message | сообщение: a private message, or one in a thread |
+| thread | ветка |
+| channel (of threads) | канал |
 | update (a short post to the feed) | статус |
 | untitled content | публикация без названия |
 | content | контент |

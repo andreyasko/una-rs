@@ -18,7 +18,7 @@ import { fieldWords, refusalWords } from './words';
 
 export function Ask(props: {
     kind: 'delete' | 'report';
-    what: 'item' | 'comment' | 'poll';
+    what: 'item' | 'comment' | 'poll' | 'message';
     id: string;
     /** A report of something other than an item or a comment: a profile, a group (`reportSubject`). */
     subject?: api.Subject;

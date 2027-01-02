@@ -30,6 +30,23 @@ before, and by reading the commits between them.
   more than 100 deep lose their tags, not their words.
 - Changed: a link found in text ends before a closing typographic quotation
   mark, an ellipsis or full-width punctuation.
+- New: `listThreads` (`GET /threads`), the threads of every group the viewer
+  belongs to, the last answered first, with an unread mark on each and
+  filters for the unread, the followed and one group, and `q` for those in
+  which somebody said the words (`found` is the reply that has them).
+  `readThread` and `readAllThreads` take the marks away, and the threads'
+  notifications with them.
+- New: `listThreadGroups` (`GET /threads/groups`), the viewer's groups that
+  have a channel, by name: where a thread can be started from outside a
+  group, and what `listThreads` can be filtered by.
+- New: the change stream has `threads` (that list's first page, held with the
+  id of the acting profile), `thread_message` (a message in a thread, held
+  with its id) and the badge `threads`, the number of unread threads. The
+  hint `threads.unread` says it changed.
+- Changed: a thread's message has a page, `/threads/{id}`. The item's `path`
+  in a notification is that address, where it was `null`, and the email of a
+  mention leads there rather than to whoever wrote it. The page is a
+  member's: a guest signs in first.
 - Fixed: two changes of one account at the same moment (two sign-ins, a
   second step beside a new password, new recovery codes beside two-factor
   going off or the account's deletion) could answer one of them `500

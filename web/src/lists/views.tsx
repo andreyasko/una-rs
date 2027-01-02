@@ -1,8 +1,8 @@
 /**
- * A list's views (docs/list-navigation.md, "Views"): the section's tabs are the views, and the Display menu at the
- * end of their row changes the one shown: its order and its filters. What a view shows beyond its own is counted on the
- * menu's button and chosen in the menu, with Reset and the ways to keep it at its foot; nothing is drawn under the tabs.
- * A "+" after the tabs saves what the list shows as a new view. The address holds every change, so a link, Back and a reload show the same list.
+ * A list's views (docs/list-navigation.md, "Views"): the section's tabs are the views, and the Display menu before
+ * them changes the one shown: its order and its filters. What a view shows beyond its own is counted on the menu's
+ * button and chosen in the menu, with Reset and the ways to keep it at its foot; nothing is drawn under the tabs.
+ * The address holds every change, so a link, Back and a reload show the same list.
  *
  * What a list offers is its kind's (`FACETS`); what the address may set is the block's (`address`), what the page's
  * own view sets is `preset`, and the section's views are `views`. A change that lands on one of them is that view, at
@@ -288,15 +288,19 @@ export function useViews(block: () => ViewsBlock, basePath: () => string, page: 
     return { facets, now, here, personal, changed, keep, show, reset, toSave, hrefOf, isTab, admin, refresh, offered, signedIn, mayKeep, maySave };
 }
 export type Views = ReturnType<typeof useViews>;
+/** What Display needs of a list: all of it that one with no views to keep has (threads/all.tsx). */
+export type Shown = {
+    facets: () => Facet[];
+    now: () => Record<string, string>;
+    changed: () => Facet[];
+    show: (patch: Record<string, string>) => void;
+    reset: () => void;
+    offered: (f: Facet) => Choice[];
+};
 
 export const FilterIcon = () => (
     <svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3 6h18M7 12h10M10 18h4" />
-    </svg>
-);
-const PlusIcon = () => (
-    <svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-        <path d="M12 5v14M5 12h14" />
     </svg>
 );
 const DisplayIcon = () => (
@@ -319,10 +323,10 @@ export const XIcon = () => (
 );
 
 /**
- * Display, at the end of the views' row: the one menu of what the list shows (its order and its filters). An icon
+ * Display, at the start of the views' row: the one menu of what the list shows (its order and its filters). An icon
  * button filled as a resting tab; open, or while the list shows more than its view's own, as the chosen one, with how many of the options differ on its corner.
  */
-export function ViewTools(props: { views: Views; size?: 'small' | 'mini' }): JSX.Element {
+export function ViewTools(props: { views: Views | Shown; size?: 'small' | 'mini' }): JSX.Element {
     const size = () => props.size ?? 'small';
     const count = () => props.views.changed().length;
     const name = () => t('web.lists.display');
@@ -395,28 +399,6 @@ export function PersonalTabs(props: { views: Views }): JSX.Element {
                 const Tabs = m().PersonalTabs;
                 return <Tabs views={props.views} />;
             }}
-        </Show>
-    );
-}
-
-/**
- * The last of the tabs, for a viewer who may save views: "+", which saves what the list shows as a new view, asking
- * for its name (and, for an admin, whether it is a tab for everyone) in a dialog of the menus' code.
- */
-export function AddViewTab(props: { views: Views; size: 'small' | 'mini' }): JSX.Element {
-    const name = () => t('web.lists.view.add');
-    return (
-        <Show when={props.views.maySave()}>
-            <OnIntent
-                load={() => import('./view-menus')}
-                button={(on) => (
-                    <button type="button" class={`button ${props.size} ghost icon list-views-add`} aria-label={name()} title={name()} data-ui="list-views-add" aria-haspopup="dialog" {...on}>
-                        <PlusIcon />
-                    </button>
-                )}
-            >
-                {(m) => <m.AddView views={props.views} label={name()} size={props.size} icon={<PlusIcon />} />}
-            </OnIntent>
         </Show>
     );
 }

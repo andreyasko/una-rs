@@ -49,6 +49,7 @@ export const GROUPS = {
     groups: ['groups'],
     forms: ['forms'],
     messages: ['messages', 'messages 4i'],
+    threads: ['threads'],
     search: ['search'],
     layout: ['layout'],
     transitions: ['transitions'],
@@ -82,8 +83,8 @@ export const SHARDS = {
     content: ['compose', 'profiles', 'notifications', 'groups', 'forms', 'layout', 'transitions'],
     // The member app, its tabs' one socket, opening offline, and payments' pages: 360 s.
     offline: ['member', 'sync', 'offline', 'payments'],
-    // The messenger, search, writes made offline, and pages from the store: 260 s.
-    store: ['messages', 'search', 'outbox', 'store'],
+    // The messenger, a group's threads, search, writes made offline, and pages from the store: 280 s.
+    store: ['messages', 'threads', 'search', 'outbox', 'store'],
 };
 
 /** Short names for a few groups, for work on a machine of one's own (scripts/verify.sh runs `smoke`). */

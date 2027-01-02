@@ -451,6 +451,38 @@ const BUDGETS: &[Budget] = &[
         warm: 5,
         cold: 8,
     },
+    // The viewer's groups that have channels, then the groups.
+    Budget {
+        operation: "listThreadGroups",
+        viewer: As::Ana,
+        path: |_| "/api/v1/threads/groups".into(),
+        warm: 1,
+        cold: 5,
+    },
+    // The threads of every group of the viewer's: which are on the page,
+    // what each shows, and the people and groups in them.
+    Budget {
+        operation: "listThreads",
+        viewer: As::Bob,
+        path: |_| "/api/v1/threads".into(),
+        warm: 2,
+        cold: 6,
+    },
+    Budget {
+        operation: "listThreads",
+        viewer: As::Bob,
+        path: |_| "/api/v1/threads?filter=following".into(),
+        warm: 2,
+        cold: 6,
+    },
+    // A search reads the messages with the words first.
+    Budget {
+        operation: "listThreads",
+        viewer: As::Bob,
+        path: |_| "/api/v1/threads?q=words".into(),
+        warm: 3,
+        cold: 7,
+    },
     // Messages: the viewer's groups, the channel, the page with what each
     // says, then authors, uploads, links and the viewer's marks.
     Budget {
@@ -1918,6 +1950,11 @@ async fn seed(app: &TestApp, pool: &PgPool) -> World {
     }
 
     let (channel, thread) = seed_channels(app, &groups[0], [&ana, &bob]).await;
+    for group in &groups[1..] {
+        let body = json!({ "context_id": group, "slug": "news", "name": "news" });
+        let made = app.post("/api/v1/threads/channels", &ana.auth, body).await;
+        ok(app, made, "channel").await;
+    }
 
     World {
         ana_profile: ana.profile_id,
@@ -1961,6 +1998,11 @@ async fn seed_channels(app: &TestApp, group: &str, people: [&Member; 2]) -> (Str
     for (who, shade) in [(ana, 201), (bob, 202), (ana, 203)] {
         let path = format!("/api/v1/threads/channels/{}/messages", channels[0]);
         threads.push(say(who, path, shade).await);
+    }
+    for thread in &threads {
+        let path = format!("/api/v1/threads/messages/{thread}/follow");
+        let reply = app.put(&path, &bob.auth, json!({})).await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
     }
     for (who, shade) in [(bob, 204), (ana, 205), (bob, 206)] {
         let path = format!("/api/v1/threads/messages/{}/replies", threads[0]);
@@ -3030,6 +3072,21 @@ async fn hot_queries_use_indexes(pool: PgPool) {
         guardrails::ExplainCheck {
             name: "threads_active",
             sql: format!("SELECT id FROM thread_messages WHERE channel_id = {channel} AND parent_id IS NULL ORDER BY active_at DESC, id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "threads_unread",
+            sql: format!("SELECT thread_id FROM thread_marks WHERE profile_id = {p} AND unread ORDER BY last_at DESC, thread_id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "threads_following",
+            sql: format!("SELECT thread_id FROM thread_marks WHERE profile_id = {p} AND following ORDER BY last_at DESC, thread_id DESC LIMIT 20"),
+            allowed_seq_scans: &[],
+        },
+        guardrails::ExplainCheck {
+            name: "threads_last_reply",
+            sql: format!("SELECT id FROM thread_messages WHERE root_id = {thread} AND shown AND parent_id IS NOT NULL ORDER BY posted_at DESC, id DESC LIMIT 1"),
             allowed_seq_scans: &[],
         },
         guardrails::ExplainCheck {

@@ -158,7 +158,8 @@ export function ScoreCapsule(props: {
 export type BarProps = {
     /** The content's id: an item's or a comment's. */
     id: string;
-    what: 'item' | 'comment';
+    /** A comment and a thread's message are read among others, and take the small bar. */
+    what: 'item' | 'comment' | 'message';
     viewer: api.ItemViewer;
     /** The counts the page came with; a comment comes with none. */
     stats?: { comments?: number; reactions?: number; reposts?: number; score?: number | null };
@@ -356,7 +357,7 @@ export function ItemBar(props: BarProps): JSX.Element {
         else if (value === 'delete' || value === 'report') setAsking(value);
         else return press(value);
     };
-    const size = () => (props.what === 'comment' ? 'mini' : 'small');
+    const size = () => (props.what === 'item' ? 'small' : 'mini');
     const repostWords = () => [social().reposted ? t('web.social.reposted') : t('web.social.repost'), social().reposts > 0 ? t('web.social.reposts', { count: social().reposts }) : ''].filter(Boolean).join(', ');
     // Votes, reposts and saves need the network (only reactions wait in the outbox): disabled offline, with why.
     const offline = () => (needsNetwork() ? 'true' : undefined);
@@ -386,7 +387,7 @@ export function ItemBar(props: BarProps): JSX.Element {
                 />
             </Show>
             <Show when={props.votes}>
-                <ScoreView size={props.what === 'comment' ? 'compact' : 'regular'} score={social().score} vote={social().vote} busy={busy()} why={whyNoVote} onVote={setVote} />
+                <ScoreView size={props.what === 'item' ? 'regular' : 'compact'} score={social().score} vote={social().vote} busy={busy()} why={whyNoVote} onVote={setVote} />
             </Show>
             <Show when={props.commentsHref}>
                 <a class={`button bordered pill ${size()}`} data-ui="comments-link" href={props.commentsHref} aria-label={t('web.social.comments', { count: social().comments })} title={t('web.social.comments', { count: social().comments })}>

@@ -5,16 +5,32 @@
 //! went, once, with a `301`. Each only where the app answers the address it
 //! leads to for members (`[web] member_routes`), which by default lists
 //! every section (stages 4k and 4l) and `/confirm`. Payments' addresses
-//! (docs/payments.md, "The pages") are a member's alone too.
+//! (docs/payments.md, "The pages") are a member's alone too, and so are a
+//! group's threads and a message's own address
+//! (docs/web-member-threads.md).
 
-/// A member's own paths: `/settings`, `/payments` and everything under
-/// them, and `/confirm`.
+/// A member's own paths: `/settings`, `/payments`, `/threads` and
+/// everything under them, `/confirm`, and a group's threads.
 fn a_members(path: &str) -> bool {
     let under = |root: &str| {
         path.strip_prefix(root)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     };
-    under("/settings") || under("/payments") || path == "/confirm" || path == "/confirm/"
+    under("/settings")
+        || under("/payments")
+        || under("/threads")
+        || path == "/confirm"
+        || path == "/confirm/"
+        || in_a_groups_threads(path)
+}
+
+/// `/groups/{id}/threads` and everything under it.
+fn in_a_groups_threads(path: &str) -> bool {
+    let mut parts = path.split('/');
+    parts.next() == Some("")
+        && parts.next() == Some("groups")
+        && parts.next().is_some_and(|id| !id.is_empty())
+        && parts.next() == Some("threads")
 }
 
 /// Where NEO's settings pages lead now: the password and the sessions to
@@ -82,7 +98,26 @@ mod tests {
             sign_in_first("/confirm", Some("token=abc")).as_deref(),
             Some("/sign-in?next=%2Fconfirm%3Ftoken%3Dabc")
         );
-        for path in ["/settingsx", "/confirmed", "/confirm/x", "/", "/posts/1"] {
+        for path in [
+            "/threads",
+            "/threads/7",
+            "/groups/1/threads",
+            "/groups/1/threads/2/3",
+        ] {
+            assert!(sign_in_first(path, None).is_some(), "{path}");
+        }
+        for path in [
+            "/settingsx",
+            "/confirmed",
+            "/confirm/x",
+            "/",
+            "/posts/1",
+            "/threadsx",
+            "/groups/1",
+            "/groups/1/threadsx",
+            "/groups/threads",
+            "/groups//threads",
+        ] {
             assert_eq!(sign_in_first(path, None), None, "{path}");
         }
     }

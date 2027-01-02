@@ -157,6 +157,9 @@ async fn settings_saved_as_they_were_tell_no_pages(pool: PgPool) {
     // already has, by hand, while the server answers with the one before.
     for days in [30, 30, 7, 7, 14] {
         if days == 14 {
+            // The word of the save before has to be read by now: read after
+            // the change by hand, it would bring that one too.
+            app.sync().await;
             let by_hand = "UPDATE settings SET value = value || '{\"session_days\": 14}'
                            WHERE key = 'identity'";
             sqlx::query(by_hand).execute(&pool).await.unwrap();
